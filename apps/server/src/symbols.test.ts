@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { SymbolService, parseSymbols } from './symbols';
+import { fixture } from './testFixtures';
+
+const exchangeInfo = fixture('exchangeInfo.json');
+const fundingInfo = fixture<any[]>('fundingInfo.json');
+
+describe('parseSymbols', () => {
+  const symbols = parseSymbols(exchangeInfo, fundingInfo);
+  const ids = symbols.map((s) => s.id);
+
+  it('keeps trading USDT perpetuals, including TradFi perpetuals', () => {
+    expect(ids).toEqual(expect.arrayContaining(['BTCUSDT_PERP', 'ETHUSDT_PERP', 'WLDUSDT_PERP', '1000PEPEUSDT_PERP', 'SOLUSDT_PERP', 'XAUUSDT_PERP']));
+    expect(ids).toHaveLength(6);
+  });
+
+  it('drops USDC pairs, non-trading symbols and delivery contracts', () => {
+    expect(ids).not.toContain('BTCUSDC_PERP');
+    expect(ids).not.toContain('OMGUSDT_PERP');
+    expect(ids.some((id) => id.startsWith('BTCUSDT_2'))).toBe(false);
+  });
+
+  it('derives price decimals from tickSize', () => {
+    const decimals = Object.fromEntries(symbols.map((s) => [s.id, s.priceDecimals]));
+    expect(decimals).toMatchObject({ BTCUSDT_PERP: 1, ETHUSDT_PERP: 2, WLDUSDT_PERP: 4, '1000PEPEUSDT_PERP': 7, SOLUSDT_PERP: 2 });
+  });
+
+  it('fills base, quote and exchange', () => {
+    expect(symbols.find((s) => s.id === '1000PEPEUSDT_PERP')).toMatchObject({ base: '1000PEPE', quote: 'USDT', exchange: 'binance' });
+  });
+
+  it('takes the funding interval from fundingInfo and defaults to 8 hours', () => {
+    const custom = parseSymbols(exchangeInfo, [{ symbol: 'WLDUSDT', fundingIntervalHours: 4 }]);
+    expect(custom.find((s) => s.id === 'WLDUSDT_PERP')!.fundingIntervalHours).toBe(4);
+    expect(custom.find((s) => s.id === 'BTCUSDT_PERP')!.fundingIntervalHours).toBe(8);
+  });
+
+  it('skips malformed entries and keeps the rest', () => {
+    const broken = { symbols: [{ symbol: 'BADUSDT', status: 'TRADING', quoteAsset: 'USDT', contractType: 'PERPETUAL' }, null, ...exchangeInfo.symbols] };
+    expect(parseSymbols(broken, []).map((s) => s.id)).toEqual(ids);
+  });
+
+  it('returns an empty list for an unexpected payload', () => {
+    expect(parseSymbols({}, [])).toEqual([]);
+    expect(parseSymbols(null, null as any)).toEqual([]);
+  });
+});
+
+describe('SymbolService', () => {
+  const rest = {
+    pausedUntil: () => 0,
+    get: async (path: string) => (path.includes('exchangeInfo') ? exchangeInfo : fundingInfo) as any,
+  };
+
+  it('loads symbols and answers lookups', async () => {
+    const service = new SymbolService(rest);
+    await service.load();
+    expect(service.all()).toHaveLength(6);
+    expect(service.has('BTCUSDT_PERP')).toBe(true);
+    expect(service.has('BTCUSDC_PERP')).toBe(false);
+    expect(service.get('BTCUSDT_PERP')?.priceDecimals).toBe(1);
+  });
+
+  it('notifies listeners when the list is loaded', async () => {
+    const service = new SymbolService(rest);
+    let seen = 0;
+    service.onChange((list) => (seen = list.length));
+    await service.load();
+    expect(seen).toBe(6);
+  });
+
+  it('keeps the previous list when a refresh fails', async () => {
+    let fail = false;
+    const flaky = { pausedUntil: () => 0, get: async (path: string) => { if (fail) throw new Error('down'); return rest.get(path); } };
+    const service = new SymbolService(flaky);
+    await service.load();
+    fail = true;
+    await expect(service.load()).rejects.toThrow('down');
+    expect(service.all()).toHaveLength(6);
+  });
+});

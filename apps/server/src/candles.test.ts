@@ -1,0 +1,114 @@
+import { TIMEFRAMES } from '@scalphelper/shared';
+import { describe, expect, it } from 'vitest';
+import { CandleService, forwardFillOi, parseKlines } from './candles';
+import { PriorityLimiter } from './limiter';
+import { fixture } from './testFixtures';
+
+const klines = fixture<any[][]>('klines.BTCUSDT.1h.json');
+const hist = fixture<any[]>('openInterestHist.BTCUSDT.5m.json');
+
+describe('parseKlines', () => {
+  it('converts Binance rows to candles with the open time in seconds', () => {
+    const candles = parseKlines(klines);
+    const first = klines[0]!;
+    expect(candles).toHaveLength(klines.length);
+    expect(candles[0]).toEqual({ t: first[0] / 1000, o: Number(first[1]), h: Number(first[2]), l: Number(first[3]), c: Number(first[4]), v: Number(first[5]) });
+  });
+
+  it('skips malformed rows and tolerates non-arrays', () => {
+    expect(parseKlines([['x'], null as any, klines[0]!])).toHaveLength(1);
+    expect(parseKlines({ msg: 'error' } as any)).toEqual([]);
+  });
+});
+
+describe('forwardFillOi', () => {
+  const points = [
+    { tMs: 300_000, oi: 10 },
+    { tMs: 600_000, oi: 20 },
+  ];
+
+  it('steps 5-minute points across 1-minute candles, using the value known at each bar close', () => {
+    const candleTimes = [0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600];
+    expect(forwardFillOi(candleTimes, points)).toEqual([
+      { t: 240, oi: 10 },
+      { t: 300, oi: 10 },
+      { t: 360, oi: 10 },
+      { t: 420, oi: 10 },
+      { t: 480, oi: 10 },
+      { t: 540, oi: 20 },
+      { t: 600, oi: 20 },
+    ]);
+  });
+
+  it('gives the last, still-open candle the newest point', () => {
+    expect(forwardFillOi([0, 3600], [{ tMs: 3_600_000, oi: 1 }, { tMs: 5_000_000, oi: 7 }])).toEqual([
+      { t: 0, oi: 1 },
+      { t: 3600, oi: 7 },
+    ]);
+  });
+
+  it('leaves out candles older than the OI history', () => {
+    expect(forwardFillOi([0, 60, 120], [{ tMs: 170_000, oi: 5 }])).toEqual([{ t: 120, oi: 5 }]);
+  });
+
+  it('returns nothing when either side is empty', () => {
+    expect(forwardFillOi([0, 60], [])).toEqual([]);
+    expect(forwardFillOi([], points)).toEqual([]);
+  });
+
+  it('sorts unsorted points and ignores non-finite ones', () => {
+    expect(forwardFillOi([0, 60], [{ tMs: 60_000, oi: 2 }, { tMs: 30_000, oi: 1 }, { tMs: 40_000, oi: Number.NaN }])).toEqual([
+      { t: 0, oi: 2 },
+      { t: 60, oi: 2 },
+    ]);
+  });
+});
+
+describe('CandleService', () => {
+  function setup() {
+    const calls: Array<{ path: string; params: any }> = [];
+    const rest = {
+      pausedUntil: () => 0,
+      get: async (path: string, params?: any) => {
+        calls.push({ path, params });
+        return (path.includes('klines') ? klines : hist) as any;
+      },
+    };
+    return { service: new CandleService(rest, new PriorityLimiter(4)), calls };
+  }
+
+  it('requests klines with the Binance interval for each timeframe', async () => {
+    const { service, calls } = setup();
+    for (const tf of TIMEFRAMES) await service.candles('BTCUSDT_PERP', tf.id);
+    expect(calls.map((c) => c.params.interval)).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
+    expect(calls[0]).toEqual({ path: '/fapi/v1/klines', params: { symbol: 'BTCUSDT', interval: '1m', limit: 1000 } });
+  });
+
+  it('requests OI history with the mapped period', async () => {
+    const { service, calls } = setup();
+    await service.oiHistory('BTCUSDT_PERP', '1m', [0]);
+    await service.oiHistory('BTCUSDT_PERP', '1w', [0]);
+    await service.oiHistory('BTCUSDT_PERP', '1mo', [0]);
+    expect(calls.map((c) => c.params)).toEqual([
+      { symbol: 'BTCUSDT', period: '5m', limit: 500 },
+      { symbol: 'BTCUSDT', period: '1d', limit: 500 },
+      { symbol: 'BTCUSDT', period: '1d', limit: 500 },
+    ]);
+  });
+
+  it('aligns OI history to the candle times', async () => {
+    const { service } = setup();
+    const lastSec = hist.at(-1).timestamp / 1000;
+    const out = await service.oiHistory('BTCUSDT_PERP', '5m', [lastSec - 300, lastSec]);
+    expect(out).toEqual([
+      { t: lastSec - 300, oi: Number(hist.at(-1).sumOpenInterest) },
+      { t: lastSec, oi: Number(hist.at(-1).sumOpenInterest) },
+    ]);
+  });
+
+  it('returns no OI points when Binance answers with something unexpected', async () => {
+    const rest = { pausedUntil: () => 0, get: async () => ({ msg: 'nope' }) as any };
+    const service = new CandleService(rest, new PriorityLimiter(1));
+    await expect(service.oiHistory('BTCUSDT_PERP', '1h', [0, 3600])).resolves.toEqual([]);
+  });
+});

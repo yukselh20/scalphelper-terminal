@@ -1,14 +1,13 @@
-export type Priority = 'high' | 'low';
+export type Priority = 'high' | 'normal' | 'low';
 
 interface Job {
   start: () => void;
 }
 
-/** Runs at most `concurrency` jobs at once. Queued high-priority jobs always start before low ones. */
+/** Runs at most `concurrency` jobs at once. Queued jobs start in priority order: high, normal, low. */
 export class PriorityLimiter {
   private running = 0;
-  private readonly high: Job[] = [];
-  private readonly low: Job[] = [];
+  private readonly queues: Record<Priority, Job[]> = { high: [], normal: [], low: [] };
 
   constructor(private readonly concurrency: number) {}
 
@@ -24,14 +23,14 @@ export class PriorityLimiter {
             this.next();
           });
       };
-      (priority === 'high' ? this.high : this.low).push({ start });
+      this.queues[priority].push({ start });
       this.next();
     });
   }
 
   private next(): void {
     while (this.running < this.concurrency) {
-      const job = this.high.shift() ?? this.low.shift();
+      const job = this.queues.high.shift() ?? this.queues.normal.shift() ?? this.queues.low.shift();
       if (!job) return;
       job.start();
     }

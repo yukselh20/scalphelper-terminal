@@ -153,6 +153,27 @@ describe('OiPoller.backfill', () => {
     expect(history.samples('BUSDT_PERP')).toHaveLength(4);
   });
 
+  it('is not held up behind a sweep that is queued on the same limiter', async () => {
+    const ids = Array.from({ length: 40 }, (_, i) => `S${i}USDT_PERP`);
+    const order: string[] = [];
+    const { poller } = setup(
+      ids,
+      async ({ path }) => {
+        order.push(path.includes('Hist') ? 'hist' : 'oi');
+        await tick();
+        return path.includes('Hist') ? hist : { openInterest: '1' };
+      },
+      { concurrency: 4 },
+    );
+    const sweep = poller.sweepOnce();
+    const backfill = poller.backfill();
+    await Promise.all([sweep, backfill]);
+    const lastHist = order.lastIndexOf('hist');
+    const sweepCallsAfterBackfill = order.slice(lastHist).filter((c) => c === 'oi').length;
+    expect(sweepCallsAfterBackfill).toBeGreaterThan(0);
+    expect(order.slice(0, 20).filter((c) => c === 'hist').length).toBeGreaterThanOrEqual(8);
+  });
+
   it('does not starve a high-priority request made while the backfill is running', async () => {
     const ids = Array.from({ length: 50 }, (_, i) => `S${i}USDT_PERP`);
     const { poller, limiter, calls } = setup(

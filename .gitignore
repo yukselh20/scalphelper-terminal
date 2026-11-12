@@ -4,3 +4,4 @@ dist
 *.log
 .env
 .cache
+apps/web/dist

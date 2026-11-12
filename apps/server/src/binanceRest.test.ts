@@ -25,7 +25,7 @@ describe('createBinanceRest', () => {
   it('rejects with the status on HTTP errors', async () => {
     const { fn } = fakeFetch([json({ code: -1121, msg: 'Invalid symbol.' }, { status: 400 })]);
     const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn });
-    const err = await rest.get('/p').catch((e) => e);
+    const err: any = await rest.get('/p').catch((e) => e);
     expect(err).toBeInstanceOf(BinanceHttpError);
     expect(err.status).toBe(400);
     expect(err.message).toContain('Invalid symbol');

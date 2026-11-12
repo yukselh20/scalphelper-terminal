@@ -58,6 +58,24 @@ describe('PriorityLimiter', () => {
     await expect(limiter.run(async () => 'ok', 'low')).resolves.toBe('ok');
   });
 
+  it('runs queued jobs in priority order: high, then normal, then low', async () => {
+    const limiter = new PriorityLimiter(1);
+    const order: string[] = [];
+    const gate = deferred();
+    const first = limiter.run(async () => {
+      await gate.promise;
+    }, 'low');
+    const jobs = [
+      limiter.run(async () => void order.push('low1'), 'low'),
+      limiter.run(async () => void order.push('low2'), 'low'),
+      limiter.run(async () => void order.push('normal'), 'normal'),
+      limiter.run(async () => void order.push('high'), 'high'),
+    ];
+    gate.resolve();
+    await Promise.all([first, ...jobs]);
+    expect(order).toEqual(['high', 'normal', 'low1', 'low2']);
+  });
+
   it('returns the job result', async () => {
     await expect(new PriorityLimiter(1).run(async () => 42, 'high')).resolves.toBe(42);
   });

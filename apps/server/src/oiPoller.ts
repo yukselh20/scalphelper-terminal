@@ -78,7 +78,8 @@ export class OiPoller {
           try {
             const body = await limiter.run(
               () => rest.get<any>('/futures/data/openInterestHist', { symbol: toBinanceSymbol(symbol.id), period: '5m', limit: 4 }),
-              'low',
+              // Above the sweep (or each backfill call would wait for a whole sweep), below chart requests.
+              'normal',
             );
             if (!Array.isArray(body)) return;
             for (const point of body) history.add(symbol.id, Number(point?.timestamp), Number(point?.sumOpenInterest));

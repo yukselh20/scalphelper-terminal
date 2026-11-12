@@ -54,6 +54,7 @@ export function App() {
   const setTf = useChartStore((s) => s.setTf);
   const symbol = useWatchlistStore((s) => s.symbols[symbolId]);
   const epoch = useStatusStore((s) => s.epoch);
+  const offline = useStatusStore((s) => s.backendUp === false);
   const backendRef = useRef<Backend | null>(null);
 
   useEffect(() => {
@@ -86,7 +87,7 @@ export function App() {
   }, [symbolId, tf]);
 
   return (
-    <div className="app">
+    <div className={offline ? 'app offline' : 'app'}>
       <main className="workspace">
         <Chart symbolId={symbolId} tf={tf} symbol={symbol} epoch={epoch} onTimeframe={setTf} />
         <Watchlist selectedId={symbolId} onSelect={setSymbol} />

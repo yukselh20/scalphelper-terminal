@@ -62,6 +62,12 @@ input {
   background: var(--border);
 }
 
+/* Data on screen is stale while the backend is unreachable. */
+.app.offline .workspace {
+  opacity: 0.5;
+  filter: grayscale(0.6);
+}
+
 /* ---- Chart ---- */
 .chart {
   display: flex;

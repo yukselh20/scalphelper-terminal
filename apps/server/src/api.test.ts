@@ -46,6 +46,7 @@ function setup() {
     },
     health: () => ({ ok: true, binance: { rest: true, ws: true }, proxy: false, symbols: 2, oiWindowMin: 15 }),
     flushMs: 0,
+    allowedOrigins: ['http://127.0.0.1:5173', 'http://localhost:5173'],
   };
   return { deps, store, state, app: buildApp(deps) };
 }
@@ -56,11 +57,11 @@ afterEach(async () => {
   cleanup = [];
 });
 
-async function connect(app: ReturnType<typeof buildApp>) {
+async function connect(app: ReturnType<typeof buildApp>, origin: string | undefined = 'http://127.0.0.1:5173') {
   await app.listen({ host: '127.0.0.1', port: 0 });
   cleanup.push(() => app.close());
   const port = (app.server.address() as { port: number }).port;
-  const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, origin ? { origin } : {});
   cleanup.push(() => client.terminate());
   const messages: ServerMsg[] = [];
   client.on('message', (raw) => messages.push(JSON.parse(raw.toString())));
@@ -240,5 +241,54 @@ describe('WebSocket /ws', () => {
     await waitFor(() => state.selected.length === 2);
     expect(state.selected.at(-1)).toBeNull();
     expect(state.streams.at(-1)).toEqual([]);
+  });
+});
+
+describe('WebSocket origin check', () => {
+  async function attempt(origin: string | undefined, allowed?: string[]) {
+    const { deps } = setup();
+    const app = buildApp(allowed ? { ...deps, allowedOrigins: allowed } : deps);
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    cleanup.push(() => app.close());
+    const port = (app.server.address() as { port: number }).port;
+    const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, origin ? { origin } : {});
+    cleanup.push(() => client.terminate());
+    return new Promise<string>((resolve) => {
+      client.once('open', () => resolve('open'));
+      client.once('unexpected-response', (_req, res) => resolve(`http ${res.statusCode}`));
+      client.once('error', (err) => resolve(`error ${err.message}`));
+    });
+  }
+
+  it.each(['http://127.0.0.1:5173', 'http://localhost:5173'])('accepts the local web app at %s', async (origin) => {
+    await expect(attempt(origin)).resolves.toBe('open');
+  });
+
+  it.each(['https://evil.example', 'http://127.0.0.1:9999', 'http://localhost:5173.evil.example', 'null'])('refuses a page from %s', async (origin) => {
+    await expect(attempt(origin)).resolves.toBe('http 403');
+  });
+
+  it('refuses a connection that sends no Origin header', async () => {
+    await expect(attempt(undefined)).resolves.toBe('http 403');
+  });
+
+  it('uses the configured list', async () => {
+    await expect(attempt('http://127.0.0.1:3000', ['http://127.0.0.1:3000'])).resolves.toBe('open');
+    await expect(attempt('http://127.0.0.1:5173', ['http://127.0.0.1:3000'])).resolves.toBe('http 403');
+  });
+
+  it('does not register a refused connection as a client', async () => {
+    const { deps, state } = setup();
+    const app = buildApp(deps);
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    cleanup.push(() => app.close());
+    const port = (app.server.address() as { port: number }).port;
+    const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'https://evil.example' });
+    await new Promise((resolve) => {
+      client.once('unexpected-response', resolve);
+      client.once('error', resolve);
+    });
+    expect(state.selected).toEqual([]);
+    expect(state.streams).toEqual([]);
   });
 });

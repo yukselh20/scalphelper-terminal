@@ -10,6 +10,8 @@ export interface Config {
   oiRetentionMs: number;
   sweepConcurrency: number;
   backfillConcurrency: number;
+  /** Browser origins allowed to open the WebSocket. */
+  allowedOrigins: string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -17,6 +19,16 @@ type Env = Record<string, string | undefined>;
 function positive(value: string | undefined, fallback: number): number {
   const n = Number(value);
   return value !== undefined && value !== '' && Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+export const DEFAULT_ALLOWED_ORIGINS = ['http://127.0.0.1:5173', 'http://localhost:5173'];
+
+function originList(value: string | undefined): string[] {
+  const list = (value ?? '')
+    .split(',')
+    .map((item) => item.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return list.length > 0 ? list : [...DEFAULT_ALLOWED_ORIGINS];
 }
 
 export function loadConfig(env: Env): Config {
@@ -33,5 +45,6 @@ export function loadConfig(env: Env): Config {
     oiRetentionMs: 60 * 60_000,
     sweepConcurrency: positive(env.SWEEP_CONCURRENCY, 10),
     backfillConcurrency: positive(env.BACKFILL_CONCURRENCY, 3),
+    allowedOrigins: originList(env.ALLOWED_ORIGINS),
   };
 }

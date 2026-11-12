@@ -16,6 +16,7 @@ describe('loadConfig', () => {
       oiRetentionMs: 60 * 60_000,
       sweepConcurrency: 10,
       backfillConcurrency: 3,
+      allowedOrigins: ['http://127.0.0.1:5173', 'http://localhost:5173'],
     });
   });
 
@@ -34,5 +35,12 @@ describe('loadConfig', () => {
 
   it('ignores non-numeric numbers', () => {
     expect(loadConfig({ PORT: 'abc', OI_WINDOW_MIN: '-3' })).toMatchObject({ port: 8787, oiWindowMs: 15 * 60_000 });
+  });
+  it('reads a comma-separated list of allowed browser origins', () => {
+    expect(loadConfig({ ALLOWED_ORIGINS: ' http://127.0.0.1:3000 , https://terminal.example.com/ ,, ' }).allowedOrigins).toEqual([
+      'http://127.0.0.1:3000',
+      'https://terminal.example.com',
+    ]);
+    expect(loadConfig({ ALLOWED_ORIGINS: '' }).allowedOrigins).toEqual(['http://127.0.0.1:5173', 'http://localhost:5173']);
   });
 });

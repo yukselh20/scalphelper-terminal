@@ -32,6 +32,11 @@ export interface ApiDeps {
   health: () => Health;
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
   flushMs?: number;
+  /**
+   * Browser origins allowed to open /ws. A page on any other site (or a client that sends no Origin)
+   * is refused, so a website open in the same browser cannot read the stream or change the selection.
+   */
+  allowedOrigins: string[];
 }
 
 export type App = FastifyInstance & { flush(): void };
@@ -134,6 +139,14 @@ export function buildApp(deps: ApiDeps): App {
 
   void app.register(async (instance) => {
     await instance.register(websocket);
+    const allowed = new Set(deps.allowedOrigins);
+    instance.addHook('preValidation', async (request, reply) => {
+      if (request.url.split('?')[0] !== '/ws') return;
+      const origin = request.headers.origin;
+      if (typeof origin !== 'string' || !allowed.has(origin)) {
+        await reply.code(403).send({ error: 'Origin not allowed' });
+      }
+    });
     instance.get('/ws', { websocket: true }, (socket: WebSocket) => {
       clients.set(socket, null);
       send(socket, { type: 'status', binance: deps.stream.status() });

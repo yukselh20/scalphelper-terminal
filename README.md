@@ -41,6 +41,7 @@ Both REST calls and WebSocket connections go through the proxy.
 |---|---|---|
 | `HTTPS_PROXY` | none | Proxy for all Binance traffic |
 | `PORT` | `8787` | Backend port (also set `BACKEND_URL` for the web dev server if you change it) |
+| `ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Browser origins allowed to open the backend WebSocket (comma-separated) |
 | `OI_WINDOW_MIN` | `15` | Window of the "OI chg %" column |
 | `SWEEP_INTERVAL_SEC` | `30` | How often open interest is refreshed for all symbols |
 | `SELECTED_POLL_SEC` | `5` | How often open interest is refreshed for the open chart |

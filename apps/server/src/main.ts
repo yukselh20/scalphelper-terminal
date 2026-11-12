@@ -58,6 +58,7 @@ const app = buildApp({
   candles,
   poller,
   stream,
+  allowedOrigins: config.allowedOrigins,
   health: () => ({
     ok: restOk && stream.status() === 'up',
     binance: { rest: restOk && rest.pausedUntil() < Date.now(), ws: stream.status() === 'up' },

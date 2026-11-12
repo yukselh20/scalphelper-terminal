@@ -1,6 +1,14 @@
-/** GET a JSON resource from our backend; throws with the backend's error message on failure. */
+const OFFLINE = 'Backend offline';
+
+/** GET a JSON resource from our backend; throws with a message fit to show the user. */
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(path, { signal });
+  let res: Response;
+  try {
+    res = await fetch(path, { signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new Error(OFFLINE);
+  }
   const text = await res.text();
   let body: unknown = null;
   try {
@@ -9,8 +17,10 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
     // handled below
   }
   if (!res.ok) {
-    const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : `HTTP ${res.status}`;
-    throw new Error(message);
+    if (body && typeof body === 'object' && 'error' in body) throw new Error(String((body as { error: unknown }).error));
+    // Our backend always answers errors with JSON. A 5xx without it is the dev proxy failing to reach it.
+    if (res.status >= 500) throw new Error(OFFLINE);
+    throw new Error(`The backend answered with an unexpected error (${res.status})`);
   }
   if (body === null) throw new Error('The backend returned an unreadable response');
   return body as T;

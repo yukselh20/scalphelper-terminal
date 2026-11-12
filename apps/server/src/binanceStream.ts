@@ -1,0 +1,99 @@
+import { toBinanceInterval, toBinanceSymbol, type BinanceStatus, type TimeframeId } from '@scalphelper/shared';
+import { parseKline, parseMarkArr, parseTickerArr, type KlineUpdate } from './feeds';
+import type { MarketStore } from './store';
+
+/** The part of ReconnectingSocket this class needs (lets tests pass a fake). */
+export interface StreamSocket {
+  start(): void;
+  stop(): void;
+  send(payload: unknown): boolean;
+  on(event: 'open' | 'close', listener: () => void): unknown;
+  on(event: 'message', listener: (message: any) => void): unknown;
+  on(event: 'status', listener: (status: BinanceStatus) => void): unknown;
+}
+
+export const ALL_MARKET_STREAMS = ['!ticker@arr', '!markPrice@arr@1s'];
+
+export function klineStreamName(symbolId: string, tf: TimeframeId): string {
+  return `${toBinanceSymbol(symbolId).toLowerCase()}@kline_${toBinanceInterval(tf)}`;
+}
+
+/**
+ * Owns the one upstream Binance connection. All-market ticker and mark-price frames go into the store;
+ * kline streams are subscribed on demand and re-subscribed after every reconnect.
+ */
+export class BinanceStream {
+  private wanted = new Set<string>();
+  private subscribed = new Set<string>();
+  private current: BinanceStatus = 'reconnecting';
+  private nextId = 1;
+  private readonly klineListeners: Array<(update: KlineUpdate) => void> = [];
+  private readonly statusListeners: Array<(status: BinanceStatus) => void> = [];
+
+  constructor(private readonly deps: { socket: StreamSocket; store: MarketStore }) {
+    const { socket } = deps;
+    socket.on('open', () => {
+      this.subscribed = new Set();
+      this.sync();
+    });
+    socket.on('close', () => {
+      this.subscribed = new Set();
+    });
+    socket.on('status', (status) => {
+      this.current = status;
+      for (const listener of this.statusListeners) listener(status);
+    });
+    socket.on('message', (message) => this.handle(message));
+  }
+
+  start(): void {
+    this.deps.socket.start();
+  }
+
+  stop(): void {
+    this.deps.socket.stop();
+  }
+
+  status(): BinanceStatus {
+    return this.current;
+  }
+
+  onKline(listener: (update: KlineUpdate) => void): void {
+    this.klineListeners.push(listener);
+  }
+
+  onStatus(listener: (status: BinanceStatus) => void): void {
+    this.statusListeners.push(listener);
+  }
+
+  /** Replaces the set of kline streams we want (names from `klineStreamName`). */
+  setKlineStreams(streams: Iterable<string>): void {
+    this.wanted = new Set(streams);
+    this.sync();
+  }
+
+  private sync(): void {
+    const remove = [...this.subscribed].filter((s) => !this.wanted.has(s));
+    const add = [...this.wanted].filter((s) => !this.subscribed.has(s));
+    if (remove.length > 0 && this.deps.socket.send({ method: 'UNSUBSCRIBE', params: remove, id: this.nextId++ })) {
+      for (const s of remove) this.subscribed.delete(s);
+    }
+    if (add.length > 0 && this.deps.socket.send({ method: 'SUBSCRIBE', params: add, id: this.nextId++ })) {
+      for (const s of add) this.subscribed.add(s);
+    }
+  }
+
+  private handle(message: any): void {
+    if (!message || typeof message.stream !== 'string') return;
+    const { stream, data } = message;
+    const { store } = this.deps;
+    if (stream === '!ticker@arr') {
+      for (const u of parseTickerArr(data)) store.applyTicker(u.id, u);
+    } else if (stream.startsWith('!markPrice@arr')) {
+      for (const u of parseMarkArr(data)) store.applyMark(u.id, u);
+    } else if (stream.includes('@kline_')) {
+      const update = parseKline(data);
+      if (update) for (const listener of this.klineListeners) listener(update);
+    }
+  }
+}

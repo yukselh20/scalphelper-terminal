@@ -27,7 +27,7 @@ describe('api', () => {
 
   it('does not show a bare HTTP status for an unexpected error page', async () => {
     respond('<html>Not found</html>', 404);
-    const err: Error = await api('/x').catch((e: Error) => e);
+    const err = (await api('/x').catch((e: unknown) => e)) as Error;
     expect(err.message).toBe('The backend answered with an unexpected error (404)');
   });
 

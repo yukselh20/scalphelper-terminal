@@ -1,4 +1,4 @@
-import type { SymbolInfo, WatchRow } from '@scalphelper/shared';
+import { toBinanceSymbol, type SymbolInfo, type WatchRow } from '@scalphelper/shared';
 import { create } from 'zustand';
 import { sortRows, type SortDir, type SortKey } from '../lib/sortRows';
 
@@ -47,6 +47,12 @@ export const useWatchlistStore = create<WatchlistState>((set) => ({
 export function selectVisibleRows(state: Pick<WatchlistState, 'rows' | 'sort' | 'search'>): WatchRow[] {
   const needle = state.search.trim().toLowerCase();
   const all = Object.values(state.rows);
-  const filtered = needle ? all.filter((row) => row.id.toLowerCase().includes(needle)) : all;
+  // Match what is shown (BTCUSDT), not the internal id (BTCUSDT_PERP).
+  const filtered = needle ? all.filter((row) => toBinanceSymbol(row.id).toLowerCase().includes(needle)) : all;
   return sortRows(filtered, state.sort.key, state.sort.dir);
+}
+
+/** Ids in a batch that we have no symbol details for (a new listing): their decimals would be wrong. */
+export function unknownSymbolIds(state: Pick<WatchlistState, 'symbols'>, rows: WatchRow[]): string[] {
+  return rows.filter((row) => !(row.id in state.symbols)).map((row) => row.id);
 }

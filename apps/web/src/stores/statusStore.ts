@@ -5,16 +5,31 @@ interface StatusState {
   /** null until the first connection attempt has finished. */
   backendUp: boolean | null;
   binance: BinanceStatus;
-  /** Goes up each time data may have been missed (a reconnect), so the chart reloads. */
+  /** Last Binance status heard on the current backend connection; null until one arrives. */
+  binanceHeard: BinanceStatus | null;
+  /** Goes up each time live data may have been missed, so the chart reloads its history. */
   epoch: number;
   setBackendUp(up: boolean): void;
   setBinance(status: BinanceStatus): void;
+  reset(): void;
 }
 
+const initial = { backendUp: null as boolean | null, binance: 'reconnecting' as BinanceStatus, binanceHeard: null as BinanceStatus | null, epoch: 0 };
+
 export const useStatusStore = create<StatusState>((set) => ({
-  backendUp: null,
-  binance: 'reconnecting',
-  epoch: 0,
-  setBackendUp: (up) => set((s) => ({ backendUp: up, epoch: up && s.backendUp === false ? s.epoch + 1 : s.epoch })),
-  setBinance: (status) => set((s) => ({ binance: status, epoch: status === 'up' && s.binance === 'reconnecting' && s.backendUp ? s.epoch + 1 : s.epoch })),
+  ...initial,
+  setBackendUp: (up) =>
+    set((s) => {
+      if (s.backendUp === up) return s;
+      // Coming back after being unreachable: anything may have been missed.
+      return { backendUp: up, binanceHeard: null, epoch: up && s.backendUp === false ? s.epoch + 1 : s.epoch };
+    }),
+  setBinance: (status) =>
+    set((s) => ({
+      binance: status,
+      binanceHeard: status,
+      // Only a drop we actually saw on this connection counts; the first "up" after connecting does not.
+      epoch: status === 'up' && s.binanceHeard === 'reconnecting' ? s.epoch + 1 : s.epoch,
+    })),
+  reset: () => set({ ...initial }),
 }));

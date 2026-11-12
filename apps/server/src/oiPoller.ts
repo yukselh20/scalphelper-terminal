@@ -30,6 +30,7 @@ export class OiPoller {
   private readonly listeners: SelectedListener[] = [];
   private selected: string | null = null;
   private sweeping = false;
+  private polling = false;
   private timers: NodeJS.Timeout[] = [];
 
   constructor(private readonly deps: Deps) {
@@ -60,8 +61,23 @@ export class OiPoller {
         ),
       );
       if (failures > 0) this.deps.log?.(`OI sweep: ${failures} symbols failed, previous values kept`);
+      this.expireStale();
     } finally {
       this.sweeping = false;
+    }
+  }
+
+  /**
+   * Re-checks every symbol after a sweep, including the ones whose request failed. Without this a
+   * REST outage or ban would leave the last OI and OI change on screen looking current for as long
+   * as it lasts (the price stream keeps running, so OI in USD would even keep moving).
+   */
+  private expireStale(): void {
+    const { store, history } = this.deps;
+    const now = this.now();
+    for (const symbol of this.deps.symbols.all()) {
+      store.applyOiChg(symbol.id, history.changePct(symbol.id, now));
+      if (store.oiCoins(symbol.id) != null && history.isStale(symbol.id, now)) store.applyOi(symbol.id, null);
     }
   }
 
@@ -105,8 +121,9 @@ export class OiPoller {
 
   async pollSelected(): Promise<void> {
     const id = this.selected;
-    if (!id) return;
+    if (!id || this.polling) return;
     const { rest, limiter, store, history } = this.deps;
+    this.polling = true;
     try {
       const body = await limiter.run(() => rest.get<any>('/fapi/v1/openInterest', { symbol: toBinanceSymbol(id) }), 'high');
       const oi = Number(body?.openInterest);
@@ -118,6 +135,8 @@ export class OiPoller {
       for (const listener of this.listeners) listener(id, now, oi);
     } catch {
       // Keep the last value; the next poll tries again.
+    } finally {
+      this.polling = false;
     }
   }
 

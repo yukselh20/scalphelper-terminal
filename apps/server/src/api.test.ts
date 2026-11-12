@@ -132,6 +132,16 @@ describe('REST API', () => {
     expect(state.candleCalls).toHaveLength(0);
   });
 
+  it('answers 503 while the symbol list has not loaded yet', async () => {
+    const { deps, state } = setup();
+    const app = buildApp({ ...deps, symbols: { all: () => [], has: () => false } });
+    const res = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error).toContain('still loading');
+    expect((await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1h')).statusCode).toBe(503);
+    expect(state.candleCalls).toHaveLength(0);
+  });
+
   it('answers 502 when Binance fails', async () => {
     const { app, state } = setup();
     state.failCandles = true;
@@ -270,6 +280,22 @@ describe('WebSocket origin check', () => {
 
   it('refuses a connection that sends no Origin header', async () => {
     await expect(attempt(undefined)).resolves.toBe('http 403');
+  });
+
+  it.each(['/%77s', '/w%73', '/ws?x=1', '/ws/', '/nope', '/api/v1/health'])('refuses a disallowed origin on the path spelling %s', async (path) => {
+    const { deps } = setup();
+    const app = buildApp(deps);
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    cleanup.push(() => app.close());
+    const port = (app.server.address() as { port: number }).port;
+    const client = new WebSocket(`ws://127.0.0.1:${port}${path}`, { origin: 'https://evil.example' });
+    cleanup.push(() => client.terminate());
+    const outcome = await new Promise<string>((resolve) => {
+      client.once('open', () => resolve('open'));
+      client.once('unexpected-response', (_req, res) => resolve(`http ${res.statusCode}`));
+      client.once('error', (err) => resolve(`error ${err.message}`));
+    });
+    expect(outcome).not.toBe('open');
   });
 
   it('uses the configured list', async () => {

@@ -48,7 +48,8 @@ export class MarketStore {
     this.updateOiUsd(entry);
   }
 
-  applyOi(id: string, oiCoins: number): void {
+  /** `null` clears the value, for when open interest can no longer be refreshed. */
+  applyOi(id: string, oiCoins: number | null): void {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.oiCoins = oiCoins;

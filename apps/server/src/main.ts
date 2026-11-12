@@ -6,7 +6,7 @@ import { buildApp } from './api';
 import { createBinanceRest, makeProxyFetch } from './binanceRest';
 import { ALL_MARKET_STREAMS, BinanceStream } from './binanceStream';
 import { CandleService } from './candles';
-import { loadConfig } from './config';
+import { loadConfig, redactUrl } from './config';
 import { PriorityLimiter } from './limiter';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
@@ -84,7 +84,7 @@ async function loadSymbolsWithRetry(): Promise<void> {
 }
 
 await app.listen({ host: config.host, port: config.port });
-log(`ScalpHelper backend on http://${config.host}:${config.port}${config.httpsProxy ? ` (via proxy ${config.httpsProxy})` : ''}`);
+log(`ScalpHelper backend on http://${config.host}:${config.port}${config.httpsProxy ? ` (via proxy ${redactUrl(config.httpsProxy)})` : ''}`);
 
 stream.start();
 await loadSymbolsWithRetry();

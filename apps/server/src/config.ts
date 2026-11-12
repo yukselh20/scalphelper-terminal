@@ -31,7 +31,20 @@ function originList(value: string | undefined): string[] {
   return list.length > 0 ? list : [...DEFAULT_ALLOWED_ORIGINS];
 }
 
+/** A proxy URL that is safe to print: credentials are replaced. */
+export function redactUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (!/^(https?|socks[45]?h?):$/.test(url.protocol)) return '(set)';
+    if (!url.username && !url.password) return value;
+    return `${url.protocol}//***@${url.host}${url.pathname === '/' ? '' : url.pathname}`;
+  } catch {
+    return '(set)';
+  }
+}
+
 export function loadConfig(env: Env): Config {
+  const oiWindowMs = positive(env.OI_WINDOW_MIN, 15) * 60_000;
   return {
     port: positive(env.PORT, 8787),
     host: env.HOST || '127.0.0.1',
@@ -41,8 +54,9 @@ export function loadConfig(env: Env): Config {
     wsBase: env.BINANCE_WS || 'wss://fstream.binance.com/market',
     sweepIntervalMs: positive(env.SWEEP_INTERVAL_SEC, 30) * 1000,
     selectedPollMs: positive(env.SELECTED_POLL_SEC, 5) * 1000,
-    oiWindowMs: positive(env.OI_WINDOW_MIN, 15) * 60_000,
-    oiRetentionMs: 60 * 60_000,
+    oiWindowMs,
+    // Must reach back past the window, or the change column could never be computed.
+    oiRetentionMs: Math.max(60 * 60_000, oiWindowMs + 10 * 60_000),
     sweepConcurrency: positive(env.SWEEP_CONCURRENCY, 10),
     backfillConcurrency: positive(env.BACKFILL_CONCURRENCY, 3),
     allowedOrigins: originList(env.ALLOWED_ORIGINS),

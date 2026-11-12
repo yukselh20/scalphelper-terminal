@@ -50,7 +50,15 @@ interface Watch {
 }
 
 export function buildApp(deps: ApiDeps): App {
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, routerOptions: { ignoreTrailingSlash: true } });
+  // An upgrade request for anything other than the WebSocket route would otherwise be left hanging,
+  // which also keeps the server from shutting down. Close it before any handler runs.
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.headers.upgrade && request.routeOptions.url !== '/ws') {
+      reply.hijack();
+      request.raw.socket.destroy();
+    }
+  });
   const clients = new Map<WebSocket, Watch | null>();
   let lastCandleTimes: { key: string; at: number; times: number[] } | null = null;
 
@@ -90,6 +98,10 @@ export function buildApp(deps: ApiDeps): App {
   const parseChartQuery = (query: any, reply: FastifyReply): Watch | null => {
     const symbol = typeof query?.symbol === 'string' ? query.symbol : '';
     const interval = typeof query?.interval === 'string' ? query.interval : '';
+    if (deps.symbols.all().length === 0) {
+      reply.code(503).send({ error: 'The backend is still loading the symbol list from Binance. Retrying shortly.' });
+      return null;
+    }
     if (!deps.symbols.has(symbol)) {
       bad(reply, `Unknown symbol: ${symbol || '(missing)'}`);
       return null;
@@ -140,8 +152,10 @@ export function buildApp(deps: ApiDeps): App {
   void app.register(async (instance) => {
     await instance.register(websocket);
     const allowed = new Set(deps.allowedOrigins);
+    // No URL test here on purpose: this hook only runs for routes of this plugin instance (just /ws),
+    // however the path was spelled. Comparing the raw URL let '/%77s' through, because the router
+    // decodes the path before matching.
     instance.addHook('preValidation', async (request, reply) => {
-      if (request.url.split('?')[0] !== '/ws') return;
       const origin = request.headers.origin;
       if (typeof origin !== 'string' || !allowed.has(origin)) {
         await reply.code(403).send({ error: 'Origin not allowed' });

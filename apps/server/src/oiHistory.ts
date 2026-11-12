@@ -51,6 +51,13 @@ export class OiHistory {
     return null;
   }
 
+  /** True when the newest sample is too old to present as the current open interest. */
+  isStale(id: string, now: number): boolean {
+    const list = this.bySymbol.get(id);
+    const latest = list?.[list.length - 1];
+    return !latest || latest.t < now - SLACK_MS;
+  }
+
   coversWindow(id: string, now: number): boolean {
     return this.base(id, now) !== null;
   }

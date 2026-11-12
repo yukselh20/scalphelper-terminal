@@ -1,3 +1,4 @@
+import { createServer, type Socket } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, type WebSocket as ServerSocket } from 'ws';
 import { ReconnectingSocket } from './reconnectingSocket';
@@ -102,6 +103,24 @@ describe('ReconnectingSocket', () => {
     socket.start();
     await waitFor(() => opens === 2);
     expect(connections).toHaveLength(2);
+  });
+
+  it('gives up on a handshake that never completes and tries again', async () => {
+    // A TCP server that accepts connections but never answers the WebSocket upgrade, like a stalled proxy.
+    const sockets: Socket[] = [];
+    const silent = createServer((s) => sockets.push(s));
+    await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
+    const port = (silent.address() as { port: number }).port;
+    socket = new ReconnectingSocket({ url: `ws://127.0.0.1:${port}`, ...fast, handshakeTimeoutMs: 80 });
+    socket.start();
+    try {
+      await waitFor(() => sockets.length >= 3, 3000);
+    } finally {
+      socket.stop();
+      for (const s of sockets) s.destroy();
+      await new Promise((r) => silent.close(r));
+    }
+    expect(sockets.length).toBeGreaterThanOrEqual(3);
   });
 
   it('stops reconnecting after stop() and refuses to send while disconnected', async () => {

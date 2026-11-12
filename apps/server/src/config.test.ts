@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from './config';
+import { loadConfig, redactUrl } from './config';
 
 describe('loadConfig', () => {
   it('has local single-user defaults', () => {
@@ -42,5 +42,20 @@ describe('loadConfig', () => {
       'https://terminal.example.com',
     ]);
     expect(loadConfig({ ALLOWED_ORIGINS: '' }).allowedOrigins).toEqual(['http://127.0.0.1:5173', 'http://localhost:5173']);
+  });
+
+  it('keeps enough OI history for a long change window', () => {
+    expect(loadConfig({ OI_WINDOW_MIN: '90' }).oiRetentionMs).toBe(100 * 60_000);
+    expect(loadConfig({ OI_WINDOW_MIN: '5' }).oiRetentionMs).toBe(60 * 60_000);
+  });
+});
+
+describe('redactUrl', () => {
+  it('hides proxy credentials', () => {
+    expect(redactUrl('http://user:secret@10.0.0.1:1080')).toBe('http://***@10.0.0.1:1080');
+    expect(redactUrl('http://127.0.0.1:1080')).toBe('http://127.0.0.1:1080');
+  });
+  it('does not echo something that is not a URL', () => {
+    expect(redactUrl('user:secret@host')).toBe('(set)');
   });
 });

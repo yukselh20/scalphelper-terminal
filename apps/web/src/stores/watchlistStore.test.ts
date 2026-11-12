@@ -1,6 +1,6 @@
 import type { SymbolInfo, WatchRow } from '@scalphelper/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { selectVisibleRows, useWatchlistStore } from './watchlistStore';
+import { selectVisibleRows, unknownSymbolIds, useWatchlistStore } from './watchlistStore';
 
 const row = (id: string, patch: Partial<WatchRow> = {}): WatchRow => ({
   id, price: null, chgPct: null, volUsd: null, fundingRate: null, nextFundingTime: null, oiUsd: null, oiChgPct: null, ...patch,
@@ -69,5 +69,19 @@ describe('watchlistStore', () => {
   it('stores symbol details by id', () => {
     store().setSymbols([sym('BTCUSDT_PERP')]);
     expect(store().symbols.BTCUSDT_PERP!.priceDecimals).toBe(2);
+  });
+
+  it('does not match the internal _PERP suffix when searching', () => {
+    store().applyBatch(true, [row('BTCUSDT_PERP'), row('PERPUSDT_PERP')]);
+    store().setSearch('perp');
+    expect(visible()).toEqual(['PERPUSDT_PERP']);
+    store().setSearch('_');
+    expect(visible()).toEqual([]);
+  });
+
+  it('reports rows whose symbol details are missing, such as a new listing', () => {
+    store().setSymbols([sym('BTCUSDT_PERP')]);
+    expect(unknownSymbolIds(store(), [row('BTCUSDT_PERP'), row('NEWUSDT_PERP')])).toEqual(['NEWUSDT_PERP']);
+    expect(unknownSymbolIds(store(), [row('BTCUSDT_PERP')])).toEqual([]);
   });
 });

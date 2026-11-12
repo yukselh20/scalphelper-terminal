@@ -9,12 +9,25 @@ import { buildChartPath } from './lib/route';
 import { connectBackend, type Backend } from './socket';
 import { useChartStore } from './stores/chartStore';
 import { useStatusStore } from './stores/statusStore';
-import { useWatchlistStore } from './stores/watchlistStore';
+import { unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
+
+let lastSymbolRefresh = 0;
+
+/** A row for a symbol we have no details for is a new listing: fetch the list again, at most every 15 s. */
+function refreshSymbolsIfNeeded(rows: ServerMsg & { type: 'watchlist' }): void {
+  const state = useWatchlistStore.getState();
+  if (Object.keys(state.symbols).length === 0) return; // the first load is already under way
+  if (unknownSymbolIds(state, rows.rows).length === 0) return;
+  if (Date.now() - lastSymbolRefresh < 15_000) return;
+  lastSymbolRefresh = Date.now();
+  void loadReferenceData(() => {});
+}
 
 function handleMessage(message: ServerMsg): void {
   switch (message.type) {
     case 'watchlist':
       useWatchlistStore.getState().applyBatch(message.snapshot, message.rows);
+      refreshSymbolsIfNeeded(message);
       break;
     case 'status':
       useStatusStore.getState().setBinance(message.binance);

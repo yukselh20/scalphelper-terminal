@@ -12,6 +12,8 @@ export interface ReconnectingSocketOptions {
   backoffMaxMs?: number;
   /** Reconnect if nothing (message or ping) arrives for this long. Default 60 s. */
   staleMs?: number;
+  /** Give up on a connection attempt that has not completed its handshake in this long. Default 15 s. */
+  handshakeTimeoutMs?: number;
   /** Multiplier applied to each backoff delay. Default: random in [0.5, 1]. */
   jitter?: () => number;
   onRetryScheduled?: (delayMs: number) => void;
@@ -67,7 +69,12 @@ export class ReconnectingSocket extends EventEmitter {
 
   private connect(): void {
     if (this.stopped) return;
-    const socket = new WebSocket(this.options.url, { agent: this.options.agent });
+    // Without a handshake timeout, a stalled proxy CONNECT or TLS upgrade would leave the socket
+    // "connecting" forever, and nothing else would ever retry.
+    const socket = new WebSocket(this.options.url, {
+      agent: this.options.agent,
+      handshakeTimeout: this.options.handshakeTimeoutMs ?? 15_000,
+    });
     this.socket = socket;
 
     socket.on('open', () => {

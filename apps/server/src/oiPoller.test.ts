@@ -85,6 +85,30 @@ describe('OiPoller.sweepOnce', () => {
     expect(row(store, 'CUSDT_PERP').oiUsd).toBe(20);
   });
 
+  it('stops showing OI and OI change as current when requests have failed for too long', async () => {
+    let failing = false;
+    const { poller, store, clock } = setup(['AUSDT_PERP'], () => {
+      if (failing) throw new BinanceHttpError(418, 'banned');
+      return { openInterest: '100' };
+    });
+    await poller.sweepOnce();
+    clock.now += 15 * MIN;
+    await poller.sweepOnce();
+    expect(row(store, 'AUSDT_PERP').oiChgPct).toBe(0);
+    expect(row(store, 'AUSDT_PERP').oiUsd).toBe(200);
+
+    failing = true;
+    clock.now += 2 * MIN;
+    await poller.sweepOnce();
+    expect(row(store, 'AUSDT_PERP').oiUsd).toBe(200);
+
+    clock.now += 5 * MIN;
+    await poller.sweepOnce();
+    expect(row(store, 'AUSDT_PERP').oiChgPct).toBeNull();
+    expect(row(store, 'AUSDT_PERP').oiUsd).toBeNull();
+    expect(store.oiCoins('AUSDT_PERP')).toBeNull();
+  });
+
   it('does not start a second sweep while one is running', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -215,6 +239,22 @@ describe('OiPoller.pollSelected', () => {
     expect(calls).toEqual([{ path: '/fapi/v1/openInterest', symbol: 'BUSDT' }]);
     expect(seen).toEqual([['BUSDT_PERP', clock.now, 42]]);
     expect(row(store, 'BUSDT_PERP').oiUsd).toBe(84);
+  });
+
+  it('does not stack up requests when a poll is still in flight', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { poller, calls } = setup(['AUSDT_PERP'], async () => {
+      await gate;
+      return { openInterest: '1' };
+    });
+    poller.setSelected('AUSDT_PERP');
+    const first = poller.pollSelected();
+    await poller.pollSelected();
+    await poller.pollSelected();
+    release();
+    await first;
+    expect(calls).toHaveLength(1);
   });
 
   it('swallows request failures', async () => {

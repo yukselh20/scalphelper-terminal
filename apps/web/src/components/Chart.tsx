@@ -220,6 +220,14 @@ export function Chart({ symbolId, tf, symbol, epoch, onTimeframe }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolId, tf, epoch, retry]);
 
+  // A failed load retries on its own (the backend may still be starting, or Binance may be briefly
+  // unreachable), so the chart never stays on the error until someone clicks.
+  useEffect(() => {
+    if (state.status !== 'error') return;
+    const timer = setTimeout(() => setRetry((n) => n + 1), 3000);
+    return () => clearTimeout(timer);
+  }, [state]);
+
   // Live updates.
   useEffect(() => {
     return chartFeed.subscribe((message) => {
@@ -229,7 +237,8 @@ export function Chart({ symbolId, tf, symbol, epoch, onTimeframe }: Props) {
       if (message.type === 'kline') {
         if (message.interval !== tf) return;
         const bar = message.bar;
-        if (mergeBar(data.candles, bar) === 'ignored') return;
+        const merged = mergeBar(data.candles, bar);
+        if (merged === 'ignored') return;
         series.candles.update({ time: time(bar.t), open: bar.o, high: bar.h, low: bar.l, close: bar.c });
         series.volume.update({ time: time(bar.t), value: bar.v, color: bar.c >= bar.o ? `${UP}99` : `${DOWN}99` });
         const lastEma = emaPoints(data.candles.slice(-EMA_PERIOD * 6), EMA_PERIOD).at(-1);
@@ -237,7 +246,9 @@ export function Chart({ symbolId, tf, symbol, epoch, onTimeframe }: Props) {
           data.ema.set(lastEma.time, lastEma.value);
           series.ema.update({ time: time(lastEma.time), value: lastEma.value });
         }
-        const lastOi = data.oi.size > 0 && !data.oi.has(bar.t) ? [...data.oi.values()].at(-1) : undefined;
+        // A new bar starts with the open interest of the bar before it, until the next poll arrives.
+        const previous = merged === 'appended' ? data.candles[data.candles.length - 2] : undefined;
+        const lastOi = previous && !data.oi.has(bar.t) ? data.oi.get(previous.t) : undefined;
         if (lastOi !== undefined) {
           data.oi.set(bar.t, lastOi);
           series.oi.update({ time: time(bar.t), value: lastOi });
@@ -308,7 +319,7 @@ export function Chart({ symbolId, tf, symbol, epoch, onTimeframe }: Props) {
         {state.status === 'loading' && <div className="chart-overlay">Loading chart…</div>}
         {state.status === 'error' && (
           <div className="chart-overlay" role="alert">
-            <p>Could not load chart data: {state.message}</p>
+            <p>Could not load chart data: {state.message}. Retrying…</p>
             <button type="button" onClick={() => setRetry((n) => n + 1)}>
               Try again
             </button>

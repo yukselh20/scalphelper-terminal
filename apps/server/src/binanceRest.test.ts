@@ -22,6 +22,18 @@ describe('createBinanceRest', () => {
     expect(calls).toEqual(['https://fapi.example/fapi/v1/openInterest?symbol=BTCUSDT&limit=4']);
   });
 
+  it('reports the used-weight header with the time the request was sent', async () => {
+    const { fn } = fakeFetch([json({}, { headers: { 'X-MBX-USED-WEIGHT-1M': '417' } }), json({}), json({}, { status: 429, headers: { 'x-mbx-used-weight-1m': '2400' } })]);
+    const seen: [number, number][] = [];
+    let clock = 5000;
+    const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn, now: () => clock, onUsedWeight: (used, at) => seen.push([used, at]) });
+    await rest.get('/a');
+    clock = 6000;
+    await rest.get('/futures/data/openInterestHist'); // no header: nothing reported
+    await rest.get('/b').catch(() => {});
+    expect(seen).toEqual([[417, 5000], [2400, 6000]]);
+  });
+
   it('rejects with the status on HTTP errors', async () => {
     const { fn } = fakeFetch([json({ code: -1121, msg: 'Invalid symbol.' }, { status: 400 })]);
     const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn });

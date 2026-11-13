@@ -61,7 +61,7 @@ export function connectBackend(options: Options): Backend {
 
   return {
     watch(symbol, interval) {
-      current = { type: 'watch', symbol, interval };
+      current = { type: 'view', charts: [{ symbol, interval }], fast: [symbol], preload: [] };
       sendWatch();
     },
     close() {

@@ -3,6 +3,7 @@ import {
   isTimeframeId,
   type BinanceStatus,
   type Candle,
+  type ChartPair,
   type Health,
   type OiPoint,
   type ServerMsg,
@@ -11,7 +12,8 @@ import {
 } from '@scalphelper/shared';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
-import { klineStreamName } from './binanceStream';
+import type { Lane } from './budget';
+import { FIRST_LOAD_BARS, OiLimitError, type Timed } from './candleCache';
 import type { KlineUpdate } from './feeds';
 import { makeOriginCheck, type RequestFacts } from './originCheck';
 import type { MarketStore } from './store';
@@ -19,13 +21,13 @@ import type { MarketStore } from './store';
 export interface ApiDeps {
   symbols: { all(): SymbolInfo[]; has(id: string): boolean };
   store: MarketStore;
-  candles: {
-    candles(id: string, tf: TimeframeId, limit?: number): Promise<Candle[]>;
-    oiHistory(id: string, tf: TimeframeId, candleTimesSec: number[]): Promise<OiPoint[]>;
+  cache: {
+    candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>>;
+    oiHistory(id: string, tf: TimeframeId, lane: Lane): Promise<Timed<OiPoint[]>>;
+    setPinned(charts: ChartPair[], preload: ChartPair[]): void;
   };
-  poller: { setSelected(id: string | null): void; onSelectedOi(cb: (id: string, tMs: number, oi: number) => void): void };
+  poller: { setFast(ids: string[]): void; onFastOi(cb: (id: string, tMs: number, oi: number) => void): void };
   stream: {
-    setKlineStreams(streams: Iterable<string>): void;
     onKline(cb: (update: KlineUpdate) => void): void;
     onStatus(cb: (status: BinanceStatus) => void): void;
     status(): BinanceStatus;
@@ -34,8 +36,8 @@ export interface ApiDeps {
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
   flushMs?: number;
   /**
-   * Browser origins allowed to open /ws. A page on any other site (or a client that sends no Origin)
-   * is refused, so a website open in the same browser cannot read the stream or change the selection.
+   * Browser origins allowed to use the API. A page on any other site is refused, so a website open
+   * in the same browser cannot read the stream, change what is watched or make us call Binance.
    */
   allowedOrigins: string[];
   /** Host names this server is reached by directly; see originCheck. */
@@ -45,12 +47,18 @@ export interface ApiDeps {
 export type App = FastifyInstance & { flush(): void };
 
 const MAX_CANDLES = 1500;
-const CANDLE_TIMES_TTL_MS = 15_000;
+/** Per-client caps on a `view` message. */
+export const VIEW_CAPS = { charts: 32, fast: 4, preload: 200 };
 
-interface Watch {
-  symbol: string;
-  interval: TimeframeId;
+/** What one browser window shows and wants kept warm. */
+interface View {
+  charts: ChartPair[];
+  chartKeys: Set<string>;
+  fast: Set<string>;
+  preload: ChartPair[];
 }
+
+const pairKey = (symbol: string, interval: string) => `${symbol}|${interval}`;
 
 export function buildApp(deps: ApiDeps): App {
   const app = Fastify({ logger: false, routerOptions: { ignoreTrailingSlash: true } });
@@ -76,33 +84,79 @@ export function buildApp(deps: ApiDeps): App {
     if (request.routeOptions.url === '/ws' || reply.sent) return;
     if (!originCheck.rest(factsOf(request))) await reply.code(403).send({ error: 'Origin not allowed' });
   });
-  const clients = new Map<WebSocket, Watch | null>();
-  let lastCandleTimes: { key: string; at: number; times: number[] } | null = null;
+  const clients = new Map<WebSocket, View | null>();
 
   const send = (socket: WebSocket, message: ServerMsg) => {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
   };
-  const broadcast = (message: ServerMsg, filter?: (watch: Watch | null) => boolean) => {
+  const broadcast = (message: ServerMsg, filter?: (view: View | null) => boolean) => {
     const text = JSON.stringify(message);
-    for (const [socket, watch] of clients) {
-      if (filter && !filter(watch)) continue;
+    for (const [socket, view] of clients) {
+      if (filter && !filter(view)) continue;
       if (socket.readyState === socket.OPEN) socket.send(text);
     }
   };
 
-  /** Applies the clients' watches upstream. One chart is active in Milestone 1, so the newest watch is "selected". */
-  const applyWatches = (selected: string | null) => {
-    const streams = new Set<string>();
-    for (const watch of clients.values()) if (watch) streams.add(klineStreamName(watch.symbol, watch.interval));
-    deps.stream.setKlineStreams(streams);
-    deps.poller.setSelected(selected);
+  /** Applies the union of every client's view to the cache (streams, warm pairs) and the fast OI poll. */
+  const applyViews = () => {
+    const views = [...clients.values()].filter((v): v is View => v !== null);
+    const charts = new Map<string, ChartPair>();
+    const fast = new Set<string>();
+    for (const view of views) {
+      for (const pair of view.charts) charts.set(pairKey(pair.symbol, pair.interval), pair);
+      for (const id of view.fast) fast.add(id);
+    }
+    // Each client's preload list is ordered by importance; take them in turns so that when the
+    // cache has to cut from the end, every window loses its least important pairs first.
+    const preload: ChartPair[] = [];
+    const longest = Math.max(0, ...views.map((v) => v.preload.length));
+    for (let i = 0; i < longest; i++) {
+      for (const view of views) {
+        const pair = view.preload[i];
+        if (pair) preload.push(pair);
+      }
+    }
+    deps.cache.setPinned([...charts.values()], preload);
+    deps.poller.setFast([...fast]);
+  };
+
+  /** Reads a `view` message. Unknown symbols and intervals are dropped and named; the rest applies. */
+  const parseView = (message: any): { view: View; dropped: string[] } | null => {
+    if (!Array.isArray(message.charts) || !Array.isArray(message.fast) || !Array.isArray(message.preload)) return null;
+    const dropped: string[] = [];
+    const pairs = (list: unknown[], cap: number, label: string): ChartPair[] => {
+      const out: ChartPair[] = [];
+      const seen = new Set<string>();
+      for (const item of list) {
+        const symbol = (item as any)?.symbol;
+        const interval = (item as any)?.interval;
+        if (typeof symbol !== 'string' || typeof interval !== 'string' || !deps.symbols.has(symbol) || !isTimeframeId(interval)) {
+          dropped.push(`${label} ${String(symbol).slice(0, 40)}/${String(interval).slice(0, 10)}`);
+          continue;
+        }
+        const key = pairKey(symbol, interval);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (out.length < cap) out.push({ symbol, interval });
+      }
+      return out;
+    };
+    const charts = pairs(message.charts, VIEW_CAPS.charts, 'chart');
+    const preload = pairs(message.preload, VIEW_CAPS.preload, 'preload');
+    const fast = new Set<string>();
+    for (const id of message.fast) {
+      if (typeof id !== 'string' || !deps.symbols.has(id)) dropped.push(`fast ${String(id).slice(0, 40)}`);
+      else if (fast.size < VIEW_CAPS.fast) fast.add(id);
+    }
+    return { view: { charts, chartKeys: new Set(charts.map((p) => pairKey(p.symbol, p.interval))), fast, preload }, dropped };
   };
 
   deps.stream.onKline((update) => {
-    broadcast({ type: 'kline', symbol: update.symbolId, interval: update.interval, bar: update.bar }, (w) => w?.symbol === update.symbolId && w.interval === update.interval);
+    const key = pairKey(update.symbolId, update.interval);
+    broadcast({ type: 'kline', symbol: update.symbolId, interval: update.interval, bar: update.bar }, (v) => v?.chartKeys.has(key) ?? false);
   });
   deps.stream.onStatus((status) => broadcast({ type: 'status', binance: status }));
-  deps.poller.onSelectedOi((id, t, oi) => broadcast({ type: 'oi', symbol: id, t, oi }, (w) => w?.symbol === id));
+  deps.poller.onFastOi((id, t, oi) => broadcast({ type: 'oi', symbol: id, t, oi }, (v) => v?.fast.has(id) ?? false));
 
   const flush = () => {
     const removed = deps.store.takeRemoved();
@@ -112,7 +166,7 @@ export function buildApp(deps: ApiDeps): App {
   };
 
   const bad = (reply: FastifyReply, message: string) => reply.code(400).send({ error: message });
-  const parseChartQuery = (query: any, reply: FastifyReply): Watch | null => {
+  const parseChartQuery = (query: any, reply: FastifyReply): ChartPair | null => {
     const symbol = typeof query?.symbol === 'string' ? query.symbol : '';
     const interval = typeof query?.interval === 'string' ? query.interval : '';
     if (deps.symbols.all().length === 0) {
@@ -130,6 +184,9 @@ export function buildApp(deps: ApiDeps): App {
     return { symbol, interval };
   };
   const upstreamFailed = (reply: FastifyReply, err: unknown) => reply.code(502).send({ error: `Binance request failed: ${(err as Error).message}` });
+  /** Lets the browser (and the switch-time measurement) see whether Binance had to be asked. */
+  const timing = (reply: FastifyReply, result: Timed<unknown>) =>
+    reply.header('Server-Timing', `cache;desc=${result.cache}, upstream;dur=${Math.round(result.upstreamMs)}`);
 
   app.get('/api/v1/health', async () => deps.health());
   app.get('/api/v1/symbols', async () => deps.symbols.all());
@@ -138,16 +195,18 @@ export function buildApp(deps: ApiDeps): App {
     const query = request.query as any;
     const chart = parseChartQuery(query, reply);
     if (!chart) return reply;
-    let limit = 1000;
+    let limit = FIRST_LOAD_BARS;
     if (query.limit !== undefined) {
       limit = Number(query.limit);
       if (!Number.isInteger(limit) || limit < 1) return bad(reply, 'limit must be a positive integer');
       limit = Math.min(limit, MAX_CANDLES);
     }
+    // `bg=1` marks work that is not the coin switch itself (deepening the history afterwards).
+    const lane: Lane = query.bg === '1' ? 'preload' : 'active';
     try {
-      const candles = await deps.candles.candles(chart.symbol, chart.interval, limit);
-      lastCandleTimes = { key: `${chart.symbol}|${chart.interval}`, at: Date.now(), times: candles.map((c) => c.t) };
-      return candles;
+      const result = await deps.cache.candles(chart.symbol, chart.interval, limit, lane);
+      timing(reply, result);
+      return result.data;
     } catch (err) {
       return upstreamFailed(reply, err);
     }
@@ -157,11 +216,11 @@ export function buildApp(deps: ApiDeps): App {
     const chart = parseChartQuery(request.query, reply);
     if (!chart) return reply;
     try {
-      const key = `${chart.symbol}|${chart.interval}`;
-      const cached = lastCandleTimes && lastCandleTimes.key === key && Date.now() - lastCandleTimes.at < CANDLE_TIMES_TTL_MS ? lastCandleTimes.times : null;
-      const times = cached ?? (await deps.candles.candles(chart.symbol, chart.interval, 1000)).map((c) => c.t);
-      return await deps.candles.oiHistory(chart.symbol, chart.interval, times);
+      const result = await deps.cache.oiHistory(chart.symbol, chart.interval, 'active');
+      timing(reply, result);
+      return result.data;
     } catch (err) {
+      if (err instanceof OiLimitError) return reply.code(503).send({ error: err.message, retryInMs: err.retryInMs });
       return upstreamFailed(reply, err);
     }
   });
@@ -188,17 +247,20 @@ export function buildApp(deps: ApiDeps): App {
         } catch {
           return send(socket, { type: 'error', message: 'Message is not JSON' });
         }
-        if (!message || message.type !== 'watch') return send(socket, { type: 'error', message: 'Unknown message type' });
-        if (typeof message.symbol !== 'string' || !deps.symbols.has(message.symbol)) return send(socket, { type: 'error', message: 'Unknown symbol' });
-        if (typeof message.interval !== 'string' || !isTimeframeId(message.interval)) return send(socket, { type: 'error', message: 'Unknown interval' });
-        clients.set(socket, { symbol: message.symbol, interval: message.interval });
-        applyWatches(message.symbol);
+        if (!message || message.type !== 'view') return send(socket, { type: 'error', message: 'Unknown message type' });
+        const parsed = parseView(message);
+        if (!parsed) return send(socket, { type: 'error', message: 'A view message needs the lists charts, fast and preload' });
+        clients.set(socket, parsed.view);
+        applyViews();
+        if (parsed.dropped.length > 0) {
+          const named = parsed.dropped.slice(0, 10).join(', ');
+          send(socket, { type: 'error', message: `Ignored ${parsed.dropped.length} unknown view entries: ${named}${parsed.dropped.length > 10 ? ', …' : ''}` });
+        }
       });
       socket.on('error', () => {});
       socket.on('close', () => {
         clients.delete(socket);
-        const remaining = [...clients.values()].filter((w): w is Watch => w !== null);
-        applyWatches(remaining.at(-1)?.symbol ?? null);
+        applyViews();
       });
     });
   });

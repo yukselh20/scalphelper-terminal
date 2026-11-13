@@ -30,7 +30,7 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: 'X', quote: 'USDT', priceDecimals: 2, fundingIntervalHours: 8 });
+const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: 'X', quote: 'USDT', priceDecimals: 2, qtyDecimals: 0, fundingIntervalHours: 8, kind: 'crypto' });
 
 function setup() {
   const socket = new FakeSocket();

@@ -1,6 +1,7 @@
-import { toBinanceInterval, toBinanceSymbol, toOiPeriod, type Candle, type OiPoint, type TimeframeId } from '@scalphelper/shared';
+import { toBinanceInterval, toBinanceSymbol, type Candle, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
 import type { BinanceRest } from './binanceRest';
-import type { PriorityLimiter } from './limiter';
+import type { Budget, Lane } from './budget';
+import { costOf } from './weights';
 
 /** Binance kline rows -> candles (`t` = open time in seconds). */
 export function parseKlines(raw: unknown): Candle[] {
@@ -31,28 +32,27 @@ export function forwardFillOi(candleTimesSec: number[], points: { tMs: number; o
   return out;
 }
 
-/** Chart data. Always high priority so it is never queued behind the OI sweep or backfill. */
+/** A Binance GET that waits for room in the caller's lane first. */
+export function budgetedGet<T = unknown>(rest: BinanceRest, budget: Budget, lane: Lane, path: string, params?: Record<string, string | number>): Promise<T> {
+  return budget.run(lane, costOf(path, params), () => rest.get<T>(path, params));
+}
+
+/** Candle and OI-history requests to Binance. The caller's lane decides who waits when the budget is tight. */
 export class CandleService {
   constructor(
     private readonly rest: BinanceRest,
-    private readonly limiter: PriorityLimiter,
+    private readonly budget: Budget,
   ) {}
 
-  async candles(id: string, tf: TimeframeId, limit = 1000): Promise<Candle[]> {
-    const raw = await this.limiter.run(
-      () => this.rest.get('/fapi/v1/klines', { symbol: toBinanceSymbol(id), interval: toBinanceInterval(tf), limit }),
-      'high',
-    );
+  async candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Candle[]> {
+    const raw = await budgetedGet(this.rest, this.budget, lane, '/fapi/v1/klines', { symbol: toBinanceSymbol(id), interval: toBinanceInterval(tf), limit });
     return parseKlines(raw);
   }
 
-  async oiHistory(id: string, tf: TimeframeId, candleTimesSec: number[]): Promise<OiPoint[]> {
-    const raw = await this.limiter.run(
-      () => this.rest.get<any>('/futures/data/openInterestHist', { symbol: toBinanceSymbol(id), period: toOiPeriod(tf), limit: 500 }),
-      'high',
-    );
+  /** Up to 500 points of OI history (in coins), oldest first. */
+  async oiHist(id: string, period: OiPeriod, lane: Lane): Promise<{ tMs: number; oi: number }[]> {
+    const raw = await budgetedGet<any>(this.rest, this.budget, lane, '/futures/data/openInterestHist', { symbol: toBinanceSymbol(id), period, limit: 500 });
     if (!Array.isArray(raw)) return [];
-    const points = raw.map((p) => ({ tMs: Number(p?.timestamp), oi: Number(p?.sumOpenInterest) }));
-    return forwardFillOi(candleTimesSec, points);
+    return raw.map((p) => ({ tMs: Number(p?.timestamp), oi: Number(p?.sumOpenInterest) })).filter((p) => Number.isFinite(p.tMs) && Number.isFinite(p.oi));
   }
 }

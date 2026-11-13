@@ -5,7 +5,7 @@ import { selectVisibleRows, unknownSymbolIds, useWatchlistStore } from './watchl
 const row = (id: string, patch: Partial<WatchRow> = {}): WatchRow => ({
   id, price: null, chgPct: null, volUsd: null, fundingRate: null, nextFundingTime: null, oiUsd: null, oiChgPct: null, ...patch,
 });
-const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals: 2, fundingIntervalHours: 8 });
+const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals: 2, qtyDecimals: 0, fundingIntervalHours: 8, kind: 'crypto' });
 const store = () => useWatchlistStore.getState();
 const visible = () => selectVisibleRows(store()).map((r) => r.id);
 

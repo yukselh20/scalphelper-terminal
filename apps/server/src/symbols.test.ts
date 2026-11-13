@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SymbolService, parseSymbols } from './symbols';
+import { SymbolService, parseSymbols, requestWeightLimit } from './symbols';
 import { fixture } from './testFixtures';
 
 const exchangeInfo = fixture('exchangeInfo.json');
@@ -23,6 +23,19 @@ describe('parseSymbols', () => {
   it('derives price decimals from tickSize', () => {
     const decimals = Object.fromEntries(symbols.map((s) => [s.id, s.priceDecimals]));
     expect(decimals).toMatchObject({ BTCUSDT_PERP: 1, ETHUSDT_PERP: 2, WLDUSDT_PERP: 4, '1000PEPEUSDT_PERP': 7, SOLUSDT_PERP: 2 });
+  });
+
+  it('marks TradFi perpetuals and takes quantity decimals from quantityPrecision', () => {
+    const byId = Object.fromEntries(symbols.map((s) => [s.id, s]));
+    expect(byId.XAUUSDT_PERP).toMatchObject({ kind: 'tradfi', qtyDecimals: 3 });
+    expect(byId.BTCUSDT_PERP).toMatchObject({ kind: 'crypto', qtyDecimals: 3, priceDecimals: 1 });
+    expect(byId['1000PEPEUSDT_PERP']).toMatchObject({ kind: 'crypto', qtyDecimals: 0, priceDecimals: 7 });
+  });
+
+  it('reads the request-weight limit from rateLimits', () => {
+    expect(requestWeightLimit(exchangeInfo)).toBe(2400);
+    expect(requestWeightLimit({ rateLimits: [{ rateLimitType: 'ORDERS', interval: 'MINUTE', intervalNum: 1, limit: 1200 }] })).toBeNull();
+    expect(requestWeightLimit(null)).toBeNull();
   });
 
   it('fills base, quote and exchange', () => {
@@ -67,6 +80,14 @@ describe('SymbolService', () => {
     service.onChange((list) => (seen = list.length));
     await service.load();
     expect(seen).toBe(6);
+  });
+
+  it('reports the weight limit when the list is loaded', async () => {
+    const service = new SymbolService(rest);
+    const limits: number[] = [];
+    service.onWeightLimit((limit) => limits.push(limit));
+    await service.load();
+    expect(limits).toEqual([2400]);
   });
 
   it('keeps the previous list when a refresh fails', async () => {

@@ -74,7 +74,7 @@ describe('connectBackend', () => {
     const { backend } = setup();
     latest().open();
     backend.watch('BTCUSDT_PERP', '1h');
-    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([{ type: 'watch', symbol: 'BTCUSDT_PERP', interval: '1h' }]);
+    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([{ type: 'view', charts: [{ symbol: 'BTCUSDT_PERP', interval: '1h' }], fast: ['BTCUSDT_PERP'], preload: [] }]);
   });
 
   it('holds a watch made while disconnected and sends it on open', () => {
@@ -82,7 +82,7 @@ describe('connectBackend', () => {
     backend.watch('ETHUSDT_PERP', '5m');
     expect(latest().sent).toEqual([]);
     latest().open();
-    expect(JSON.parse(latest().sent[0]!)).toEqual({ type: 'watch', symbol: 'ETHUSDT_PERP', interval: '5m' });
+    expect(JSON.parse(latest().sent[0]!)).toEqual({ type: 'view', charts: [{ symbol: 'ETHUSDT_PERP', interval: '5m' }], fast: ['ETHUSDT_PERP'], preload: [] });
   });
 
   it('reconnects after the connection drops and re-sends the current watch', () => {
@@ -97,7 +97,7 @@ describe('connectBackend', () => {
     expect(FakeWebSocket.instances).toHaveLength(2);
     latest().open();
     expect(connection).toEqual([true, false, true]);
-    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([{ type: 'watch', symbol: 'BTCUSDT_PERP', interval: '1mo' }]);
+    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([{ type: 'view', charts: [{ symbol: 'BTCUSDT_PERP', interval: '1mo' }], fast: ['BTCUSDT_PERP'], preload: [] }]);
   });
 
   it('reports down when the first connection attempt fails', () => {

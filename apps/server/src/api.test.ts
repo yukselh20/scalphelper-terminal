@@ -1,24 +1,28 @@
-import type { BinanceStatus, Candle, ServerMsg, SymbolInfo } from '@scalphelper/shared';
+import type { BinanceStatus, Candle, ChartPair, ServerMsg, SymbolInfo } from '@scalphelper/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { buildApp, type ApiDeps } from './api';
+import { VIEW_CAPS, buildApp, type ApiDeps } from './api';
+import { OiLimitError } from './candleCache';
 import type { KlineUpdate } from './feeds';
 import { MarketStore } from './store';
 
-const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals: 2, fundingIntervalHours: 8 });
+const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals: 2, qtyDecimals: 0, fundingIntervalHours: 8, kind: 'crypto' });
 const candle = (t: number): Candle => ({ t, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 });
+const ORIGIN = 'http://127.0.0.1:5173';
 
 function setup() {
-  const list = [sym('BTCUSDT_PERP'), sym('ETHUSDT_PERP')];
+  const list = [sym('BTCUSDT_PERP'), sym('ETHUSDT_PERP'), sym('SOLUSDT_PERP')];
   const store = new MarketStore();
   store.setSymbols(list);
   store.takeDirty();
   const state = {
     candleCalls: [] as any[],
     oiCalls: [] as any[],
-    selected: [] as Array<string | null>,
-    streams: [] as string[][],
+    pinned: [] as { charts: ChartPair[]; preload: ChartPair[] }[],
+    fast: [] as string[][],
     failCandles: false,
+    oiLimit: false,
+    cache: 'miss' as 'hit' | 'miss' | 'stale',
     klineCb: (_: KlineUpdate) => {},
     statusCb: (_: BinanceStatus) => {},
     oiCb: (_id: string, _t: number, _oi: number) => {},
@@ -26,27 +30,37 @@ function setup() {
   const deps: ApiDeps = {
     symbols: { all: () => list, has: (id) => list.some((s) => s.id === id) },
     store,
-    candles: {
-      candles: async (id, tf, limit) => {
-        state.candleCalls.push([id, tf, limit]);
+    cache: {
+      candles: async (id, tf, limit, lane) => {
+        state.candleCalls.push([id, tf, limit, lane]);
         if (state.failCandles) throw new Error('binance down');
-        return [candle(0), candle(3600)];
+        return { data: [candle(0), candle(3600)], cache: state.cache, upstreamMs: state.cache === 'miss' ? 212.4 : 0 };
       },
-      oiHistory: async (id, tf, times) => {
-        state.oiCalls.push([id, tf, times]);
-        return times.map((t) => ({ t, oi: 5 }));
+      oiHistory: async (id, tf, lane) => {
+        state.oiCalls.push([id, tf, lane]);
+        if (state.oiLimit) throw new OiLimitError(42_000);
+        return { data: [{ t: 0, oi: 5 }], cache: state.cache, upstreamMs: 0 };
       },
+      setPinned: (charts, preload) => state.pinned.push({ charts, preload }),
     },
-    poller: { setSelected: (id) => state.selected.push(id), onSelectedOi: (cb) => (state.oiCb = cb) },
+    poller: { setFast: (ids) => state.fast.push(ids), onFastOi: (cb) => (state.oiCb = cb) },
     stream: {
-      setKlineStreams: (s) => state.streams.push([...s]),
       onKline: (cb) => (state.klineCb = cb),
       onStatus: (cb) => (state.statusCb = cb),
       status: () => 'up',
     },
-    health: () => ({ ok: true, binance: { rest: true, ws: true }, proxy: false, symbols: 2, oiWindowMin: 15 }),
+    health: () => ({
+      ok: true,
+      binance: { rest: true, ws: true },
+      proxy: false,
+      symbols: 3,
+      oiWindowMin: 15,
+      weight: { used: 984, limit: 2400 },
+      oiHist: { used: 12, limit: 1000 },
+      sweep: { targetSec: 30, actualSec: 30 },
+    }),
     flushMs: 0,
-    allowedOrigins: ['http://127.0.0.1:5173', 'http://localhost:5173'],
+    allowedOrigins: [ORIGIN, 'http://localhost:5173'],
     ownHosts: ['127.0.0.1', 'localhost'],
   };
   return { deps, store, state, app: buildApp(deps) };
@@ -58,11 +72,14 @@ afterEach(async () => {
   cleanup = [];
 });
 
-async function connect(app: ReturnType<typeof buildApp>, origin: string | undefined = 'http://127.0.0.1:5173') {
+async function listen(app: ReturnType<typeof buildApp>) {
   await app.listen({ host: '127.0.0.1', port: 0 });
   cleanup.push(() => app.close());
-  const port = (app.server.address() as { port: number }).port;
-  const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, origin ? { origin } : {});
+  return (app.server.address() as { port: number }).port;
+}
+
+async function join(port: number) {
+  const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: ORIGIN });
   cleanup.push(() => client.terminate());
   const messages: ServerMsg[] = [];
   client.on('message', (raw) => messages.push(JSON.parse(raw.toString())));
@@ -79,42 +96,72 @@ async function connect(app: ReturnType<typeof buildApp>, origin: string | undefi
   };
   const settle = () => new Promise((r) => setTimeout(r, 40));
   await waitFor(() => messages.some((m) => m.type === 'watchlist'));
-  return { client, messages, waitFor, settle };
+  const view = (charts: [string, string][], fast: string[] = [], preload: [string, string][] = []) =>
+    client.send(JSON.stringify({ type: 'view', charts: charts.map(([symbol, interval]) => ({ symbol, interval })), fast, preload: preload.map(([symbol, interval]) => ({ symbol, interval })) }));
+  return { client, messages, waitFor, settle, view };
 }
 
+async function connect(app: ReturnType<typeof buildApp>) {
+  return join(await listen(app));
+}
+
+const P = (symbol: string, interval: string) => ({ symbol, interval });
+
 describe('REST API', () => {
-  it('serves health and the symbol list', async () => {
+  it('serves health with the budget figures, and the symbol list', async () => {
     const { app } = setup();
-    expect((await app.inject('/api/v1/health')).json()).toMatchObject({ ok: true, symbols: 2 });
+    expect((await app.inject('/api/v1/health')).json()).toMatchObject({
+      ok: true,
+      symbols: 3,
+      weight: { used: 984, limit: 2400 },
+      oiHist: { used: 12, limit: 1000 },
+      sweep: { targetSec: 30, actualSec: 30 },
+    });
     const symbols = (await app.inject('/api/v1/symbols')).json();
-    expect(symbols.map((s: SymbolInfo) => s.id)).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+    expect(symbols.map((s: SymbolInfo) => s.id)).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP', 'SOLUSDT_PERP']);
+    expect(symbols[0]).toMatchObject({ kind: 'crypto', qtyDecimals: 0 });
   });
 
-  it('serves candles with a default of 1000 bars', async () => {
+  it('serves candles from the cache with a default of 499 bars, in the active lane', async () => {
     const { app, state } = setup();
     const res = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([candle(0), candle(3600)]);
-    expect(state.candleCalls).toEqual([['BTCUSDT_PERP', '1h', 1000]]);
+    expect(state.candleCalls).toEqual([['BTCUSDT_PERP', '1h', 499, 'active']]);
   });
 
-  it('caps the candle limit', async () => {
+  it('says in Server-Timing whether Binance had to be asked', async () => {
+    const { app, state } = setup();
+    const miss = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
+    expect(miss.headers['server-timing']).toBe('cache;desc=miss, upstream;dur=212');
+    state.cache = 'hit';
+    const hit = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
+    expect(hit.headers['server-timing']).toBe('cache;desc=hit, upstream;dur=0');
+    state.cache = 'stale';
+    const oi = await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1h');
+    expect(oi.headers['server-timing']).toBe('cache;desc=stale, upstream;dur=0');
+  });
+
+  it('caps the candle limit and runs background requests in the preload lane', async () => {
     const { app, state } = setup();
     await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h&limit=99999');
-    await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=4h&limit=50');
-    expect(state.candleCalls.map((c) => c[2])).toEqual([1500, 50]);
+    await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=4h&limit=1000&bg=1');
+    expect(state.candleCalls.map((c) => [c[2], c[3]])).toEqual([[1500, 'active'], [1000, 'preload']]);
   });
 
-  it('serves OI history aligned to the candle times, reusing the candles it just fetched', async () => {
+  it('serves OI history from the cache', async () => {
     const { app, state } = setup();
-    await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
     const res = await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1h');
-    expect(res.json()).toEqual([
-      { t: 0, oi: 5 },
-      { t: 3600, oi: 5 },
-    ]);
-    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1h', [0, 3600]]]);
-    expect(state.candleCalls).toHaveLength(1);
+    expect(res.json()).toEqual([{ t: 0, oi: 5 }]);
+    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1h', 'active']]);
+  });
+
+  it('answers 503 with a retry time when the OI-history limit leaves no room', async () => {
+    const { app, state } = setup();
+    state.oiLimit = true;
+    const res = await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1h');
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'OI history waiting for Binance limit', retryInMs: 42_000 });
   });
 
   it.each([
@@ -186,7 +233,7 @@ describe('WebSocket /ws', () => {
     expect(messages[0]).toEqual({ type: 'status', binance: 'up' });
     const snapshot = messages.find((m) => m.type === 'watchlist')!;
     expect(snapshot).toMatchObject({ snapshot: true });
-    expect((snapshot as any).rows.map((r: any) => r.id)).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+    expect((snapshot as any).rows.map((r: any) => r.id)).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP', 'SOLUSDT_PERP']);
   });
 
   it('sends only changed rows, in one message per flush', async () => {
@@ -225,28 +272,6 @@ describe('WebSocket /ws', () => {
     expect((messages.at(-1) as any).rows).toHaveLength(1);
   });
 
-  it('watch selects the symbol, subscribes upstream and forwards only matching klines and OI', async () => {
-    const { app, state } = setup();
-    const { client, messages, waitFor, settle } = await connect(app);
-    client.send(JSON.stringify({ type: 'watch', symbol: 'ETHUSDT_PERP', interval: '1mo' }));
-    await waitFor(() => state.selected.length === 1);
-    expect(state.selected).toEqual(['ETHUSDT_PERP']);
-    expect(state.streams.at(-1)).toEqual(['ethusdt@kline_1M']);
-
-    const before = messages.length;
-    state.klineCb({ symbolId: 'BTCUSDT_PERP', interval: '1mo', bar: candle(1), closed: false });
-    state.klineCb({ symbolId: 'ETHUSDT_PERP', interval: '1m', bar: candle(2), closed: false });
-    state.oiCb('BTCUSDT_PERP', 111, 9);
-    state.klineCb({ symbolId: 'ETHUSDT_PERP', interval: '1mo', bar: candle(3), closed: false });
-    state.oiCb('ETHUSDT_PERP', 222, 7);
-    await waitFor(() => messages.length >= before + 2);
-    await settle();
-    expect(messages.slice(before)).toEqual([
-      { type: 'kline', symbol: 'ETHUSDT_PERP', interval: '1mo', bar: candle(3) },
-      { type: 'oi', symbol: 'ETHUSDT_PERP', t: 222, oi: 7 },
-    ]);
-  });
-
   it('forwards Binance status changes', async () => {
     const { app, state } = setup();
     const { messages, waitFor } = await connect(app);
@@ -254,111 +279,159 @@ describe('WebSocket /ws', () => {
     await waitFor(() => messages.at(-1)?.type === 'status');
     expect(messages.at(-1)).toEqual({ type: 'status', binance: 'reconnecting' });
   });
+});
 
-  it('survives garbage, unknown message types and unknown symbols', async () => {
+describe('view message', () => {
+  it('pins charts and preload in the cache, sets the fast OI poll, and forwards only matching klines and OI', async () => {
     const { app, state } = setup();
-    const { client, messages, waitFor } = await connect(app);
-    client.send('not json at all');
-    client.send(JSON.stringify({ type: 'explode' }));
-    client.send(JSON.stringify({ type: 'watch', symbol: 'NOPEUSDT_PERP', interval: '1h' }));
-    client.send(JSON.stringify({ type: 'watch', symbol: 'BTCUSDT_PERP', interval: '1M' }));
-    client.send(JSON.stringify(null));
-    client.send(JSON.stringify({ type: 'watch', symbol: 'BTCUSDT_PERP', interval: '5m' }));
-    await waitFor(() => state.selected.length === 1);
-    expect(state.selected).toEqual(['BTCUSDT_PERP']);
-    expect(messages.filter((m) => m.type === 'error')).toHaveLength(5);
-    expect(client.readyState).toBe(WebSocket.OPEN);
+    const { messages, waitFor, settle, view } = await connect(app);
+    view([['ETHUSDT_PERP', '1mo'], ['ETHUSDT_PERP', '5m']], ['ETHUSDT_PERP'], [['SOLUSDT_PERP', '5m']]);
+    await waitFor(() => state.pinned.length === 1);
+    expect(state.pinned[0]).toEqual({ charts: [P('ETHUSDT_PERP', '1mo'), P('ETHUSDT_PERP', '5m')], preload: [P('SOLUSDT_PERP', '5m')] });
+    expect(state.fast.at(-1)).toEqual(['ETHUSDT_PERP']);
+
+    const before = messages.length;
+    state.klineCb({ symbolId: 'BTCUSDT_PERP', interval: '1mo', bar: candle(1), closed: false });
+    state.klineCb({ symbolId: 'ETHUSDT_PERP', interval: '1m', bar: candle(2), closed: false });
+    state.klineCb({ symbolId: 'SOLUSDT_PERP', interval: '5m', bar: candle(2), closed: false }); // preload: nothing is pushed
+    state.oiCb('BTCUSDT_PERP', 111, 9);
+    state.klineCb({ symbolId: 'ETHUSDT_PERP', interval: '1mo', bar: candle(3), closed: false });
+    state.klineCb({ symbolId: 'ETHUSDT_PERP', interval: '5m', bar: candle(4), closed: false });
+    state.oiCb('ETHUSDT_PERP', 222, 7);
+    await waitFor(() => messages.length >= before + 3);
+    await settle();
+    expect(messages.slice(before)).toEqual([
+      { type: 'kline', symbol: 'ETHUSDT_PERP', interval: '1mo', bar: candle(3) },
+      { type: 'kline', symbol: 'ETHUSDT_PERP', interval: '5m', bar: candle(4) },
+      { type: 'oi', symbol: 'ETHUSDT_PERP', t: 222, oi: 7 },
+    ]);
   });
 
-  it('releases the selection and upstream streams when the client disconnects', async () => {
+  it('replaces the previous view of the same client', async () => {
     const { app, state } = setup();
-    const { client, waitFor } = await connect(app);
+    const { waitFor, view } = await connect(app);
+    view([['BTCUSDT_PERP', '1m']], ['BTCUSDT_PERP']);
+    view([['ETHUSDT_PERP', '1m']], ['ETHUSDT_PERP']);
+    await waitFor(() => state.pinned.length === 2);
+    expect(state.pinned.at(-1)).toEqual({ charts: [P('ETHUSDT_PERP', '1m')], preload: [] });
+    expect(state.fast.at(-1)).toEqual(['ETHUSDT_PERP']);
+  });
+
+  it('drops unknown entries, names them in one error, and applies the rest', async () => {
+    const { app, state } = setup();
+    const { messages, waitFor, view } = await connect(app);
+    view([['NOPEUSDT_PERP', '1h'], ['BTCUSDT_PERP', '2h'], ['BTCUSDT_PERP', '1h']], ['XUSDT_PERP', 'BTCUSDT_PERP'], [['ETHUSDT_PERP', '1M']]);
+    await waitFor(() => messages.some((m) => m.type === 'error'));
+    expect(state.pinned.at(-1)).toEqual({ charts: [P('BTCUSDT_PERP', '1h')], preload: [] });
+    expect(state.fast.at(-1)).toEqual(['BTCUSDT_PERP']);
+    const errors = messages.filter((m) => m.type === 'error') as { message: string }[];
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toBe('Ignored 4 unknown view entries: chart NOPEUSDT_PERP/1h, chart BTCUSDT_PERP/2h, preload ETHUSDT_PERP/1M, fast XUSDT_PERP');
+  });
+
+  it('caps what one client may ask for and ignores duplicates', async () => {
+    const { app, state } = setup();
+    const { waitFor, view } = await connect(app);
+    const tfs = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1mo'];
+    const all = ['BTCUSDT_PERP', 'ETHUSDT_PERP', 'SOLUSDT_PERP'].flatMap((s) => tfs.map((tf) => [s, tf] as [string, string]));
+    view([...all, ...all], ['BTCUSDT_PERP', 'BTCUSDT_PERP', 'ETHUSDT_PERP', 'SOLUSDT_PERP'], all);
+    await waitFor(() => state.pinned.length === 1);
+    expect(state.pinned[0]!.charts).toHaveLength(27); // 27 distinct pairs, under the cap of 32
+    expect(state.fast[0]).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP', 'SOLUSDT_PERP']);
+    expect(VIEW_CAPS).toEqual({ charts: 32, fast: 4, preload: 200 });
+  });
+
+  it('takes the union of all clients, each getting only its own messages, and releases a client that leaves', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    a.view([['BTCUSDT_PERP', '1m']], ['BTCUSDT_PERP'], [['SOLUSDT_PERP', '1m'], ['SOLUSDT_PERP', '5m']]);
+    await a.waitFor(() => state.pinned.length === 1);
+    b.view([['ETHUSDT_PERP', '1m']], ['ETHUSDT_PERP'], [['SOLUSDT_PERP', '4h']]);
+    await b.waitFor(() => state.pinned.length === 2);
+    expect(state.pinned.at(-1)).toEqual({
+      charts: [P('BTCUSDT_PERP', '1m'), P('ETHUSDT_PERP', '1m')],
+      // Taken in turns, so each window keeps its most important pairs when the cache has to cut.
+      preload: [P('SOLUSDT_PERP', '1m'), P('SOLUSDT_PERP', '4h'), P('SOLUSDT_PERP', '5m')],
+    });
+    expect(state.fast.at(-1)).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+
+    const [beforeA, beforeB] = [a.messages.length, b.messages.length];
+    state.klineCb({ symbolId: 'BTCUSDT_PERP', interval: '1m', bar: candle(1), closed: false });
+    state.oiCb('ETHUSDT_PERP', 5, 6);
+    await a.waitFor(() => a.messages.length > beforeA);
+    await b.waitFor(() => b.messages.length > beforeB);
+    await a.settle();
+    expect(a.messages.slice(beforeA)).toEqual([{ type: 'kline', symbol: 'BTCUSDT_PERP', interval: '1m', bar: candle(1) }]);
+    expect(b.messages.slice(beforeB)).toEqual([{ type: 'oi', symbol: 'ETHUSDT_PERP', t: 5, oi: 6 }]);
+
+    a.client.close();
+    await b.waitFor(() => state.pinned.length === 3);
+    expect(state.pinned.at(-1)).toEqual({ charts: [P('ETHUSDT_PERP', '1m')], preload: [P('SOLUSDT_PERP', '4h')] });
+    expect(state.fast.at(-1)).toEqual(['ETHUSDT_PERP']);
+  });
+
+  it('survives garbage, unknown message types (including the old watch) and malformed views', async () => {
+    const { app, state } = setup();
+    const { client, messages, waitFor, view } = await connect(app);
+    client.send('not json at all');
+    client.send(JSON.stringify({ type: 'explode' }));
     client.send(JSON.stringify({ type: 'watch', symbol: 'BTCUSDT_PERP', interval: '1h' }));
-    await waitFor(() => state.selected.length === 1);
-    client.close();
-    await waitFor(() => state.selected.length === 2);
-    expect(state.selected.at(-1)).toBeNull();
-    expect(state.streams.at(-1)).toEqual([]);
+    client.send(JSON.stringify(null));
+    client.send(JSON.stringify({ type: 'view', charts: 'BTCUSDT_PERP' }));
+    client.send(JSON.stringify({ type: 'view', charts: [null, 5, {}], fast: [null, {}], preload: [] }));
+    view([['BTCUSDT_PERP', '5m']]);
+    await waitFor(() => state.pinned.length === 2);
+    expect(state.pinned.at(-1)).toEqual({ charts: [P('BTCUSDT_PERP', '5m')], preload: [] });
+    expect(messages.filter((m) => m.type === 'error')).toHaveLength(6);
+    expect(client.readyState).toBe(WebSocket.OPEN);
   });
 });
 
 describe('WebSocket origin check', () => {
-  async function attempt(origin: string | undefined, allowed?: string[]) {
-    const { deps } = setup();
-    const app = buildApp(allowed ? { ...deps, allowedOrigins: allowed } : deps);
-    await app.listen({ host: '127.0.0.1', port: 0 });
-    cleanup.push(() => app.close());
-    const port = (app.server.address() as { port: number }).port;
-    const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, origin ? { origin } : {});
+  async function attempt(origin: string | undefined, options: { allowed?: string[]; path?: string; host?: string } = {}) {
+    const { deps, state } = setup();
+    const app = buildApp(options.allowed ? { ...deps, allowedOrigins: options.allowed } : deps);
+    const port = await listen(app);
+    const client = new WebSocket(`ws://127.0.0.1:${port}${options.path ?? '/ws'}`, { ...(origin ? { origin } : {}), ...(options.host ? { headers: { host: options.host } } : {}) });
     cleanup.push(() => client.terminate());
-    return new Promise<string>((resolve) => {
+    const outcome = await new Promise<string>((resolve) => {
       client.once('open', () => resolve('open'));
       client.once('unexpected-response', (_req, res) => resolve(`http ${res.statusCode}`));
       client.once('error', (err) => resolve(`error ${err.message}`));
     });
+    return { outcome, state };
   }
 
-  it.each(['http://127.0.0.1:5173', 'http://localhost:5173'])('accepts the local web app at %s', async (origin) => {
-    await expect(attempt(origin)).resolves.toBe('open');
+  it.each([ORIGIN, 'http://localhost:5173'])('accepts the local web app at %s', async (origin) => {
+    expect((await attempt(origin)).outcome).toBe('open');
   });
 
   it.each(['https://evil.example', 'http://127.0.0.1:9999', 'http://localhost:5173.evil.example', 'null'])('refuses a page from %s', async (origin) => {
-    await expect(attempt(origin)).resolves.toBe('http 403');
+    expect((await attempt(origin)).outcome).toBe('http 403');
   });
 
   it('refuses a connection that sends no Origin header', async () => {
-    await expect(attempt(undefined)).resolves.toBe('http 403');
-  });
-
-  it.each(['/%77s', '/w%73', '/ws?x=1', '/ws/', '/nope', '/api/v1/health'])('refuses a disallowed origin on the path spelling %s', async (path) => {
-    const { deps } = setup();
-    const app = buildApp(deps);
-    await app.listen({ host: '127.0.0.1', port: 0 });
-    cleanup.push(() => app.close());
-    const port = (app.server.address() as { port: number }).port;
-    const client = new WebSocket(`ws://127.0.0.1:${port}${path}`, { origin: 'https://evil.example' });
-    cleanup.push(() => client.terminate());
-    const outcome = await new Promise<string>((resolve) => {
-      client.once('open', () => resolve('open'));
-      client.once('unexpected-response', (_req, res) => resolve(`http ${res.statusCode}`));
-      client.once('error', (err) => resolve(`error ${err.message}`));
-    });
-    expect(outcome).not.toBe('open');
+    expect((await attempt(undefined)).outcome).toBe('http 403');
   });
 
   it('refuses a foreign Host even with an allowed Origin', async () => {
-    const { deps } = setup();
-    const app = buildApp(deps);
-    await app.listen({ host: '127.0.0.1', port: 0 });
-    cleanup.push(() => app.close());
-    const port = (app.server.address() as { port: number }).port;
-    const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173', headers: { host: 'evil.example' } });
-    cleanup.push(() => client.terminate());
-    const outcome = await new Promise<string>((resolve) => {
-      client.once('open', () => resolve('open'));
-      client.once('unexpected-response', (_req, res) => resolve(`http ${res.statusCode}`));
-      client.once('error', (err) => resolve(`error ${err.message}`));
-    });
-    expect(outcome).toBe('http 403');
+    expect((await attempt(ORIGIN, { host: 'evil.example' })).outcome).toBe('http 403');
+  });
+
+  it.each(['/%77s', '/w%73', '/ws?x=1', '/ws/', '/nope', '/api/v1/health'])('refuses a disallowed origin on the path spelling %s', async (path) => {
+    expect((await attempt('https://evil.example', { path })).outcome).not.toBe('open');
   });
 
   it('uses the configured list', async () => {
-    await expect(attempt('http://127.0.0.1:3000', ['http://127.0.0.1:3000'])).resolves.toBe('open');
-    await expect(attempt('http://127.0.0.1:5173', ['http://127.0.0.1:3000'])).resolves.toBe('http 403');
+    expect((await attempt('http://127.0.0.1:3000', { allowed: ['http://127.0.0.1:3000'] })).outcome).toBe('open');
+    expect((await attempt(ORIGIN, { allowed: ['http://127.0.0.1:3000'] })).outcome).toBe('http 403');
   });
 
   it('does not register a refused connection as a client', async () => {
-    const { deps, state } = setup();
-    const app = buildApp(deps);
-    await app.listen({ host: '127.0.0.1', port: 0 });
-    cleanup.push(() => app.close());
-    const port = (app.server.address() as { port: number }).port;
-    const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'https://evil.example' });
-    await new Promise((resolve) => {
-      client.once('unexpected-response', resolve);
-      client.once('error', resolve);
-    });
-    expect(state.selected).toEqual([]);
-    expect(state.streams).toEqual([]);
+    const { state } = await attempt('https://evil.example');
+    expect(state.pinned).toEqual([]);
+    expect(state.fast).toEqual([]);
   });
 });

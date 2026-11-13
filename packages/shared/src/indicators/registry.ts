@@ -1,11 +1,15 @@
+import { accdist } from './accdist';
 import { bb } from './bb';
 import { ema } from './ema';
+import { linreg } from './linreg';
 import { SOURCES, type Source } from './math';
 import { oi } from './oi';
+import { rsi } from './rsi';
+import { stochrsi } from './stochrsi';
 import type { IndicatorData, IndicatorDef, IndicatorResult, Params } from './types';
 import { volume } from './volume';
 
-const DEFS: IndicatorDef[] = [volume, oi, ema, bb];
+const DEFS: IndicatorDef[] = [volume, oi, ema, bb, rsi, stochrsi, linreg, accdist];
 const byId = new Map(DEFS.map((def) => [def.id, def]));
 
 export function getIndicator(defId: string): IndicatorDef | undefined {

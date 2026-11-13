@@ -59,6 +59,7 @@ const app = buildApp({
   poller,
   stream,
   allowedOrigins: config.allowedOrigins,
+  ownHosts: ['127.0.0.1', 'localhost', '[::1]', config.host],
   health: () => ({
     ok: restOk && stream.status() === 'up',
     binance: { rest: restOk && rest.pausedUntil() < Date.now(), ws: stream.status() === 'up' },

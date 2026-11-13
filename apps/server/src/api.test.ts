@@ -47,6 +47,7 @@ function setup() {
     health: () => ({ ok: true, binance: { rest: true, ws: true }, proxy: false, symbols: 2, oiWindowMin: 15 }),
     flushMs: 0,
     allowedOrigins: ['http://127.0.0.1:5173', 'http://localhost:5173'],
+    ownHosts: ['127.0.0.1', 'localhost'],
   };
   return { deps, store, state, app: buildApp(deps) };
 }
@@ -148,6 +149,33 @@ describe('REST API', () => {
     const res = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
     expect(res.statusCode).toBe(502);
     expect(res.json().error).toContain('binance down');
+  });
+});
+
+describe('REST origin check', () => {
+  it('refuses another site without touching Binance', async () => {
+    const { app, state } = setup();
+    const res = await app.inject({ url: '/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h', headers: { origin: 'https://evil.example' } });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: 'Origin not allowed' });
+    const img = await app.inject({ url: '/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1h', headers: { 'sec-fetch-site': 'cross-site' } });
+    expect(img.statusCode).toBe(403);
+    expect(state.candleCalls).toEqual([]);
+    expect(state.oiCalls).toEqual([]);
+  });
+
+  it('refuses a foreign Host on every route', async () => {
+    const { app } = setup();
+    for (const url of ['/api/v1/health', '/api/v1/symbols', '/api/v1/nope']) {
+      expect((await app.inject({ url, headers: { host: 'evil.example:8787' } })).statusCode, url).toBe(403);
+    }
+  });
+
+  it('serves the web app and non-browser clients', async () => {
+    const { app } = setup();
+    expect((await app.inject({ url: '/api/v1/health', headers: { host: '127.0.0.1:5173', 'sec-fetch-site': 'same-origin' } })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/health', headers: { host: '127.0.0.1:8787', origin: 'http://localhost:5173' } })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/health', headers: { host: '127.0.0.1:8787' } })).statusCode).toBe(200);
   });
 });
 
@@ -296,6 +324,22 @@ describe('WebSocket origin check', () => {
       client.once('error', (err) => resolve(`error ${err.message}`));
     });
     expect(outcome).not.toBe('open');
+  });
+
+  it('refuses a foreign Host even with an allowed Origin', async () => {
+    const { deps } = setup();
+    const app = buildApp(deps);
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    cleanup.push(() => app.close());
+    const port = (app.server.address() as { port: number }).port;
+    const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173', headers: { host: 'evil.example' } });
+    cleanup.push(() => client.terminate());
+    const outcome = await new Promise<string>((resolve) => {
+      client.once('open', () => resolve('open'));
+      client.once('unexpected-response', (_req, res) => resolve(`http ${res.statusCode}`));
+      client.once('error', (err) => resolve(`error ${err.message}`));
+    });
+    expect(outcome).toBe('http 403');
   });
 
   it('uses the configured list', async () => {

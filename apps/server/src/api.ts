@@ -9,10 +9,11 @@ import {
   type SymbolInfo,
   type TimeframeId,
 } from '@scalphelper/shared';
-import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { klineStreamName } from './binanceStream';
 import type { KlineUpdate } from './feeds';
+import { makeOriginCheck, type RequestFacts } from './originCheck';
 import type { MarketStore } from './store';
 
 export interface ApiDeps {
@@ -37,6 +38,8 @@ export interface ApiDeps {
    * is refused, so a website open in the same browser cannot read the stream or change the selection.
    */
   allowedOrigins: string[];
+  /** Host names this server is reached by directly; see originCheck. */
+  ownHosts: string[];
 }
 
 export type App = FastifyInstance & { flush(): void };
@@ -58,6 +61,20 @@ export function buildApp(deps: ApiDeps): App {
       reply.hijack();
       request.raw.socket.destroy();
     }
+  });
+  const originCheck = makeOriginCheck(deps.allowedOrigins, deps.ownHosts);
+  const single = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+  const factsOf = (request: FastifyRequest): RequestFacts => ({
+    host: single(request.headers.host),
+    origin: single(request.headers.origin),
+    secFetchSite: single(request.headers['sec-fetch-site']),
+    method: request.method,
+  });
+  // Runs before routing decides anything else, so a refused request never reaches a handler
+  // (and so never causes a Binance call). /ws has its own, stricter hook below.
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.routeOptions.url === '/ws' || reply.sent) return;
+    if (!originCheck.rest(factsOf(request))) await reply.code(403).send({ error: 'Origin not allowed' });
   });
   const clients = new Map<WebSocket, Watch | null>();
   let lastCandleTimes: { key: string; at: number; times: number[] } | null = null;
@@ -151,13 +168,11 @@ export function buildApp(deps: ApiDeps): App {
 
   void app.register(async (instance) => {
     await instance.register(websocket);
-    const allowed = new Set(deps.allowedOrigins);
     // No URL test here on purpose: this hook only runs for routes of this plugin instance (just /ws),
     // however the path was spelled. Comparing the raw URL let '/%77s' through, because the router
     // decodes the path before matching.
     instance.addHook('preValidation', async (request, reply) => {
-      const origin = request.headers.origin;
-      if (typeof origin !== 'string' || !allowed.has(origin)) {
+      if (!originCheck.ws(factsOf(request))) {
         await reply.code(403).send({ error: 'Origin not allowed' });
       }
     });

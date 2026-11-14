@@ -6,3 +6,4 @@ export * from './ema';
 export * from './indicators/types';
 export * from './indicators/math';
 export * from './indicators/registry';
+export * from './workspace';

@@ -18,6 +18,9 @@ const dispatcher = proxy ? new ProxyAgent(proxy) : undefined;
 
 const KEEP = ['BTCUSDT', 'ETHUSDT', 'WLDUSDT', '1000PEPEUSDT', 'SOLUSDT'];
 let failed = false;
+/** Header deltas per call, for fixtures/weights.json. Run with the dev server stopped: other traffic on this IP distorts them. */
+const weightCalls: { path: string; params: Record<string, string>; usedBefore: number | null; usedAfter: number | null }[] = [];
+let lastUsed: number | null = null;
 
 function save(name: string, data: unknown) {
   if (!record) return;
@@ -32,7 +35,13 @@ async function rest(label: string, path: string): Promise<any> {
     const body = await res.text();
     const ms = Date.now() - started;
     if (!res.ok) throw new Error(`HTTP ${res.status} ${body.slice(0, 120)}`);
-    console.log(`OK    ${label.padEnd(18)} ${res.status} ${ms} ms  weight=${res.headers.get('x-mbx-used-weight-1m') ?? '-'}`);
+    const header = res.headers.get('x-mbx-used-weight-1m');
+    const used = header == null ? null : Number(header);
+    const [pathname, query = ''] = path.split('?');
+    weightCalls.push({ path: pathname!, params: Object.fromEntries(new URLSearchParams(query)), usedBefore: used == null ? null : lastUsed, usedAfter: used });
+    const delta = used != null && lastUsed != null ? ` (+${used - lastUsed})` : '';
+    if (used != null) lastUsed = used;
+    console.log(`OK    ${label.padEnd(18)} ${res.status} ${ms} ms  weight=${header ?? '-'}${delta}`);
     return JSON.parse(body);
   } catch (err) {
     failed = true;
@@ -116,6 +125,30 @@ if (hist) save('openInterestHist.BTCUSDT.5m.json', hist);
 const klines = await rest('klines', '/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=50');
 if (klines) save('klines.BTCUSDT.1h.json', klines);
 await rest('klines 1M', '/fapi/v1/klines?symbol=BTCUSDT&interval=1M&limit=2');
+// Kline weight depends on `limit`; record each tier (Milestone 2 budget).
+for (const limit of [99, 100, 499, 500, 1000, 1500]) {
+  const bars = await rest(`klines limit=${limit}`, `/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=${limit}`);
+  if (bars && limit === 1000) save('klines.BTCUSDT.1h.1000.json', bars);
+}
+const pepe = await rest('klines 1000PEPE', '/fapi/v1/klines?symbol=1000PEPEUSDT&interval=5m&limit=120');
+if (pepe) save('klines.1000PEPEUSDT.5m.json', pepe);
+await rest('openInterest #2', '/fapi/v1/openInterest?symbol=ETHUSDT');
+await rest('exchangeInfo #2', '/fapi/v1/exchangeInfo');
+await rest('fundingInfo #2', '/fapi/v1/fundingInfo');
+const page = await rest('oiHist 500', '/futures/data/openInterestHist?symbol=BTCUSDT&period=5m&limit=500');
+// A deepened pane pages back with endTime alone: the answer must be the 500 points just before it.
+if (Array.isArray(page) && page.length > 0) {
+  const first = Number(page[0].timestamp);
+  const older = await rest('oiHist older page', `/futures/data/openInterestHist?symbol=BTCUSDT&period=5m&limit=500&endTime=${first - 1}`);
+  if (Array.isArray(older)) {
+    const newest = Number(older.at(-1)?.timestamp);
+    const ok = older.length > 0 && older.every((p: any) => Number(p.timestamp) < first) && newest === first - 300_000;
+    if (!ok) failed = true;
+    console.log(`${ok ? 'OK  ' : 'FAIL'}  older OI page: ${older.length} points, newest ${new Date(newest).toISOString()} (want ${new Date(first - 300_000).toISOString()})`);
+  }
+}
+const limitRule = info?.rateLimits?.find((r: any) => r.rateLimitType === 'REQUEST_WEIGHT' && r.interval === 'MINUTE');
+save('weights.json', { recordedAt: new Date().toISOString(), limit: limitRule?.limit ?? null, calls: weightCalls.filter((c) => c.usedBefore != null || c.usedAfter == null) });
 await wsCheck(names);
 
 console.log(failed ? '\nSome checks FAILED.' : `\nAll checks OK.${record ? ' Fixtures written to fixtures/.' : ''}`);

@@ -1,3 +1,5 @@
+import { LANES, type Ceilings, type Lane } from './budget';
+
 export interface Config {
   port: number;
   host: string;
@@ -12,6 +14,8 @@ export interface Config {
   backfillConcurrency: number;
   /** Browser origins allowed to open the WebSocket. */
   allowedOrigins: string[];
+  /** How far each lane may fill Binance's limits (fractions). Env: CEIL_WEIGHT_<LANE>, CEIL_OIHIST_<LANE>, in percent. */
+  ceilings: Ceilings;
 }
 
 type Env = Record<string, string | undefined>;
@@ -29,6 +33,24 @@ function originList(value: string | undefined): string[] {
     .map((item) => item.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   return list.length > 0 ? list : [...DEFAULT_ALLOWED_ORIGINS];
+}
+
+const DEFAULT_CEILINGS: Ceilings = {
+  weight: { active: 0.95, reference: 0.9, preload: 0.85, sweep: 0.8, backfill: null },
+  oiHist: { active: 0.9, reference: 0.85, preload: 0.6, sweep: null, backfill: 0.4 },
+};
+
+function ceilings(env: Env): Ceilings {
+  const read = (prefix: string, defaults: Record<Lane, number | null>) => {
+    const out = { ...defaults };
+    for (const lane of LANES) {
+      if (defaults[lane] === null) continue;
+      const percent = Number(env[`${prefix}_${lane.toUpperCase()}`]);
+      if (Number.isFinite(percent) && percent > 0 && percent <= 100) out[lane] = percent / 100;
+    }
+    return out;
+  };
+  return { weight: read('CEIL_WEIGHT', DEFAULT_CEILINGS.weight), oiHist: read('CEIL_OIHIST', DEFAULT_CEILINGS.oiHist) };
 }
 
 /** A proxy URL that is safe to print: credentials are replaced. */
@@ -60,5 +82,6 @@ export function loadConfig(env: Env): Config {
     sweepConcurrency: positive(env.SWEEP_CONCURRENCY, 10),
     backfillConcurrency: positive(env.BACKFILL_CONCURRENCY, 3),
     allowedOrigins: originList(env.ALLOWED_ORIGINS),
+    ceilings: ceilings(env),
   };
 }

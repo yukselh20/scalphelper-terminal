@@ -5,22 +5,35 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { buildApp } from './api';
 import { createBinanceRest, makeProxyFetch } from './binanceRest';
 import { ALL_MARKET_STREAMS, BinanceStream } from './binanceStream';
-import { CandleService } from './candles';
+import { Budget } from './budget';
+import { CandleCache } from './candleCache';
+import { CandleService, budgetedGet } from './candles';
 import { loadConfig, redactUrl } from './config';
-import { PriorityLimiter } from './limiter';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
 import { ReconnectingSocket } from './reconnectingSocket';
+import { ownOrigins } from './staticWeb';
 import { MarketStore } from './store';
 import { SymbolService } from './symbols';
 
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 
 const config = loadConfig(process.env);
-const rest = createBinanceRest({ baseUrl: config.restBase, fetch: makeProxyFetch(config.httpsProxy) });
-const limiter = new PriorityLimiter(config.sweepConcurrency);
+// Every Binance REST call goes through the budget, which keeps us under Binance's limits and
+// makes background work wait before the coin on screen ever has to.
+const budget = new Budget({ ceilings: config.ceilings, concurrency: config.sweepConcurrency });
+const rest = createBinanceRest({
+  baseUrl: config.restBase,
+  fetch: makeProxyFetch(config.httpsProxy),
+  onUsedWeight: (used, startedAt) => budget.noteHeader(used, startedAt),
+  onBackoff: (status, path, seconds) => {
+    const { weight, oiHist } = budget.snapshot();
+    log(`Budget bug: Binance answered ${status} for ${path}. All Binance calls pause for ${seconds} s. Counted weight ${weight.used}/${weight.limit}, OI history ${oiHist.used}/${oiHist.limit}.`);
+  },
+});
 const store = new MarketStore();
-const symbols = new SymbolService(rest);
+const symbols = new SymbolService({ get: (path, params) => budgetedGet(rest, budget, 'active', path, params), pausedUntil: () => rest.pausedUntil() });
+symbols.onWeightLimit((limit) => budget.setWeightLimit(limit));
 symbols.onChange((list) => store.setSymbols(list));
 
 // Recent OI samples survive restarts in a small cache file, so the startup backfill only has to
@@ -48,23 +61,38 @@ const socket = new ReconnectingSocket({
 const stream = new BinanceStream({ socket, store });
 stream.onStatus((status) => log(`Binance stream: ${status}`));
 
-const poller = new OiPoller({ rest, limiter, symbols, store, history, config, log });
-const candles = new CandleService(rest, limiter);
+const poller = new OiPoller({ rest, budget, symbols, store, history, config, log });
+const candles = new CandleService(rest, budget);
+const cache = new CandleCache({
+  fetchCandles: (id, tf, limit, lane) => candles.candles(id, tf, limit, lane),
+  fetchOiHist: (id, period, lane) => candles.oiHist(id, period, lane),
+  oiHistRoom: (lane) => ({ ok: budget.hasRoom(lane, { budget: 'oiHist' }), retryInMs: budget.retryInMs(lane, { budget: 'oiHist' }) }),
+  stream,
+  log,
+});
 let restOk = false;
+// `npm start` passes --web: the backend then also serves the production build of the web app,
+// so the app runs on this one address without the Vite dev server.
+const webDir = process.argv.includes('--web') ? fileURLToPath(new URL('../../web/dist', import.meta.url)) : undefined;
 
 const app = buildApp({
   symbols,
   store,
-  candles,
+  cache,
   poller,
   stream,
-  allowedOrigins: config.allowedOrigins,
+  // A page served from here has this server's own origin.
+  allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
+  webDir,
+  ownHosts: ['127.0.0.1', 'localhost', '[::1]', config.host],
   health: () => ({
     ok: restOk && stream.status() === 'up',
     binance: { rest: restOk && rest.pausedUntil() < Date.now(), ws: stream.status() === 'up' },
     proxy: Boolean(config.httpsProxy),
     symbols: symbols.all().length,
     oiWindowMin: config.oiWindowMs / 60_000,
+    ...budget.snapshot(),
+    sweep: poller.sweepStats(),
   }),
 });
 
@@ -85,17 +113,20 @@ async function loadSymbolsWithRetry(): Promise<void> {
 
 await app.listen({ host: config.host, port: config.port });
 log(`ScalpHelper backend on http://${config.host}:${config.port}${config.httpsProxy ? ` (via proxy ${redactUrl(config.httpsProxy)})` : ''}`);
+if (webDir) log(`Open http://${config.host === '0.0.0.0' ? '127.0.0.1' : config.host}:${config.port} in the browser`);
 
 stream.start();
 await loadSymbolsWithRetry();
 symbols.startRefreshing((err) => log(`Symbol refresh failed: ${(err as Error).message}`));
 poller.start();
+cache.start();
 const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
 const shutdown = () => {
   clearInterval(cacheTimer);
   saveCache();
   poller.stop();
+  cache.stop();
   symbols.stop();
   stream.stop();
   void app.close().finally(() => process.exit(0));

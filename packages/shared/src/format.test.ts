@@ -34,6 +34,19 @@ describe('formatCompact', () => {
     expect(formatCompact(1_200_000_000_000)).toBe('1.20T');
     expect(formatCompact(0)).toBe('0');
   });
+
+  it('moves to the next unit instead of printing 1000K', () => {
+    expect(formatCompact(999_600)).toBe('1.00M');
+    expect(formatCompact(999.7)).toBe('1.00K');
+  });
+
+  it('takes the number of significant digits', () => {
+    expect(formatCompact(127_412, 4)).toBe('127.4K');
+    expect(formatCompact(127_388, 4)).toBe('127.4K');
+    expect(formatCompact(18_923_400_000, 4)).toBe('18.92B');
+    expect(formatCompact(5500, 4)).toBe('5.500K');
+    expect(formatCompact(999_960, 4)).toBe('1.000M');
+  });
   it('shows a dash for missing values', () => {
     expect(formatCompact(null)).toBe('–');
   });

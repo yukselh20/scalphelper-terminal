@@ -14,6 +14,15 @@ export interface StreamSocket {
 
 export const ALL_MARKET_STREAMS = ['!ticker@arr', '!markPrice@arr@1s'];
 
+// Binance USD-M WebSocket limits, from the "Connect" page of the market-streams docs, read 2026-11-14:
+// "WebSocket connections have a limit of 10 incoming messages per second" (exceeding it disconnects)
+// and "A single connection can listen to a maximum of 1024 streams".
+/** Shortest time between two SUBSCRIBE / UNSUBSCRIBE messages: 4 per second, well under the limit. */
+export const CONTROL_MIN_GAP_MS = 250;
+export const MAX_STREAMS = 1024;
+/** Streams named in one control message; a larger change is split. */
+export const MAX_PARAMS_PER_MESSAGE = 200;
+
 export function klineStreamName(symbolId: string, tf: TimeframeId): string {
   return `${toBinanceSymbol(symbolId).toLowerCase()}@kline_${toBinanceInterval(tf)}`;
 }
@@ -27,6 +36,12 @@ export class BinanceStream {
   private subscribed = new Set<string>();
   private current: BinanceStatus = 'reconnecting';
   private nextId = 1;
+  private lastControlAt = -Infinity;
+  private controlTimer: NodeJS.Timeout | null = null;
+  private everOpened = false;
+  /** The connection came back and the reconnect listeners have not been told yet. */
+  private reconnectPending = false;
+  private readonly reconnectListeners: Array<() => void> = [];
   private readonly klineListeners: Array<(update: KlineUpdate) => void> = [];
   private readonly statusListeners: Array<(status: BinanceStatus) => void> = [];
 
@@ -34,10 +49,17 @@ export class BinanceStream {
     const { socket } = deps;
     socket.on('open', () => {
       this.subscribed = new Set();
+      this.lastControlAt = -Infinity;
+      this.cancelTimer();
+      // Listeners refetch history after a reconnect, so they hear of it only once every wanted
+      // stream is subscribed again: bars that close after that refetch then still reach them.
+      if (this.everOpened) this.reconnectPending = true;
+      this.everOpened = true;
       this.sync();
     });
     socket.on('close', () => {
       this.subscribed = new Set();
+      this.cancelTimer();
     });
     socket.on('status', (status) => {
       this.current = status;
@@ -66,21 +88,66 @@ export class BinanceStream {
     this.statusListeners.push(listener);
   }
 
+  /**
+   * Called each time the connection comes back after a loss (kline bars may have been missed), once
+   * every wanted stream has been subscribed again.
+   */
+  onReconnect(listener: () => void): void {
+    this.reconnectListeners.push(listener);
+  }
+
   /** Replaces the set of kline streams we want (names from `klineStreamName`). */
   setKlineStreams(streams: Iterable<string>): void {
     this.wanted = new Set(streams);
     this.sync();
   }
 
+  private cancelTimer(): void {
+    if (this.controlTimer) clearTimeout(this.controlTimer);
+    this.controlTimer = null;
+  }
+
+  /**
+   * Sends at most one control message per CONTROL_MIN_GAP_MS. What to send is worked out when the
+   * message goes out, so any number of changes made in between collapse into their net effect.
+   * New streams go out before dropped ones are removed: a coin step then subscribes the new coin
+   * without waiting a gap behind the old coin's UNSUBSCRIBE. Only when subscribing first would pass
+   * MAX_STREAMS are the dropped streams removed first.
+   */
   private sync(): void {
-    const remove = [...this.subscribed].filter((s) => !this.wanted.has(s));
-    const add = [...this.wanted].filter((s) => !this.subscribed.has(s));
-    if (remove.length > 0 && this.deps.socket.send({ method: 'UNSUBSCRIBE', params: remove, id: this.nextId++ })) {
-      for (const s of remove) this.subscribed.delete(s);
+    if (this.controlTimer) return;
+    const wait = this.lastControlAt + CONTROL_MIN_GAP_MS - Date.now();
+    if (wait > 0) {
+      this.controlTimer = setTimeout(() => {
+        this.controlTimer = null;
+        this.sync();
+      }, wait);
+      this.controlTimer.unref?.();
+      return;
     }
-    if (add.length > 0 && this.deps.socket.send({ method: 'SUBSCRIBE', params: add, id: this.nextId++ })) {
+    const remove = [...this.subscribed].filter((s) => !this.wanted.has(s)).slice(0, MAX_PARAMS_PER_MESSAGE);
+    const add = [...this.wanted].filter((s) => !this.subscribed.has(s)).slice(0, MAX_PARAMS_PER_MESSAGE);
+    const addFits = this.subscribed.size + add.length <= MAX_STREAMS;
+    if (add.length > 0 && (addFits || remove.length === 0)) {
+      if (!this.deps.socket.send({ method: 'SUBSCRIBE', params: add, id: this.nextId++ })) return;
       for (const s of add) this.subscribed.add(s);
+    } else if (remove.length > 0) {
+      if (!this.deps.socket.send({ method: 'UNSUBSCRIBE', params: remove, id: this.nextId++ })) return;
+      for (const s of remove) this.subscribed.delete(s);
+    } else {
+      this.tellReconnect();
+      return;
     }
+    this.lastControlAt = Date.now();
+    this.tellReconnect();
+    this.sync(); // schedules the next message if anything is left
+  }
+
+  private tellReconnect(): void {
+    if (!this.reconnectPending) return;
+    for (const s of this.wanted) if (!this.subscribed.has(s)) return;
+    this.reconnectPending = false;
+    for (const listener of this.reconnectListeners) listener();
   }
 
   private handle(message: any): void {

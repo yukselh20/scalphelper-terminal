@@ -6,7 +6,11 @@ export interface SymbolInfo {
   base: string;
   quote: string;
   priceDecimals: number;
+  /** Decimals of a quantity in coins (Binance `quantityPrecision`); open interest is shown with these. */
+  qtyDecimals: number;
   fundingIntervalHours: number;
+  /** `tradfi`: stocks, metals and similar (Binance contract type TRADIFI_PERPETUAL). */
+  kind: 'crypto' | 'tradfi';
 }
 
 /** One watchlist row. Values are null until the backend has received them. */
@@ -47,6 +51,12 @@ export interface Health {
   proxy: boolean;
   symbols: number;
   oiWindowMin: number;
+  /** Binance request weight used in the current minute, and the limit. */
+  weight: { used: number; limit: number };
+  /** OI-history requests in the last 5 minutes, and the limit. */
+  oiHist: { used: number; limit: number };
+  /** How long the OI sweep over all symbols should take, and how long the latest one took. */
+  sweep: { targetSec: number; actualSec: number };
 }
 
 export type ServerMsg =
@@ -56,4 +66,21 @@ export type ServerMsg =
   | { type: 'status'; binance: BinanceStatus }
   | { type: 'error'; message: string };
 
-export type ClientMsg = { type: 'watch'; symbol: string; interval: TimeframeId };
+export interface ChartPair {
+  symbol: string;
+  interval: TimeframeId;
+}
+
+/**
+ * Everything one browser window needs from the server, sent whole each time (so it can simply be
+ * sent again after a reconnect).
+ */
+export type ClientMsg = {
+  type: 'view';
+  /** Mounted panes: live `kline` messages are pushed for these. */
+  charts: ChartPair[];
+  /** Symbols that get the fast OI poll and `oi` messages. */
+  fast: string[];
+  /** Kept warm on the server, most important first; nothing is pushed for these. */
+  preload: ChartPair[];
+};

@@ -2,7 +2,7 @@ import type { SymbolInfo } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
 import { MarketStore } from './store';
 
-const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals: 2, fundingIntervalHours: 8 });
+const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals: 2, qtyDecimals: 0, fundingIntervalHours: 8, kind: 'crypto' });
 const make = () => {
   const store = new MarketStore();
   store.setSymbols([sym('BTCUSDT_PERP'), sym('ETHUSDT_PERP')]);

@@ -22,6 +22,18 @@ describe('createBinanceRest', () => {
     expect(calls).toEqual(['https://fapi.example/fapi/v1/openInterest?symbol=BTCUSDT&limit=4']);
   });
 
+  it('reports the used-weight header with the time the request was sent', async () => {
+    const { fn } = fakeFetch([json({}, { headers: { 'X-MBX-USED-WEIGHT-1M': '417' } }), json({}), json({}, { status: 429, headers: { 'x-mbx-used-weight-1m': '2400' } })]);
+    const seen: [number, number][] = [];
+    let clock = 5000;
+    const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn, now: () => clock, onUsedWeight: (used, at) => seen.push([used, at]) });
+    await rest.get('/a');
+    clock = 6000;
+    await rest.get('/futures/data/openInterestHist'); // no header: nothing reported
+    await rest.get('/b').catch(() => {});
+    expect(seen).toEqual([[417, 5000], [2400, 6000]]);
+  });
+
   it('rejects with the status on HTTP errors', async () => {
     const { fn } = fakeFetch([json({ code: -1121, msg: 'Invalid symbol.' }, { status: 400 })]);
     const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn });
@@ -49,6 +61,15 @@ describe('createBinanceRest', () => {
     await expect(rest.get('/b')).resolves.toEqual({ ok: true });
     expect(slept).toEqual([2000]);
     expect(calls).toHaveLength(2);
+  });
+
+  it.each([429, 418])('reports a %i with the path and the pause, so it can be logged', async (status) => {
+    const { fn } = fakeFetch([json({ msg: 'slow down' }, { status, headers: { 'Retry-After': '7' } }), json({}, { status: 500 })]);
+    const seen: [number, string, number][] = [];
+    const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn, now: () => 0, sleep: async () => {}, onBackoff: (s, path, seconds) => seen.push([s, path, seconds]) });
+    await expect(rest.get('/fapi/v1/klines')).rejects.toThrow();
+    await expect(rest.get('/fapi/v1/ping')).rejects.toThrow(); // other errors are not back-offs
+    expect(seen).toEqual([[status, '/fapi/v1/klines', 7]]);
   });
 
   it('rejects, without throwing synchronously, on a non-JSON body', async () => {

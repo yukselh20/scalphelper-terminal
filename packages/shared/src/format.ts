@@ -18,21 +18,24 @@ const UNITS: [number, string][] = [
   [1e3, 'K'],
 ];
 
-function threeSignificant(value: number): string {
+/** `value` (below 1,000 in size) written with `digits` significant digits. */
+function significant(value: number, digits: number): string {
   const abs = Math.abs(value);
-  if (abs >= 100) return value.toFixed(0);
-  if (abs >= 10) return value.toFixed(1);
-  return value.toFixed(2);
+  const whole = abs >= 100 ? 3 : abs >= 10 ? 2 : 1;
+  return value.toFixed(Math.max(0, digits - whole));
 }
 
-export function formatCompact(value: number | null | undefined): string {
+/** 8.17B, 524M, 5.50K: `digits` significant digits (3 unless said otherwise) and a unit. */
+export function formatCompact(value: number | null | undefined, digits = 3): string {
   if (value == null || !Number.isFinite(value)) return DASH;
-  const abs = Math.abs(value);
+  if (Number.isInteger(value) && Math.abs(value) < 1000) return String(value);
+  // Rounded first, so 999,600 picks its unit as 1,000,000 and reads 1.00M, not 1000K.
+  const rounded = Number(value.toPrecision(digits));
+  const abs = Math.abs(rounded);
   for (const [size, suffix] of UNITS) {
-    if (abs >= size) return threeSignificant(value / size) + suffix;
+    if (abs >= size) return significant(rounded / size, digits) + suffix;
   }
-  if (Number.isInteger(value)) return String(value);
-  return threeSignificant(value);
+  return significant(rounded, digits);
 }
 
 export function formatPct(value: number | null | undefined, digits = 2): string {

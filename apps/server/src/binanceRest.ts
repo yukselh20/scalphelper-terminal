@@ -22,6 +22,10 @@ interface Options {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   timeoutMs?: number;
+  /** Called with the `X-MBX-USED-WEIGHT-1M` header of every response that carries one. */
+  onUsedWeight?: (used: number, requestStartedAtMs: number) => void;
+  /** Called when Binance answers 429 or 418: every call now waits `seconds`. The budget should have prevented it. */
+  onBackoff?: (status: number, path: string, seconds: number) => void;
 }
 
 const DEFAULT_BACKOFF_SEC = 30;
@@ -37,13 +41,17 @@ export function createBinanceRest(options: Options): BinanceRest {
 
     const query = params ? new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString() : '';
     const url = `${options.baseUrl}${path}${query ? `?${query}` : ''}`;
+    const startedAt = now();
     const res = await options.fetch(url, { signal: AbortSignal.timeout(options.timeoutMs ?? 15_000) });
+    const used = res.headers.get('x-mbx-used-weight-1m');
+    if (used !== null && used !== '' && Number.isFinite(Number(used))) options.onUsedWeight?.(Number(used), startedAt);
     const text = await res.text();
 
     if (res.status === 429 || res.status === 418) {
       const retryAfter = Number(res.headers.get('retry-after'));
       const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : DEFAULT_BACKOFF_SEC;
       pausedUntil = Math.max(pausedUntil, now() + seconds * 1000);
+      options.onBackoff?.(res.status, path, seconds);
     }
     if (!res.ok) throw new BinanceHttpError(res.status, `Binance ${res.status} for ${path}: ${text.slice(0, 200)}`);
     try {

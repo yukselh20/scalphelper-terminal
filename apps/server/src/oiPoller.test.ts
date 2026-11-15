@@ -1,15 +1,15 @@
 import type { SymbolInfo } from '@scalphelper/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BinanceHttpError } from './binanceRest';
 import { loadConfig } from './config';
-import { PriorityLimiter } from './limiter';
+import { Budget } from './budget';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
 import { MarketStore } from './store';
 import { fixture } from './testFixtures';
 
 const MIN = 60_000;
-const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: 'X', quote: 'USDT', priceDecimals: 2, fundingIntervalHours: 8 });
+const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: 'X', quote: 'USDT', priceDecimals: 2, qtyDecimals: 0, fundingIntervalHours: 8, kind: 'crypto' });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 interface Call {
@@ -17,8 +17,8 @@ interface Call {
   symbol: string;
 }
 
-function setup(ids: string[], handler: (call: Call) => Promise<any> | any, opts: { concurrency?: number } = {}) {
-  const config = { ...loadConfig({}), backfillConcurrency: 3 };
+function setup(ids: string[], handler: (call: Call) => Promise<any> | any, opts: { concurrency?: number; sweepIntervalMs?: number } = {}) {
+  const config = { ...loadConfig({}), backfillConcurrency: 3, ...(opts.sweepIntervalMs ? { sweepIntervalMs: opts.sweepIntervalMs } : {}) };
   const clock = { now: 1_794_440_000_000 };
   const calls: Call[] = [];
   const params: any[] = [];
@@ -44,9 +44,9 @@ function setup(ids: string[], handler: (call: Call) => Promise<any> | any, opts:
   for (const id of ids) store.applyMark(id, { markPrice: 2, fundingRate: 0, nextFundingTime: 0 });
   store.takeDirty();
   const history = new OiHistory(config.oiWindowMs, config.oiRetentionMs);
-  const limiter = new PriorityLimiter(opts.concurrency ?? 10);
-  const poller = new OiPoller({ rest: rest as any, limiter, symbols: { all: () => symbols }, store, history, config, now: () => clock.now });
-  return { poller, store, history, limiter, calls, params, stats, clock };
+  const budget = new Budget({ ceilings: config.ceilings, concurrency: opts.concurrency ?? 10 });
+  const poller = new OiPoller({ rest: rest as any, budget, symbols: { all: () => symbols }, store, history, config, now: () => clock.now });
+  return { poller, store, history, budget, calls, params, stats, clock };
 }
 const row = (store: MarketStore, id: string) => store.snapshot().find((r) => r.id === id)!;
 
@@ -177,30 +177,17 @@ describe('OiPoller.backfill', () => {
     expect(history.samples('BUSDT_PERP')).toHaveLength(4);
   });
 
-  it('is not held up behind a sweep that is queued on the same limiter', async () => {
-    const ids = Array.from({ length: 40 }, (_, i) => `S${i}USDT_PERP`);
-    const order: string[] = [];
-    const { poller } = setup(
-      ids,
-      async ({ path }) => {
-        order.push(path.includes('Hist') ? 'hist' : 'oi');
-        await tick();
-        return path.includes('Hist') ? hist : { openInterest: '1' };
-      },
-      { concurrency: 4 },
-    );
-    const sweep = poller.sweepOnce();
-    const backfill = poller.backfill();
-    await Promise.all([sweep, backfill]);
-    const lastHist = order.lastIndexOf('hist');
-    const sweepCallsAfterBackfill = order.slice(lastHist).filter((c) => c === 'oi').length;
-    expect(sweepCallsAfterBackfill).toBeGreaterThan(0);
-    expect(order.slice(0, 20).filter((c) => c === 'hist').length).toBeGreaterThanOrEqual(8);
+  it('stops at its 40 % share of the OI-history limit, leaving the rest for charts', async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `S${i}USDT_PERP`);
+    const { poller, calls, budget } = setup(ids, () => hist);
+    await poller.backfill();
+    expect(calls).toHaveLength(400);
+    expect(budget.hasRoom('active', { budget: 'oiHist' })).toBe(true);
   });
 
-  it('does not starve a high-priority request made while the backfill is running', async () => {
+  it('does not hold up a chart request made while the backfill is running', async () => {
     const ids = Array.from({ length: 50 }, (_, i) => `S${i}USDT_PERP`);
-    const { poller, limiter, calls } = setup(
+    const { poller, budget, calls } = setup(
       ids,
       async () => {
         await new Promise((r) => setTimeout(r, 5));
@@ -211,11 +198,11 @@ describe('OiPoller.backfill', () => {
     const backfill = poller.backfill();
     await tick();
     let backfillCallsWhenChartFinished = -1;
-    const chart = limiter
-      .run(async () => {
+    const chart = budget
+      .run('active', { budget: 'weight', weight: 2 }, async () => {
         await new Promise((r) => setTimeout(r, 5));
         return 'chart';
-      }, 'high')
+      })
       .then((value) => {
         backfillCallsWhenChartFinished = calls.length;
         return value;
@@ -227,31 +214,46 @@ describe('OiPoller.backfill', () => {
   });
 });
 
-describe('OiPoller.pollSelected', () => {
-  it('polls only the selected symbol, updates the store and notifies the listener', async () => {
-    const { poller, store, calls, clock } = setup(['AUSDT_PERP', 'BUSDT_PERP'], () => ({ openInterest: '42' }));
+describe('OiPoller.pollFast', () => {
+  it('polls every fast symbol, updates the store and notifies the listener', async () => {
+    const { poller, store, calls, clock } = setup(['AUSDT_PERP', 'BUSDT_PERP', 'CUSDT_PERP'], () => ({ openInterest: '42' }));
     const seen: any[] = [];
-    poller.onSelectedOi((id, t, oi) => seen.push([id, t, oi]));
-    await poller.pollSelected();
+    poller.onFastOi((id, t, oi) => seen.push([id, t, oi]));
+    await poller.pollFast();
     expect(calls).toHaveLength(0);
-    poller.setSelected('BUSDT_PERP');
-    await poller.pollSelected();
-    expect(calls).toEqual([{ path: '/fapi/v1/openInterest', symbol: 'BUSDT' }]);
-    expect(seen).toEqual([['BUSDT_PERP', clock.now, 42]]);
+    poller.setFast(['BUSDT_PERP', 'CUSDT_PERP', 'BUSDT_PERP']);
+    await poller.pollFast();
+    expect(calls).toEqual([
+      { path: '/fapi/v1/openInterest', symbol: 'BUSDT' },
+      { path: '/fapi/v1/openInterest', symbol: 'CUSDT' },
+    ]);
+    expect(seen).toEqual([
+      ['BUSDT_PERP', clock.now, 42],
+      ['CUSDT_PERP', clock.now, 42],
+    ]);
     expect(row(store, 'BUSDT_PERP').oiUsd).toBe(84);
   });
 
-  it('does not stack up requests when a poll is still in flight', async () => {
+  it('runs in the active lane: it still polls when the sweep lane is full', async () => {
+    const { poller, budget, calls } = setup(['AUSDT_PERP'], () => ({ openInterest: '1' }));
+    await budget.run('active', { budget: 'weight', weight: 1920 }, async () => {});
+    expect(budget.hasRoom('sweep', { budget: 'weight', weight: 1 })).toBe(false);
+    poller.setFast(['AUSDT_PERP']);
+    await poller.pollFast();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('does not stack up requests for a symbol whose poll is still in flight', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const { poller, calls } = setup(['AUSDT_PERP'], async () => {
       await gate;
       return { openInterest: '1' };
     });
-    poller.setSelected('AUSDT_PERP');
-    const first = poller.pollSelected();
-    await poller.pollSelected();
-    await poller.pollSelected();
+    poller.setFast(['AUSDT_PERP']);
+    const first = poller.pollFast();
+    await poller.pollFast();
+    await poller.pollFast();
     release();
     await first;
     expect(calls).toHaveLength(1);
@@ -261,11 +263,11 @@ describe('OiPoller.pollSelected', () => {
     const { poller } = setup(['AUSDT_PERP'], () => {
       throw new Error('down');
     });
-    poller.setSelected('AUSDT_PERP');
-    await expect(poller.pollSelected()).resolves.toBeUndefined();
+    poller.setFast(['AUSDT_PERP']);
+    await expect(poller.pollFast()).resolves.toBeUndefined();
   });
 
-  it('does not notify if the selection changed while the request was in flight', async () => {
+  it('does not notify for a symbol that left the fast set while the request was in flight', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const { poller } = setup(['AUSDT_PERP', 'BUSDT_PERP'], async () => {
@@ -273,12 +275,70 @@ describe('OiPoller.pollSelected', () => {
       return { openInterest: '1' };
     });
     const seen: string[] = [];
-    poller.onSelectedOi((id) => seen.push(id));
-    poller.setSelected('AUSDT_PERP');
-    const pending = poller.pollSelected();
-    poller.setSelected('BUSDT_PERP');
+    poller.onFastOi((id) => seen.push(id));
+    poller.setFast(['AUSDT_PERP']);
+    const pending = poller.pollFast();
+    poller.setFast(['BUSDT_PERP']);
     release();
     await pending;
     expect(seen).toEqual([]);
+  });
+});
+
+describe('OiPoller paced sweep', () => {
+  afterEach(() => vi.useRealTimers());
+  const ids = Array.from({ length: 756 }, (_, i) => `S${i}USDT_PERP`);
+
+  it('spreads its requests evenly over 90 % of the interval instead of bursting', async () => {
+    vi.useFakeTimers();
+    const sentAt: number[] = [];
+    const { poller } = setup(ids, () => {
+      sentAt.push(Date.now());
+      return { openInterest: '1' };
+    });
+    const started = Date.now();
+    const sweep = poller.sweepOnce(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sentAt.length).toBeGreaterThan(20);
+    expect(sentAt.length).toBeLessThan(40); // 756 over 27 s is 28 per second
+    await vi.advanceTimersByTimeAsync(30_000);
+    await sweep;
+    expect(sentAt).toHaveLength(756);
+    expect(sentAt.at(-1)! - started).toBeGreaterThan(26_000);
+    expect(sentAt.at(-1)! - started).toBeLessThanOrEqual(27_100);
+  });
+
+  it('starts the next sweep one interval after the last, and reports a period equal to the target', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const { poller, clock } = setup(['AUSDT_PERP', 'BUSDT_PERP'], ({ path }) => (path.includes('Hist') ? [] : (n++, { openInterest: '1' })));
+    const base = clock.now - Date.now();
+    vi.spyOn(Date, 'now'); // keep the poller's clock in step with the fake timers
+    (poller as any).now = () => base + Date.now();
+    poller.start();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(n).toBe(2);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(n).toBe(4);
+    expect(poller.sweepStats()).toEqual({ targetSec: 30, actualSec: 30 });
+    poller.stop();
+  });
+
+  it('gets slower, not burstier, when its lane has to wait, and says so', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_794_441_600_000); // the start of a minute
+    let n = 0;
+    const { poller, budget, clock } = setup(['AUSDT_PERP', 'BUSDT_PERP'], ({ path }) => (path.includes('Hist') ? [] : (n++, { openInterest: '1' })));
+    const base = clock.now - Date.now();
+    (poller as any).now = () => base + Date.now();
+    // Something else on this IP has used the whole sweep share for this minute.
+    budget.noteHeader(1920, Date.now());
+    poller.start();
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(n).toBe(0);
+    expect(poller.sweepStats().actualSec).toBeGreaterThanOrEqual(45);
+    await vi.advanceTimersByTimeAsync(20_000); // the minute rolled over: the sweep goes through
+    expect(n).toBeGreaterThanOrEqual(2);
+    poller.stop();
   });
 });

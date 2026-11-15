@@ -1,0 +1,156 @@
+{
+ "recordedAt": "2026-11-13T22:50:19.200Z",
+ "limit": 2400,
+ "calls": [
+  {
+   "path": "/fapi/v1/exchangeInfo",
+   "params": {},
+   "usedBefore": 1,
+   "usedAfter": 2
+  },
+  {
+   "path": "/fapi/v1/fundingInfo",
+   "params": {},
+   "usedBefore": null,
+   "usedAfter": null
+  },
+  {
+   "path": "/fapi/v1/openInterest",
+   "params": {
+    "symbol": "BTCUSDT"
+   },
+   "usedBefore": 2,
+   "usedAfter": 3
+  },
+  {
+   "path": "/futures/data/openInterestHist",
+   "params": {
+    "symbol": "BTCUSDT",
+    "period": "5m",
+    "limit": "4"
+   },
+   "usedBefore": null,
+   "usedAfter": null
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "limit": "50"
+   },
+   "usedBefore": 3,
+   "usedAfter": 4
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1M",
+    "limit": "2"
+   },
+   "usedBefore": 4,
+   "usedAfter": 5
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "limit": "99"
+   },
+   "usedBefore": 5,
+   "usedAfter": 6
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "limit": "100"
+   },
+   "usedBefore": 6,
+   "usedAfter": 7
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "limit": "499"
+   },
+   "usedBefore": 7,
+   "usedAfter": 9
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "limit": "500"
+   },
+   "usedBefore": 9,
+   "usedAfter": 11
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "limit": "1000"
+   },
+   "usedBefore": 11,
+   "usedAfter": 16
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "limit": "1500"
+   },
+   "usedBefore": 16,
+   "usedAfter": 26
+  },
+  {
+   "path": "/fapi/v1/klines",
+   "params": {
+    "symbol": "1000PEPEUSDT",
+    "interval": "5m",
+    "limit": "120"
+   },
+   "usedBefore": 26,
+   "usedAfter": 28
+  },
+  {
+   "path": "/fapi/v1/openInterest",
+   "params": {
+    "symbol": "ETHUSDT"
+   },
+   "usedBefore": 28,
+   "usedAfter": 29
+  },
+  {
+   "path": "/fapi/v1/exchangeInfo",
+   "params": {},
+   "usedBefore": 29,
+   "usedAfter": 30
+  },
+  {
+   "path": "/fapi/v1/fundingInfo",
+   "params": {},
+   "usedBefore": null,
+   "usedAfter": null
+  },
+  {
+   "path": "/futures/data/openInterestHist",
+   "params": {
+    "symbol": "BTCUSDT",
+    "period": "5m",
+    "limit": "500"
+   },
+   "usedBefore": null,
+   "usedAfter": null
+  }
+ ]
+}

@@ -1,0 +1,265 @@
+import {
+  FALLBACK_COIN_FORMAT,
+  TIMEFRAMES,
+  formatCompact,
+  formatCountdown,
+  formatPct,
+  getIndicator,
+  listIndicators,
+  timeframeLabel,
+  toBinanceSymbol,
+  type IndicatorInstance,
+  type SymbolInfo,
+  type TimeframeId,
+} from '@scalphelper/shared';
+import { useEffect, useRef, useState } from 'react';
+import { apiTimed } from '../lib/api';
+import { candleCloseMs } from '../lib/chartData';
+import { chartFeed } from '../lib/chartFeed';
+import type { CrosshairHub } from '../lib/crosshair';
+import { createLwcPort, type LwcPort } from '../lib/lwcPort';
+import { createPaneData, type PaneData, type PaneState } from '../lib/paneData';
+import { PaneEngine, type LegendRow } from '../lib/paneEngine';
+import { switchTiming } from '../lib/switchTiming';
+import { useStatusStore } from '../stores/statusStore';
+import { tabsStore } from '../stores/tabsStore';
+import { useWatchlistStore } from '../stores/watchlistStore';
+import { IndicatorSettings } from './IndicatorSettings';
+import { Legend } from './Legend';
+import { Menu } from './Menu';
+
+interface Props {
+  paneId: string;
+  symbolId: string;
+  tf: TimeframeId;
+  indicators: IndicatorInstance[];
+  /** False for the only pane of a tab. */
+  canRemove: boolean;
+  /** Changes when a reconnect means live data may have been missed. */
+  epoch: number;
+  crosshair: CrosshairHub;
+}
+
+interface Readout {
+  texts: [string, string, string, string];
+  changePct: number | null;
+  volume: number | null;
+  rows: LegendRow[];
+}
+
+const EMPTY: Readout = { texts: ['–', '–', '–', '–'], changePct: null, volume: null, rows: [] };
+const coinFormat = (info: SymbolInfo | undefined) => (info ? { priceDecimals: info.priceDecimals, qtyDecimals: info.qtyDecimals } : FALLBACK_COIN_FORMAT);
+
+/** One chart of a coin tab: a timeframe of the tab's coin with its indicators. */
+export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, crosshair }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const countdownRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<{ lwc: LwcPort; engine: PaneEngine; data: PaneData } | null>(null);
+  const hoverRef = useRef<number | null>(null);
+  const tfRef = useRef(tf);
+  tfRef.current = tf;
+  const frameRef = useRef(0);
+
+  const [state, setState] = useState<PaneState>({ status: 'loading', shown: null });
+  const [readout, setReadout] = useState<Readout>(EMPTY);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+
+  const symbolsLoaded = useWatchlistStore((s) => Object.keys(s.symbols).length > 0);
+  const symbol = useWatchlistStore((s) => s.symbols[symbolId]);
+  const shownSymbol = useWatchlistStore((s) => (state.shown ? s.symbols[state.shown.symbolId] : undefined));
+  const listed = !symbolsLoaded || symbol !== undefined;
+
+  const placeCountdown = () => {
+    const el = countdownRef.current;
+    const chart = chartRef.current;
+    if (!el || !chart) return;
+    const last = chart.engine.lastBar();
+    const y = last ? chart.lwc.priceToY(last.c) : null;
+    if (y == null || !last) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    el.style.top = `${y + 10}px`;
+    el.textContent = formatCountdown(candleCloseMs(last.t, tfRef.current) - Date.now());
+  };
+
+  /** Brings the legend up to date, at most once per frame however many live messages arrive. */
+  const refresh = () => {
+    if (frameRef.current) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0;
+      const chart = chartRef.current;
+      if (!chart) return;
+      const ohlc = chart.engine.ohlc(hoverRef.current);
+      setReadout({ texts: ohlc.texts, changePct: ohlc.changePct, volume: ohlc.bar?.v ?? null, rows: chart.engine.legend(hoverRef.current) });
+      placeCountdown();
+    });
+  };
+
+  // Create the chart once. A coin change reuses it; only a tab switch or pane removal unmounts it.
+  useEffect(() => {
+    const lwc = createLwcPort(containerRef.current!);
+    const engine = new PaneEngine(lwc.port);
+    engine.setIndicators(indicators);
+    const data = createPaneData(
+      { fetch: apiTimed, feed: chartFeed, throttled: () => useStatusStore.getState().throttled },
+      {
+        onLoad: (candles, info) => {
+          // Everything of the new coin is applied together: formats, bars, scale and range.
+          if (info.resetView) engine.setCoin(coinFormat(useWatchlistStore.getState().symbols[info.symbolId]));
+          engine.load(candles, { resetView: info.resetView });
+          if (info.resetView) {
+            hoverRef.current = null;
+            // "Painted": the frame after the data was handed to the chart.
+            requestAnimationFrame(() => switchTiming.paneCandles(paneId, info.cache));
+          }
+          refresh();
+        },
+        onOiHistory: (points) => {
+          engine.setOiHistory(points);
+          requestAnimationFrame(() => switchTiming.paneOi(paneId));
+          refresh();
+        },
+        onBar: (bar) => {
+          engine.applyBar(bar);
+          refresh();
+        },
+        onOi: (tMs, oi) => {
+          engine.applyOi(tMs, oi);
+          refresh();
+        },
+        onState: setState,
+      },
+    );
+    chartRef.current = { lwc, engine, data };
+
+    lwc.onPointerMove((tSec) => {
+      hoverRef.current = tSec;
+      crosshair.moved(paneId, tSec);
+      refresh();
+    });
+    lwc.onViewChange(placeCountdown);
+    const timer = setInterval(placeCountdown, 1000);
+    return () => {
+      clearInterval(timer);
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = 0;
+      crosshair.unregister(paneId);
+      data.dispose();
+      lwc.dispose();
+      chartRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The other panes of the tab show their crosshair here, on the bar that contains the hovered moment.
+  useEffect(() => {
+    crosshair.register(paneId, {
+      tf,
+      setCrosshair: (tSec) => {
+        const chart = chartRef.current;
+        if (!chart) return;
+        const bar = tSec == null ? null : chart.engine.ohlc(tSec).bar;
+        const onBar = bar && bar.t === tSec ? bar : null;
+        hoverRef.current = onBar ? onBar.t : null;
+        chart.lwc.setCrosshair(onBar ? onBar.t : null, onBar ? onBar.c : null);
+        refresh();
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneId, tf, crosshair]);
+
+  useEffect(() => {
+    chartRef.current?.engine.setIndicators(indicators);
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indicators]);
+
+  // The symbol list can arrive after the first bars: apply the coin's formats then.
+  useEffect(() => {
+    if (!shownSymbol) return;
+    chartRef.current?.engine.setCoin(coinFormat(shownSymbol));
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownSymbol?.priceDecimals, shownSymbol?.qtyDecimals]);
+
+  useEffect(() => {
+    if (listed) chartRef.current?.data.show(symbolId, tf);
+  }, [symbolId, tf, listed]);
+
+  const firstEpoch = useRef(epoch);
+  useEffect(() => {
+    if (epoch !== firstEpoch.current) chartRef.current?.data.reload();
+  }, [epoch]);
+
+  const store = tabsStore.getState();
+  const tone = readout.changePct == null || readout.changePct === 0 ? '' : readout.changePct > 0 ? 'up' : 'down';
+  const name = symbol ? symbol.base : toBinanceSymbol(symbolId);
+  const editing = settingsFor ? indicators.find((i) => i.id === settingsFor) : undefined;
+  const editingDef = editing ? getIndicator(editing.defId) : undefined;
+  const switching = state.status === 'loading' && state.shown !== null;
+
+  return (
+    <section className="pane" aria-label={`${toBinanceSymbol(symbolId)} ${timeframeLabel(tf)} chart`}>
+      <header className="pane-header">
+        <span className="pane-symbol">{name}</span>
+        <Menu label={`${timeframeLabel(tf)} ▾`} ariaLabel="Timeframe" items={TIMEFRAMES.map((t) => ({ id: t.id, label: t.label }))} activeId={tf} onPick={(id) => store.setPaneTf(paneId, id as TimeframeId)} />
+        <Menu label="ƒ Indicators" ariaLabel="Add indicator" items={listIndicators().map((d) => ({ id: d.id, label: d.name }))} onPick={(id) => store.addIndicator(paneId, id)} />
+        <span className="pane-note" role="status">
+          {state.status === 'error' ? '' : (state.message ?? state.oiNote ?? '')}
+        </span>
+        {canRemove && (
+          <button type="button" className="pane-close" aria-label={`Remove the ${timeframeLabel(tf)} pane`} title="Remove pane" onClick={() => store.removePane(paneId)}>
+            ✕
+          </button>
+        )}
+        {switching && <span className="pane-progress" aria-hidden="true" />}
+      </header>
+      <div className="pane-ohlc">
+        <span>
+          O <b className={tone}>{readout.texts[0]}</b>
+        </span>
+        <span>
+          H <b className={tone}>{readout.texts[1]}</b>
+        </span>
+        <span>
+          L <b className={tone}>{readout.texts[2]}</b>
+        </span>
+        <span>
+          C <b className={tone}>{readout.texts[3]}</b>
+        </span>
+        <span className={tone}>{formatPct(readout.changePct)}</span>
+        <span className="muted">V {formatCompact(readout.volume)}</span>
+      </div>
+      <div className="pane-body">
+        <div ref={containerRef} className="pane-canvas" />
+        <Legend
+          rows={readout.rows}
+          onToggle={(id) => store.updateIndicator(paneId, id, { visible: !indicators.find((i) => i.id === id)?.visible })}
+          onSettings={setSettingsFor}
+          onRemove={(id) => store.removeIndicator(paneId, id)}
+          onMove={(id, dir) => store.moveIndicator(paneId, id, dir)}
+        />
+        <div ref={countdownRef} className="candle-countdown" aria-label="Time to candle close" />
+        {!listed && (
+          <div className="chart-overlay" role="status">
+            <p>{toBinanceSymbol(symbolId)} is no longer listed on Binance.</p>
+          </div>
+        )}
+        {listed && state.status === 'loading' && state.shown === null && <div className="chart-overlay">Loading chart…</div>}
+        {listed && state.status === 'error' && (
+          <div className={state.shown ? 'pane-error' : 'chart-overlay'} role="alert">
+            <p>Could not load {name}: {state.message}. Retrying…</p>
+            <button type="button" onClick={() => chartRef.current?.data.retry()}>
+              Try again
+            </button>
+          </div>
+        )}
+      </div>
+      {editing && editingDef && (
+        <IndicatorSettings def={editingDef} params={editing.params} onApply={(params) => store.updateIndicator(paneId, editing.id, { params })} onClose={() => setSettingsFor(null)} />
+      )}
+    </section>
+  );
+}

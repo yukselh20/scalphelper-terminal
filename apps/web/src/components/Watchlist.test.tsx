@@ -22,7 +22,7 @@ afterAll(() => {
 
 const NOW = 1_794_440_000_000;
 const sym = (id: string, priceDecimals: number, fundingIntervalHours = 8): SymbolInfo => ({
-  id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals, fundingIntervalHours,
+  id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals, qtyDecimals: 0, fundingIntervalHours, kind: 'crypto',
 });
 const row = (id: string, patch: Partial<WatchRow> = {}): WatchRow => ({
   id, price: null, chgPct: null, volUsd: null, fundingRate: null, nextFundingTime: null, oiUsd: null, oiChgPct: null, ...patch,

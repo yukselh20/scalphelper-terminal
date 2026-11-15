@@ -101,6 +101,12 @@ describe('CandleService', () => {
     expect(points.at(-1)).toEqual({ tMs: hist.at(-1).timestamp, oi: Number(hist.at(-1).sumOpenInterest) });
   });
 
+  it('asks for an older page of OI history with endTime', async () => {
+    const { service, calls } = setup();
+    await service.oiHist('BTCUSDT_PERP', '15m', 'backfill', 1_794_000_000_000);
+    expect(calls[0]).toEqual({ path: '/futures/data/openInterestHist', params: { symbol: 'BTCUSDT', period: '15m', limit: 500, endTime: 1_794_000_000_000 } });
+  });
+
   it('returns no OI points when Binance answers with something unexpected', async () => {
     await expect(setup({ msg: 'nope' }).service.oiHist('BTCUSDT_PERP', '1h', 'active')).resolves.toEqual([]);
     await expect(setup([{ timestamp: 'x' }, null]).service.oiHist('BTCUSDT_PERP', '1h', 'active')).resolves.toEqual([]);

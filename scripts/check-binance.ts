@@ -135,7 +135,18 @@ if (pepe) save('klines.1000PEPEUSDT.5m.json', pepe);
 await rest('openInterest #2', '/fapi/v1/openInterest?symbol=ETHUSDT');
 await rest('exchangeInfo #2', '/fapi/v1/exchangeInfo');
 await rest('fundingInfo #2', '/fapi/v1/fundingInfo');
-await rest('oiHist 500', '/futures/data/openInterestHist?symbol=BTCUSDT&period=5m&limit=500');
+const page = await rest('oiHist 500', '/futures/data/openInterestHist?symbol=BTCUSDT&period=5m&limit=500');
+// A deepened pane pages back with endTime alone: the answer must be the 500 points just before it.
+if (Array.isArray(page) && page.length > 0) {
+  const first = Number(page[0].timestamp);
+  const older = await rest('oiHist older page', `/futures/data/openInterestHist?symbol=BTCUSDT&period=5m&limit=500&endTime=${first - 1}`);
+  if (Array.isArray(older)) {
+    const newest = Number(older.at(-1)?.timestamp);
+    const ok = older.length > 0 && older.every((p: any) => Number(p.timestamp) < first) && newest === first - 300_000;
+    if (!ok) failed = true;
+    console.log(`${ok ? 'OK  ' : 'FAIL'}  older OI page: ${older.length} points, newest ${new Date(newest).toISOString()} (want ${new Date(first - 300_000).toISOString()})`);
+  }
+}
 const limitRule = info?.rateLimits?.find((r: any) => r.rateLimitType === 'REQUEST_WEIGHT' && r.interval === 'MINUTE');
 save('weights.json', { recordedAt: new Date().toISOString(), limit: limitRule?.limit ?? null, calls: weightCalls.filter((c) => c.usedBefore != null || c.usedAfter == null) });
 await wsCheck(names);

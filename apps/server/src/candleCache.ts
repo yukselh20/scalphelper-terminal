@@ -1,7 +1,7 @@
 import { toOiPeriod, type Candle, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
 import { klineStreamName } from './binanceStream';
 import type { Lane } from './budget';
-import { forwardFillOi } from './candles';
+import { OI_HIST_PAGE, forwardFillOi } from './candles';
 import type { KlineUpdate } from './feeds';
 
 export interface Pair {
@@ -26,7 +26,8 @@ export class OiLimitError extends Error {
 
 interface Deps {
   fetchCandles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Candle[]>;
-  fetchOiHist(id: string, period: OiPeriod, lane: Lane): Promise<{ tMs: number; oi: number }[]>;
+  /** The newest page of OI history, or with `endTimeMs` the newest page at or before that time. */
+  fetchOiHist(id: string, period: OiPeriod, lane: Lane, endTimeMs?: number): Promise<{ tMs: number; oi: number }[]>;
   oiHistRoom(lane: Lane): { ok: boolean; retryInMs: number };
   stream: {
     setKlineStreams(streams: Iterable<string>): void;
@@ -57,13 +58,20 @@ interface Entry {
 }
 
 interface OiSeries {
+  /** Oldest first: the newest page, and older pages fetched for deepened panes in front of it. */
   points: { tMs: number; oi: number }[];
   fetchedAt: number;
   refreshing: Promise<void> | null;
+  /** Binance has no points older than the first one held. */
+  exhausted: boolean;
 }
 
 export const FIRST_LOAD_BARS = 499;
 const MAX_BARS = 1500;
+/** OI points kept per series: a 1,500-bar pane needs at most 1,500, and refreshes add newer ones. */
+const MAX_OI_POINTS = MAX_BARS + OI_HIST_PAGE;
+/** Older OI pages fetched for one read, enough for a 1,500-bar pane on a timeframe as long as its OI period. */
+const MAX_OLDER_PAGES = Math.ceil(MAX_BARS / OI_HIST_PAGE) - 1;
 const OI_PERIOD_MS: Record<OiPeriod, number> = {
   '5m': 300_000,
   '15m': 900_000,
@@ -94,6 +102,7 @@ export class CandleCache {
   private readonly entries = new Map<string, Entry>();
   private readonly oi = new Map<string, OiSeries>();
   private readonly oiLoading = new Map<string, { lane: Lane; promise: Promise<OiSeries> }>();
+  private readonly oiPaging = new Map<string, Promise<boolean>>();
   private charts = new Set<string>();
   private preload = new Set<string>();
   private readonly now: () => number;
@@ -187,7 +196,62 @@ export class CandleCache {
       series = await this.loadOi(id, period, lane);
       cache = 'miss';
     }
+    // A deepened pane goes back further than one page of OI history; older pages fill the rest.
+    if (await this.pageBackOi(id, period)) {
+      series = this.oi.get(key) ?? series;
+      if (cache === 'hit') cache = 'miss';
+    }
     return { data: forwardFillOi(times, series.points), cache, upstreamMs: cache === 'miss' ? this.now() - started : 0 };
+  }
+
+  /**
+   * Fetches older OI pages, on the backfill lane, until the series reaches back to the oldest bar
+   * of any live entry that uses it. Stops at the backfill lane's ceiling, at a failure and where
+   * Binance has no older history; whatever is missing then stays missing until the next read.
+   * Resolves true when it fetched anything. Concurrent readers share one run.
+   */
+  private pageBackOi(id: string, period: OiPeriod): Promise<boolean> {
+    const key = oiKeyOf(id, period);
+    const running = this.oiPaging.get(key);
+    if (running) return running;
+    if (!this.needsOlderOi(id, period)) return Promise.resolve(false);
+    const run = (async () => {
+      let fetched = false;
+      for (let page = 0; page < MAX_OLDER_PAGES && this.needsOlderOi(id, period); page++) {
+        if (!this.deps.oiHistRoom('backfill').ok) break;
+        const oldest = this.oi.get(key)!.points[0]!.tMs;
+        let points: { tMs: number; oi: number }[];
+        try {
+          points = await this.deps.fetchOiHist(id, period, 'backfill', oldest - 1);
+        } catch {
+          break;
+        }
+        fetched = true;
+        const series = this.oi.get(key);
+        if (!series) break;
+        const first = series.points[0]?.tMs ?? Infinity;
+        const older = points.filter((p) => p.tMs < first).sort((a, b) => a.tMs - b.tMs);
+        series.points = [...older, ...series.points].slice(-MAX_OI_POINTS);
+        if (points.length < OI_HIST_PAGE || older.length === 0) series.exhausted = true;
+      }
+      return fetched;
+    })().finally(() => this.oiPaging.delete(key));
+    this.oiPaging.set(key, run);
+    return run;
+  }
+
+  /** True when a live entry using this series has a closed bar older than the series' first point. */
+  private needsOlderOi(id: string, period: OiPeriod): boolean {
+    const series = this.oi.get(oiKeyOf(id, period));
+    const first = series?.points[0];
+    if (!series || !first || series.exhausted) return false;
+    for (const entry of this.entries.values()) {
+      if (entry.symbol !== id || toOiPeriod(entry.interval) !== period) continue;
+      // A bar gets the newest point at its close, which is the next bar's open.
+      const close = entry.candles[1]?.t;
+      if (close !== undefined && close * 1000 < first.tMs) return true;
+    }
+    return false;
   }
 
   /** Refetches OI series of mounted charts that passed a period boundary. Called on a timer. */
@@ -310,7 +374,14 @@ export class CandleCache {
     const promise: Promise<OiSeries> = this.deps
       .fetchOiHist(id, period, lane)
       .then((points) => {
-        const series: OiSeries = { points, fetchedAt: this.now(), refreshing: null };
+        const series: OiSeries = { points, fetchedAt: this.now(), refreshing: null, exhausted: points.length < OI_HIST_PAGE };
+        // A refresh brings the newest page again; older pages fetched before are kept.
+        const previous = this.oi.get(key);
+        const first = points[0]?.tMs;
+        if (previous && first !== undefined && previous.points.length > 0 && previous.points[0]!.tMs < first) {
+          series.points = [...previous.points.filter((p) => p.tMs < first), ...points].slice(-MAX_OI_POINTS);
+          series.exhausted = previous.exhausted;
+        }
         // An overtaken request's answer is kept only if the later one has not landed first.
         const current = this.oiLoading.get(key)?.promise === promise || !this.oi.has(key);
         // Only keep it while some entry of that coin is live; otherwise nothing would ever drop it.

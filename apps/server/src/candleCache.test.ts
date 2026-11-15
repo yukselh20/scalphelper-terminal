@@ -20,13 +20,18 @@ function deferred<T>() {
 function setup(options: { maxLive?: number; hardCap?: number } = {}) {
   const state = {
     candleCalls: [] as [string, TimeframeId, number, Lane][],
-    oiCalls: [] as [string, OiPeriod, Lane][],
+    /** [id, period, lane], plus endTime for an older page. */
+    oiCalls: [] as (string | number)[][],
     streams: [] as string[],
     klineCb: (_: KlineUpdate) => {},
     reconnectCb: () => {},
     /** When set, the next candle fetch waits on it. */
     gate: null as ReturnType<typeof deferred<Candle[]>> | null,
     failCandles: false,
+    /** Seconds between the fake candles. */
+    candleStep: 60,
+    /** When set, OI history comes from here (pages like Binance's) instead of `oiPoints`. */
+    oiPage: null as ((endTimeMs: number | undefined) => { tMs: number; oi: number }[]) | null,
     /** When set, the next OI-history fetch waits on it. */
     oiGate: null as ReturnType<typeof deferred<{ tMs: number; oi: number }[]>> | null,
     oiRoom: { active: true, preload: true } as Record<string, boolean>,
@@ -41,16 +46,16 @@ function setup(options: { maxLive?: number; hardCap?: number } = {}) {
         state.gate = null;
         return gate.promise;
       }
-      return bars(limit);
+      return bars(limit, state.candleStep);
     },
-    fetchOiHist: async (id, period, lane) => {
-      state.oiCalls.push([id, period, lane]);
+    fetchOiHist: async (id, period, lane, endTimeMs) => {
+      state.oiCalls.push(endTimeMs === undefined ? [id, period, lane] : [id, period, lane, endTimeMs]);
       if (state.oiGate) {
         const gate = state.oiGate;
         state.oiGate = null;
         return gate.promise;
       }
-      return state.oiPoints;
+      return state.oiPage ? state.oiPage(endTimeMs) : state.oiPoints;
     },
     oiHistRoom: (lane) => ({ ok: state.oiRoom[lane] ?? true, retryInMs: 42_000 }),
     stream: {
@@ -419,5 +424,121 @@ describe('CandleCache: OI history', () => {
     await cache.candles('BUSDT_PERP', '1m', 10, 'active');
     await cache.oiHistory('AUSDT_PERP', '1m', 'active');
     expect(state.oiCalls).toHaveLength(2);
+  });
+});
+
+describe('CandleCache: OI history older than one page', () => {
+  const FIVE_MIN = 300_000;
+  /** Binance-like pages of 5m points: the newest `limit` at or before `endTimeMs`, none older than `firstMs`. */
+  const pages = (firstMs = -Infinity, limit = 500) => (endTimeMs: number | undefined) => {
+    const last = Math.floor((endTimeMs ?? T0) / FIVE_MIN) * FIVE_MIN;
+    const out: { tMs: number; oi: number }[] = [];
+    for (let t = last; out.length < limit && t >= firstMs; t -= FIVE_MIN) out.unshift({ tMs: t, oi: t / FIVE_MIN });
+    return out;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 20_000);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function deepened(bars = 1000) {
+    const env = setup();
+    env.state.candleStep = 300;
+    env.state.oiPage = pages();
+    return { ...env, load: () => env.cache.candles('BTCUSDT_PERP', '5m', bars, 'active') };
+  }
+
+  it('fetches an older page on the backfill lane, so a deepened 5m pane is covered to its first bar', async () => {
+    const { cache, state, load } = deepened();
+    await load();
+    const out = await cache.oiHistory('BTCUSDT_PERP', '5m', 'active');
+    expect(state.oiCalls).toEqual([
+      ['BTCUSDT_PERP', '5m', 'active'],
+      ['BTCUSDT_PERP', '5m', 'backfill', T0 - 499 * FIVE_MIN - 1],
+    ]);
+    expect(out.data).toHaveLength(1000);
+    expect(out.data[0]!.t).toBe(T0 / 1000 - 999 * 300);
+    // Each closed bar has the point taken at its close, on both sides of the page boundary.
+    for (const p of out.data.slice(0, -1)) expect(p.oi).toBe((p.t * 1000 + FIVE_MIN) / FIVE_MIN);
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).data).toHaveLength(1000);
+    expect(state.oiCalls).toHaveLength(2);
+  });
+
+  it('needs no older page while one page covers the bars (a first load)', async () => {
+    const { cache, state } = deepened();
+    await cache.candles('BTCUSDT_PERP', '5m', 499, 'active');
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).data).toHaveLength(499);
+    expect(state.oiCalls).toHaveLength(1);
+  });
+
+  it('pages back until a 1,500-bar pane is covered', async () => {
+    const { cache, state, load } = deepened(1500);
+    await load();
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).data).toHaveLength(1500);
+    expect(state.oiCalls.map((c) => c[2])).toEqual(['active', 'backfill', 'backfill']);
+  });
+
+  it('shares one older-page request between reads that arrive together', async () => {
+    const { cache, state, load } = deepened();
+    await load();
+    const [a, b] = await Promise.all([cache.oiHistory('BTCUSDT_PERP', '5m', 'active'), cache.oiHistory('BTCUSDT_PERP', '5m', 'active')]);
+    expect([a.data.length, b.data.length]).toEqual([1000, 1000]);
+    expect(state.oiCalls).toHaveLength(2);
+  });
+
+  it('serves the newer half when the backfill lane has no room, and fetches the older page on a later read', async () => {
+    const { cache, state, load } = deepened();
+    await load();
+    state.oiRoom.backfill = false;
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).data).toHaveLength(501);
+    expect(state.oiCalls).toHaveLength(1);
+    state.oiRoom.backfill = true;
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).data).toHaveLength(1000);
+    expect(state.oiCalls.at(-1)?.[2]).toBe('backfill');
+  });
+
+  it('serves the newer half when the older page fails', async () => {
+    const { cache, state, load } = deepened();
+    await load();
+    const newest = pages();
+    state.oiPage = (end) => {
+      if (end !== undefined) throw new Error('binance down');
+      return newest(end);
+    };
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).data).toHaveLength(501);
+  });
+
+  it('keeps the older points when the newest page is refreshed', async () => {
+    const { cache, state, load } = deepened();
+    await load();
+    await cache.oiHistory('BTCUSDT_PERP', '5m', 'active');
+    vi.setSystemTime(T0 + FIVE_MIN + 1000);
+    state.oiPage = (end) => pages()(end ?? T0 + FIVE_MIN);
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).cache).toBe('stale');
+    await flush();
+    const out = await cache.oiHistory('BTCUSDT_PERP', '5m', 'active');
+    expect(out.cache).toBe('hit');
+    expect(out.data).toHaveLength(1000);
+    expect(state.oiCalls.map((c) => c[2])).toEqual(['active', 'backfill', 'active']);
+  });
+
+  it('stops paging where Binance has no older history', async () => {
+    const { cache, state, load } = deepened();
+    await load();
+    state.oiPage = pages(T0 - 700 * FIVE_MIN); // 701 points in all
+    const out = await cache.oiHistory('BTCUSDT_PERP', '5m', 'active');
+    expect(out.data).toHaveLength(702);
+    await cache.oiHistory('BTCUSDT_PERP', '5m', 'active');
+    expect(state.oiCalls).toHaveLength(2);
+  });
+
+  it('asks for no older page when the newest page was already short', async () => {
+    const { cache, state, load } = deepened();
+    await load();
+    state.oiPage = pages(T0 - 99 * FIVE_MIN);
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'active')).data).toHaveLength(101);
+    expect(state.oiCalls).toHaveLength(1);
   });
 });

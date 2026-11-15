@@ -32,6 +32,9 @@ export function forwardFillOi(candleTimesSec: number[], points: { tMs: number; o
   return out;
 }
 
+/** Most points Binance returns for one OI-history request. */
+export const OI_HIST_PAGE = 500;
+
 /** A Binance GET that waits for room in the caller's lane first. */
 export function budgetedGet<T = unknown>(rest: BinanceRest, budget: Budget, lane: Lane, path: string, params?: Record<string, string | number>): Promise<T> {
   return budget.run(lane, costOf(path, params), () => rest.get<T>(path, params));
@@ -49,9 +52,14 @@ export class CandleService {
     return parseKlines(raw);
   }
 
-  /** Up to 500 points of OI history (in coins), oldest first. */
-  async oiHist(id: string, period: OiPeriod, lane: Lane): Promise<{ tMs: number; oi: number }[]> {
-    const raw = await budgetedGet<any>(this.rest, this.budget, lane, '/futures/data/openInterestHist', { symbol: toBinanceSymbol(id), period, limit: 500 });
+  /**
+   * Up to OI_HIST_PAGE points of OI history (in coins), oldest first: the newest ones, or with
+   * `endTimeMs` the newest at or before that time (an older page).
+   */
+  async oiHist(id: string, period: OiPeriod, lane: Lane, endTimeMs?: number): Promise<{ tMs: number; oi: number }[]> {
+    const params: Record<string, string | number> = { symbol: toBinanceSymbol(id), period, limit: OI_HIST_PAGE };
+    if (endTimeMs !== undefined) params.endTime = endTimeMs;
+    const raw = await budgetedGet<any>(this.rest, this.budget, lane, '/futures/data/openInterestHist', params);
     if (!Array.isArray(raw)) return [];
     return raw.map((p) => ({ tMs: Number(p?.timestamp), oi: Number(p?.sumOpenInterest) })).filter((p) => Number.isFinite(p.tMs) && Number.isFinite(p.oi));
   }

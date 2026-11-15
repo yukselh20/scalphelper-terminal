@@ -60,6 +60,8 @@ export interface LegendRow {
   /** The definition has parameters, so a settings dialog makes sense. */
   hasInputs: boolean;
   values: { text: string; color: string }[];
+  /** Sub-pane of a visible sub-pane indicator; 0 for overlays and for hidden or unavailable rows. */
+  paneIndex: number;
 }
 
 export const UP_COLOR = '#2fbf8f';
@@ -69,6 +71,7 @@ interface Drawn {
   instance: IndicatorInstance;
   def: IndicatorDef;
   series: Map<string, SeriesPort>;
+  paneIndex: number;
   fills: { remove(): void }[];
   /** Latest computed values per plot, for the legend. */
   values: Record<string, (number | null)[]>;
@@ -211,7 +214,7 @@ export class PaneEngine {
     const index = this.indexAt(t);
     return this.instances.map((instance) => {
       const def = getIndicator(instance.defId);
-      if (!def) return { instanceId: instance.id, label: instance.defId, unavailable: true, visible: instance.visible, placement: 'overlay', hasInputs: false, values: [] };
+      if (!def) return { instanceId: instance.id, label: instance.defId, unavailable: true, visible: instance.visible, placement: 'overlay', hasInputs: false, values: [], paneIndex: 0 };
       const drawn = this.drawn.find((d) => d.instance.id === instance.id);
       const format = axisFormat(def.format, this.coin);
       return {
@@ -222,6 +225,7 @@ export class PaneEngine {
         placement: def.placement,
         hasInputs: def.inputs.length > 0,
         values: drawn ? def.plots.map((plot) => ({ text: formatValue(format, drawn.values[plot.key]?.[index] ?? null), color: plot.color })) : [],
+        paneIndex: drawn?.paneIndex ?? 0,
       };
     });
   }
@@ -261,7 +265,7 @@ export class PaneEngine {
         const lower = series.get(fill.to);
         return upper && lower ? [this.port.addFill(upper, lower, fill.color)] : [];
       });
-      this.drawn.push({ instance, def, series, fills, values: {} });
+      this.drawn.push({ instance, def, series, paneIndex, fills, values: {} });
     }
     this.paneCount = nextPane;
     this.port.setPaneWeights([3, ...new Array<number>(nextPane - 1).fill(1)]);

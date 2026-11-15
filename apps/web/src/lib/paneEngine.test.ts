@@ -384,3 +384,36 @@ describe('PaneEngine: legend', () => {
     expect(engine.legend(null).find((r) => r.label === 'RSI 14')).toMatchObject({ visible: false, values: [] });
   });
 });
+
+describe('PaneEngine: legend sub-pane index', () => {
+  it('gives 0 to overlays and the sub-pane index to each visible sub-pane indicator', () => {
+    const { engine } = setup();
+    expect(engine.legend(null).map((r) => [r.label, r.paneIndex])).toEqual([
+      ['BB 20 2', 0],
+      ['Vol', 1],
+      ['OI', 2],
+      ['RSI 14', 3],
+      ['Stoch RSI 14 14 3 3', 4],
+    ]);
+  });
+
+  it('follows a move of a sub-pane indicator', () => {
+    const { engine, instances } = setup();
+    const order = [instances[0]!, instances[1]!, instances[3]!, instances[2]!, instances[4]!];
+    engine.setIndicators(order);
+    expect(engine.legend(null).map((r) => r.paneIndex)).toEqual([0, 1, 2, 3, 4]);
+    expect(engine.legend(null).map((r) => r.label)).toEqual(['BB 20 2', 'Vol', 'RSI 14', 'OI', 'Stoch RSI 14 14 3 3']);
+  });
+
+  it('gives 0 to a hidden sub-pane indicator and closes the gap after it', () => {
+    const { engine, instances } = setup();
+    engine.setIndicators(instances.map((i) => (i.defId === 'oi' ? { ...i, visible: false } : i)));
+    expect(engine.legend(null).map((r) => r.paneIndex)).toEqual([0, 1, 0, 2, 3]);
+  });
+
+  it('gives 0 to an unknown indicator', () => {
+    const { engine, instances } = setup();
+    engine.setIndicators([...instances, { id: 'x', defId: 'my-script', params: {}, visible: true }]);
+    expect(engine.legend(null).at(-1)!.paneIndex).toBe(0);
+  });
+});

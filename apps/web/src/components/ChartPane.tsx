@@ -63,6 +63,7 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
   const [state, setState] = useState<PaneState>({ status: 'loading', shown: null });
   const [readout, setReadout] = useState<Readout>(EMPTY);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const [layout, setLayout] = useState<{ boxes: { top: number; height: number }[]; axisWidth: number }>({ boxes: [], axisWidth: 64 });
 
   const symbolsLoaded = useWatchlistStore((s) => Object.keys(s.symbols).length > 0);
   const symbol = useWatchlistStore((s) => s.symbols[symbolId]);
@@ -140,6 +141,14 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
       refresh();
     });
     lwc.onViewChange(placeCountdown);
+    const measure = () => {
+      const boxes = lwc.paneBoxes();
+      const axisWidth = lwc.axisWidth();
+      setLayout((prev) =>
+        prev.axisWidth === axisWidth && prev.boxes.length === boxes.length && prev.boxes.every((b, i) => b.top === boxes[i]!.top && b.height === boxes[i]!.height) ? prev : { boxes, axisWidth },
+      );
+    };
+    lwc.onLayout(measure);
     const timer = setInterval(placeCountdown, 1000);
     return () => {
       clearInterval(timer);
@@ -236,6 +245,8 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
         <div ref={containerRef} className="pane-canvas" />
         <Legend
           rows={readout.rows}
+          boxes={layout.boxes}
+          axisWidth={layout.axisWidth}
           onToggle={(id) => store.updateIndicator(paneId, id, { visible: !indicators.find((i) => i.id === id)?.visible })}
           onSettings={setSettingsFor}
           onRemove={(id) => store.removeIndicator(paneId, id)}

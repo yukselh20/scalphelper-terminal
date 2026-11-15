@@ -525,18 +525,24 @@ input:focus-visible,
 
 /* ---- Legend: sits over the top-left of the price pane ---- */
 .legend {
+  /* top, right and max-height come from the chart's pane boxes (legendLayout.ts) */
   position: absolute;
-  top: 2px;
   left: 6px;
-  right: 84px;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: 11px;
   z-index: 3;
   pointer-events: none;
+  overflow: hidden;
+}
+.legend:hover,
+.legend:focus-within {
+  overflow: visible;
+  z-index: 4;
 }
 .legend-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -557,14 +563,35 @@ input:focus-visible,
   opacity: 0.45;
 }
 .legend-name {
+  flex: none;
   color: var(--muted);
+}
+.legend-note {
+  flex: none;
+}
+.legend-values {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .legend-row b {
   font-weight: 500;
 }
+.legend-values b + b {
+  margin-left: 5px;
+}
+/* The controls sit at the row's right end, over the values, so they stay reachable in a narrow pane. */
 .legend-controls {
   display: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 16px;
   gap: 1px;
+  padding-left: 4px;
+  border-radius: 3px;
+  background: var(--panel-2);
 }
 .legend-row:hover .legend-controls,
 .legend-row:focus-within .legend-controls {

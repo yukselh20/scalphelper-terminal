@@ -138,7 +138,8 @@ const RIGHT_OFFSET = 6;
 export function createLwcPort(container: HTMLElement) {
   const chart = createChart(container, {
     autoSize: true,
-    layout: { background: { type: ColorType.Solid, color: '#0c0f14' }, textColor: '#7c8798', fontSize: 11, panes: { separatorColor: '#222a36', separatorHoverColor: '#2c3646' } },
+    // The licence's link to tradingview.com is given in the status bar instead (THIRD-PARTY-NOTICES.md).
+    layout: { attributionLogo: false, background: { type: ColorType.Solid, color: '#0c0f14' }, textColor: '#7c8798', fontSize: 11, panes: { separatorColor: '#222a36', separatorHoverColor: '#2c3646' } },
     grid: { vertLines: { color: '#161c26' }, horzLines: { color: '#161c26' } },
     crosshair: { mode: CrosshairMode.Normal },
     rightPriceScale: { borderColor: '#222a36', minimumWidth: 64 },

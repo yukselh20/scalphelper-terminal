@@ -55,6 +55,10 @@ export function StatusBar({ path }: { path: string }) {
       {budget && <span className={`statusbar-budget ${budget.level}`}>{budget.text}</span>}
       {perf && <span className="statusbar-perf">{perfLabel(switchTiming.summary())}</span>}
       <span className="statusbar-path muted">{path}</span>
+      {/* Required by the chart library's licence (see THIRD-PARTY-NOTICES.md); replaces the logo on the charts. */}
+      <a className="statusbar-attribution muted" href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
+        Charts by TradingView
+      </a>
       <span className="statusbar-clock">
         {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())} {utcOffsetLabel(now.getTimezoneOffset())}
       </span>

@@ -370,6 +370,14 @@ input:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.statusbar-attribution {
+  flex: none;
+  text-decoration: none;
+}
+.statusbar-attribution:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
 .statusbar-clock {
   margin-left: 16px;
   white-space: nowrap;

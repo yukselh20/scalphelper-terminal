@@ -99,3 +99,7 @@ scripts          Reachability check and fixture recorder
 ```
 
 Charts use TradingView's `lightweight-charts` (Apache-2.0); its small logo on the chart is the required attribution.
+
+## Third-party notices
+
+The charts are drawn with TradingView Lightweight Charts (Apache-2.0). Its attribution notice is in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the link to tradingview.com that its licence asks for is in the status bar.

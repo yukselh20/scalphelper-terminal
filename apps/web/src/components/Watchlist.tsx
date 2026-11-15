@@ -1,30 +1,43 @@
-import { formatCompact, formatCountdown, formatPct, formatPrice, toBinanceSymbol, type WatchRow } from '@scalphelper/shared';
+import { formatCompact, formatCountdown, formatPct, formatPrice, toBinanceSymbol, type MarketFilter, type WatchRow } from '@scalphelper/shared';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { SortKey } from '../lib/sortRows';
 import { useNow } from '../lib/useNow';
 import { selectVisibleRows, useWatchlistStore } from '../stores/watchlistStore';
 
 interface Props {
+  /** The active tab's coin. */
   selectedId: string;
+  /** Click: load the coin into the active tab. */
   onSelect: (id: string) => void;
+  /** Ctrl+click or middle-click: open the coin in a tab of its own. */
+  onOpenTab?: (id: string) => void;
+  marketFilter?: MarketFilter;
+  onMarketFilter?: (filter: MarketFilter) => void;
   now?: () => number;
 }
 
 const ROW_HEIGHT = 28;
 const tone = (value: number | null) => (value == null || value === 0 ? '' : value > 0 ? 'up' : 'down');
+const FILTERS: { id: MarketFilter; label: string }[] = [
+  { id: 'crypto', label: 'Crypto' },
+  { id: 'tradfi', label: 'TradFi' },
+  { id: 'all', label: 'All' },
+];
 
-export function Watchlist({ selectedId, onSelect, now = Date.now }: Props) {
+export function Watchlist({ selectedId, onSelect, onOpenTab, marketFilter = 'all', onMarketFilter, now = Date.now }: Props) {
   const rows = useWatchlistStore((s) => s.rows);
   const symbols = useWatchlistStore((s) => s.symbols);
   const sort = useWatchlistStore((s) => s.sort);
   const search = useWatchlistStore((s) => s.search);
+  const frozenOrder = useWatchlistStore((s) => s.frozenOrder);
+  const highlightId = useWatchlistStore((s) => s.highlightId);
   const oiWindowMin = useWatchlistStore((s) => s.oiWindowMin);
   const setSort = useWatchlistStore((s) => s.setSort);
   const setSearch = useWatchlistStore((s) => s.setSearch);
   const clock = useNow(1000, now);
 
-  const visible = useMemo(() => selectVisibleRows({ rows, sort, search }), [rows, sort, search]);
+  const visible = useMemo(() => selectVisibleRows({ rows, sort, search, symbols, marketFilter, frozenOrder }), [rows, sort, search, symbols, marketFilter, frozenOrder]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: visible.length,
@@ -32,6 +45,16 @@ export function Watchlist({ selectedId, onSelect, now = Date.now }: Props) {
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
   });
+
+  // Keep the marked row in view while stepping with the arrow keys, wherever the focus is.
+  const markedId = highlightId ?? selectedId;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  useEffect(() => {
+    const index = visibleRef.current.findIndex((row) => row.id === markedId);
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: 'auto' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markedId]);
 
   const columns: { key: SortKey; label: string; className: string }[] = [
     { key: 'symbol', label: 'Symbol', className: 'col-symbol' },
@@ -45,7 +68,7 @@ export function Watchlist({ selectedId, onSelect, now = Date.now }: Props) {
 
   const renderRow = (row: WatchRow, top: number) => {
     const info = symbols[row.id];
-    const selected = row.id === selectedId;
+    const selected = row.id === markedId;
     return (
       <div
         key={row.id}
@@ -53,7 +76,14 @@ export function Watchlist({ selectedId, onSelect, now = Date.now }: Props) {
         aria-selected={selected}
         className={`wl-row${selected ? ' selected' : ''}`}
         style={{ transform: `translateY(${top}px)`, height: ROW_HEIGHT }}
-        onClick={() => onSelect(row.id)}
+        onClick={(e) => (e.ctrlKey || e.metaKey ? onOpenTab?.(row.id) : onSelect(row.id))}
+        onAuxClick={(e) => {
+          if (e.button === 1) onOpenTab?.(row.id);
+        }}
+        onMouseDown={(e) => {
+          // Stops the browser's middle-button auto-scroll, so the middle click can open a tab.
+          if (e.button === 1) e.preventDefault();
+        }}
       >
         <div role="cell" className="col-symbol">{toBinanceSymbol(row.id)}</div>
         <div role="cell" className="col-num">{formatPrice(row.price, info?.priceDecimals ?? 2)}</div>
@@ -81,6 +111,15 @@ export function Watchlist({ selectedId, onSelect, now = Date.now }: Props) {
       <header className="wl-toolbar">
         <span className="wl-title">Futures</span>
         <span className="wl-count">{visible.length}</span>
+        {onMarketFilter && (
+          <div className="seg" role="group" aria-label="Market">
+            {FILTERS.map((f) => (
+              <button key={f.id} type="button" className={f.id === marketFilter ? 'active' : ''} aria-pressed={f.id === marketFilter} onClick={() => onMarketFilter(f.id)}>
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
         <input
           type="search"
           role="searchbox"

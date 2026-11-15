@@ -4,8 +4,10 @@ import { CoinTabPanel } from './components/CoinTabPanel';
 import { StatusBar } from './components/StatusBar';
 import { Watchlist } from './components/Watchlist';
 import { api } from './lib/api';
+import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
+import { installGlobalStepping } from './lib/globalKeys';
 import { buildCoinPath } from './lib/route';
 import { buildView } from './lib/view';
 import { connectBackend, type Backend } from './socket';
@@ -70,10 +72,12 @@ async function loadReferenceData(onReady: () => void): Promise<void> {
 export function App() {
   const workspace = useTabsStore((s) => s.workspace);
   const recentTabIds = useTabsStore((s) => s.recentTabIds);
+  const preloadTarget = useWatchlistStore((s) => s.preloadTarget);
   const epoch = useStatusStore((s) => s.epoch);
   const offline = useStatusStore((s) => s.backendUp === false);
   const backendRef = useRef<Backend | null>(null);
   const crosshair = useMemo(() => createCrosshairHub(), []);
+  const stepping = useMemo(() => createAppStepper(tabsStore), []);
   const coin = activeTab(workspace).symbolId;
 
   useEffect(() => {
@@ -88,7 +92,7 @@ export function App() {
     });
     backendRef.current = backend;
     const { workspace: ws, recentTabIds: recent } = tabsStore.getState();
-    backend.view(buildView(ws, null, recent));
+    backend.view(buildView(ws, useWatchlistStore.getState().preloadTarget, recent));
 
     const onPopState = () => tabsStore.getState().syncFromLocation();
     window.addEventListener('popstate', onPopState);
@@ -105,14 +109,23 @@ export function App() {
 
   // The server is told what is on screen and what to keep warm whenever either changes.
   useEffect(() => {
-    backendRef.current?.view(buildView(workspace, null, recentTabIds));
-  }, [workspace, recentTabIds]);
+    backendRef.current?.view(buildView(workspace, preloadTarget, recentTabIds));
+  }, [workspace, recentTabIds, preloadTarget]);
+
+  // Up / Down step through the watchlist from anywhere in the app.
+  useEffect(() => {
+    const remove = installGlobalStepping(window, stepping.stepper);
+    return () => {
+      remove();
+      stepping.stepper.dispose();
+    };
+  }, [stepping]);
 
   return (
     <div className={offline ? 'app offline' : 'app'}>
       <main className="workspace">
         <CoinTabPanel store={tabsStore} epoch={epoch} crosshair={crosshair} />
-        <Watchlist selectedId={coin} onSelect={(id) => tabsStore.getState().loadCoin(id)} />
+        <Watchlist selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
     </div>

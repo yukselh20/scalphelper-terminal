@@ -222,6 +222,33 @@ input:focus-visible,
   color: var(--muted);
   font-size: 12px;
 }
+/* Crypto / TradFi / All */
+.seg {
+  display: flex;
+  margin-left: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.seg button {
+  background: transparent;
+  border: 0;
+  padding: 2px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg button + button {
+  border-left: 1px solid var(--border);
+}
+.seg button:hover {
+  color: var(--text);
+}
+.seg button.active {
+  background: var(--panel-2);
+  color: var(--accent);
+  font-weight: 600;
+}
 .wl-toolbar input {
   margin-left: auto;
   width: 150px;

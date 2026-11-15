@@ -39,6 +39,8 @@ export class BinanceStream {
   private lastControlAt = -Infinity;
   private controlTimer: NodeJS.Timeout | null = null;
   private everOpened = false;
+  /** The connection came back and the reconnect listeners have not been told yet. */
+  private reconnectPending = false;
   private readonly reconnectListeners: Array<() => void> = [];
   private readonly klineListeners: Array<(update: KlineUpdate) => void> = [];
   private readonly statusListeners: Array<(status: BinanceStatus) => void> = [];
@@ -49,9 +51,11 @@ export class BinanceStream {
       this.subscribed = new Set();
       this.lastControlAt = -Infinity;
       this.cancelTimer();
-      this.sync();
-      if (this.everOpened) for (const listener of this.reconnectListeners) listener();
+      // Listeners refetch history after a reconnect, so they hear of it only once every wanted
+      // stream is subscribed again: bars that close after that refetch then still reach them.
+      if (this.everOpened) this.reconnectPending = true;
       this.everOpened = true;
+      this.sync();
     });
     socket.on('close', () => {
       this.subscribed = new Set();
@@ -84,7 +88,10 @@ export class BinanceStream {
     this.statusListeners.push(listener);
   }
 
-  /** Called each time the connection comes back after a loss: kline bars may have been missed. */
+  /**
+   * Called each time the connection comes back after a loss (kline bars may have been missed), once
+   * every wanted stream has been subscribed again.
+   */
   onReconnect(listener: () => void): void {
     this.reconnectListeners.push(listener);
   }
@@ -103,6 +110,9 @@ export class BinanceStream {
   /**
    * Sends at most one control message per CONTROL_MIN_GAP_MS. What to send is worked out when the
    * message goes out, so any number of changes made in between collapse into their net effect.
+   * New streams go out before dropped ones are removed: a coin step then subscribes the new coin
+   * without waiting a gap behind the old coin's UNSUBSCRIBE. Only when subscribing first would pass
+   * MAX_STREAMS are the dropped streams removed first.
    */
   private sync(): void {
     if (this.controlTimer) return;
@@ -117,17 +127,27 @@ export class BinanceStream {
     }
     const remove = [...this.subscribed].filter((s) => !this.wanted.has(s)).slice(0, MAX_PARAMS_PER_MESSAGE);
     const add = [...this.wanted].filter((s) => !this.subscribed.has(s)).slice(0, MAX_PARAMS_PER_MESSAGE);
-    if (remove.length > 0) {
-      if (!this.deps.socket.send({ method: 'UNSUBSCRIBE', params: remove, id: this.nextId++ })) return;
-      for (const s of remove) this.subscribed.delete(s);
-    } else if (add.length > 0) {
+    const addFits = this.subscribed.size + add.length <= MAX_STREAMS;
+    if (add.length > 0 && (addFits || remove.length === 0)) {
       if (!this.deps.socket.send({ method: 'SUBSCRIBE', params: add, id: this.nextId++ })) return;
       for (const s of add) this.subscribed.add(s);
+    } else if (remove.length > 0) {
+      if (!this.deps.socket.send({ method: 'UNSUBSCRIBE', params: remove, id: this.nextId++ })) return;
+      for (const s of remove) this.subscribed.delete(s);
     } else {
+      this.tellReconnect();
       return;
     }
     this.lastControlAt = Date.now();
+    this.tellReconnect();
     this.sync(); // schedules the next message if anything is left
+  }
+
+  private tellReconnect(): void {
+    if (!this.reconnectPending) return;
+    for (const s of this.wanted) if (!this.subscribed.has(s)) return;
+    this.reconnectPending = false;
+    for (const listener of this.reconnectListeners) listener();
   }
 
   private handle(message: any): void {

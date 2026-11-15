@@ -300,14 +300,67 @@ describe('paneData: OI history', () => {
     expect(calls).toHaveLength(3);
   });
 
-  it('any other OI failure is silent: the live poll still draws OI', async () => {
-    const { data, calls, state, flush } = setup();
+  it('retries any other OI failure quietly, waiting longer each time, until the history arrives', async () => {
+    // A coin with too little history never deepens, so nothing else would ask for its OI again.
+    const { data, calls, state, flush, events } = setup();
+    const oiCalls = () => calls.filter((c) => c.path.includes('/oi-history'));
     data.show('BTCUSDT_PERP', '5m');
     calls[0]!.resolve(bars(5));
     await flush();
-    calls[1]!.reject(new Error('Binance request failed'));
+    oiCalls()[0]!.reject(new ApiError('Binance request failed: timeout', 502));
     await flush();
     expect(state()).toEqual({ status: 'ready', shown: { symbolId: 'BTCUSDT_PERP', tf: '5m' } });
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(oiCalls()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(oiCalls()).toHaveLength(2);
+    oiCalls()[1]!.reject(new Error('The backend is not reachable'));
+    await flush();
+    await vi.advanceTimersByTimeAsync(5999);
+    expect(oiCalls()).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    oiCalls()[2]!.resolve([{ t: 6000, oi: 1 }]);
+    await flush();
+    expect(events.at(-1)).toBe('oi 1');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(oiCalls()).toHaveLength(3);
+  });
+
+  it('waits at most 30 s between OI retries', async () => {
+    const { data, calls, flush } = setup();
+    const oiCalls = () => calls.filter((c) => c.path.includes('/oi-history'));
+    data.show('BTCUSDT_PERP', '5m');
+    calls[0]!.resolve(bars(5));
+    await flush();
+    for (let i = 0; i < 6; i++) {
+      oiCalls().at(-1)!.reject(new ApiError('Binance request failed', 502));
+      await flush();
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    expect(oiCalls()).toHaveLength(7);
+  });
+
+  it('does not retry OI history the backend refused as a bad request', async () => {
+    const { data, calls, flush } = setup();
+    data.show('BTCUSDT_PERP', '5m');
+    calls[0]!.resolve(bars(5));
+    await flush();
+    calls[1]!.reject(new ApiError('unknown symbol', 400));
+    await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls.filter((c) => c.path.includes('/oi-history'))).toHaveLength(1);
+  });
+
+  it('a step cancels a pending OI retry', async () => {
+    const { data, calls, flush } = setup();
+    data.show('BTCUSDT_PERP', '5m');
+    calls[0]!.resolve(bars(5));
+    await flush();
+    calls[1]!.reject(new ApiError('Binance request failed', 502));
+    await flush();
+    data.show('ETHUSDT_PERP', '5m');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls.filter((c) => c.path.includes('/oi-history') && c.path.includes('BTCUSDT'))).toHaveLength(1);
   });
 });
 

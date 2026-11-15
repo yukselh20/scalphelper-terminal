@@ -36,6 +36,8 @@ const RETRY_MS = 3000;
 const SLOW_MS = 1500;
 const STALE_RECHECK_MS = 1500;
 const OI_LIMIT_MIN_WAIT_MS = 5000;
+/** OI-history retries after other failures wait RETRY_MS, then twice as long each time, up to this. */
+const OI_RETRY_MAX_MS = 30_000;
 const OI_LIMIT_NOTE = 'OI history waiting for Binance limit';
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
@@ -99,7 +101,8 @@ export function createPaneData(deps: Deps, sink: PaneSink) {
     return out;
   };
 
-  async function loadOi(pair: ShownPair, recheckStale: boolean): Promise<void> {
+  /** `failures`: OI-history attempts for this pair that failed in a row. */
+  async function loadOi(pair: ShownPair, recheckStale: boolean, failures = 0): Promise<void> {
     const gen = generation;
     try {
       const { body, cache } = await deps.fetch<OiPoint[]>(`/api/v1/oi-history?${query(pair)}`, controller?.signal);
@@ -117,8 +120,13 @@ export function createPaneData(deps: Deps, sink: PaneSink) {
         oiNote = OI_LIMIT_NOTE;
         emit();
         later(Math.max(err.retryInMs, OI_LIMIT_MIN_WAIT_MS), () => void loadOi(pair, true));
+        return;
       }
-      // Anything else: the live poll still draws OI from now on.
+      // A request the backend refused as bad will not get better by asking again.
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) return;
+      // Anything else (Binance failed or timed out, the backend was briefly unreachable): ask again
+      // quietly. Meanwhile the live poll draws OI from now on.
+      later(Math.min(RETRY_MS * 2 ** failures, OI_RETRY_MAX_MS), () => void loadOi(pair, recheckStale, failures + 1));
     }
   }
 

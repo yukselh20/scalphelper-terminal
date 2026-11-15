@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "start": "tsx src/main.ts"
+    "start": "tsx src/main.ts --web"
   },
   "dependencies": {
     "@fastify/websocket": "^11.3.7",

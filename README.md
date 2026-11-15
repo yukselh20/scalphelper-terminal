@@ -12,10 +12,20 @@ Requires Node 20 or newer.
 
 ```
 npm install
+npm start
+```
+
+Open http://127.0.0.1:8787. `npm start` builds the web app and starts the backend, which serves the app and its data on that one address. The browser only talks to the backend, never to Binance.
+
+This is the build to use day to day: coin switches are about 60 ms faster than on the dev server (see `docs/milestone-2a-review-notes.md`). After pulling new code, stop it and run `npm start` again.
+
+### While changing the code
+
+```
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. The backend listens on http://127.0.0.1:8787; the browser only talks to the backend, never to Binance.
+Open http://127.0.0.1:5173. This runs the backend on 8787 and the Vite dev server on 5173, with reload on every change.
 
 ## Using it
 
@@ -50,8 +60,8 @@ Both REST calls and WebSocket connections go through the proxy.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HTTPS_PROXY` | none | Proxy for all Binance traffic |
-| `PORT` | `8787` | Backend port (also set `BACKEND_URL` for the web dev server if you change it) |
-| `ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Browser origins allowed to use the backend, REST and WebSocket (comma-separated). Requests from other web pages get 403 |
+| `PORT` | `8787` | Backend port, and the address of the app under `npm start` (also set `BACKEND_URL` for the web dev server if you change it) |
+| `ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Browser origins allowed to use the backend, REST and WebSocket (comma-separated). Requests from other web pages get 403. Under `npm start` the backend's own address (`http://127.0.0.1:<PORT>`, `http://localhost:<PORT>`) is allowed as well |
 | `OI_WINDOW_MIN` | `15` | Window of the "OI chg %" column |
 | `SWEEP_INTERVAL_SEC` | `30` | How often open interest is refreshed for all symbols |
 | `SELECTED_POLL_SEC` | `5` | How often open interest is refreshed for the open chart |

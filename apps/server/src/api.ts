@@ -16,6 +16,7 @@ import type { Lane } from './budget';
 import { FIRST_LOAD_BARS, OiLimitError, type Timed } from './candleCache';
 import type { KlineUpdate } from './feeds';
 import { makeOriginCheck, type RequestFacts } from './originCheck';
+import { serveWeb } from './staticWeb';
 import type { MarketStore } from './store';
 
 export interface ApiDeps {
@@ -42,6 +43,8 @@ export interface ApiDeps {
   allowedOrigins: string[];
   /** Host names this server is reached by directly; see originCheck. */
   ownHosts: string[];
+  /** Folder of the built web app. When set, the backend serves it too, under the same Origin / Host rule. */
+  webDir?: string;
 }
 
 export type App = FastifyInstance & { flush(): void };
@@ -264,6 +267,8 @@ export function buildApp(deps: ApiDeps): App {
       });
     });
   });
+
+  if (deps.webDir) serveWeb(app, deps.webDir);
 
   const flushMs = deps.flushMs ?? 1000;
   const timer = flushMs > 0 ? setInterval(flush, flushMs) : null;

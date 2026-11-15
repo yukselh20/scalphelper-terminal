@@ -10,6 +10,7 @@
     "dev": "concurrently -n server,web -c blue,green \"npm run dev:server\" \"npm run dev:web\"",
     "dev:server": "npm run dev -w @scalphelper/server",
     "dev:web": "npm run dev -w @scalphelper/web",
+    "start": "npm run build && npm run start -w @scalphelper/server",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "build": "tsc -p tsconfig.json && npm run build -w @scalphelper/web",

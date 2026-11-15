@@ -12,6 +12,7 @@ import { loadConfig, redactUrl } from './config';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
 import { ReconnectingSocket } from './reconnectingSocket';
+import { ownOrigins } from './staticWeb';
 import { MarketStore } from './store';
 import { SymbolService } from './symbols';
 
@@ -70,6 +71,9 @@ const cache = new CandleCache({
   log,
 });
 let restOk = false;
+// `npm start` passes --web: the backend then also serves the production build of the web app,
+// so the app runs on this one address without the Vite dev server.
+const webDir = process.argv.includes('--web') ? fileURLToPath(new URL('../../web/dist', import.meta.url)) : undefined;
 
 const app = buildApp({
   symbols,
@@ -77,7 +81,9 @@ const app = buildApp({
   cache,
   poller,
   stream,
-  allowedOrigins: config.allowedOrigins,
+  // A page served from here has this server's own origin.
+  allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
+  webDir,
   ownHosts: ['127.0.0.1', 'localhost', '[::1]', config.host],
   health: () => ({
     ok: restOk && stream.status() === 'up',
@@ -107,6 +113,7 @@ async function loadSymbolsWithRetry(): Promise<void> {
 
 await app.listen({ host: config.host, port: config.port });
 log(`ScalpHelper backend on http://${config.host}:${config.port}${config.httpsProxy ? ` (via proxy ${redactUrl(config.httpsProxy)})` : ''}`);
+if (webDir) log(`Open http://${config.host === '0.0.0.0' ? '127.0.0.1' : config.host}:${config.port} in the browser`);
 
 stream.start();
 await loadSymbolsWithRetry();

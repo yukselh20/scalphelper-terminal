@@ -2,7 +2,6 @@ import { LIMITS, formatPrice, toBinanceSymbol } from '@scalphelper/shared';
 import type { StoreApi } from 'zustand';
 import { useStore } from 'zustand';
 import type { CrosshairHub } from '../lib/crosshair';
-import { switchTiming } from '../lib/switchTiming';
 import type { TabsState } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
 import { ChartPane } from './ChartPane';
@@ -44,10 +43,7 @@ export function CoinTabPanel({ store, epoch, crosshair }: Props) {
   const nameOf = (symbolId: string) => symbols[symbolId]?.base ?? toBinanceSymbol(symbolId);
 
   const activate = (tabId: string) => {
-    const tab = workspace.tabs.find((t) => t.id === tabId);
-    if (!tab || tabId === workspace.activeTabId) return;
-    switchTiming.begin('tab', tab.symbolId, tab.panes.map((p) => p.id));
-    actions.activateTab(tabId);
+    if (tabId !== workspace.activeTabId) actions.activateTab(tabId);
   };
 
   return (

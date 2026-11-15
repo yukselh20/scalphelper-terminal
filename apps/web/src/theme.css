@@ -350,6 +350,20 @@ input:focus-visible,
   border-top: 1px solid var(--border);
   font-size: 12px;
 }
+.statusbar-budget {
+  margin-left: 8px;
+  color: var(--muted);
+}
+.statusbar-budget.warn {
+  color: var(--warn);
+}
+.statusbar-perf {
+  margin-left: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .statusbar-path {
   margin-left: auto;
   overflow: hidden;

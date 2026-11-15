@@ -2,6 +2,7 @@ import * as model from '@scalphelper/shared';
 import type { MarketFilter, Params, Tab, TimeframeId, Workspace } from '@scalphelper/shared';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
+import { switchTiming } from '../lib/switchTiming';
 import { localWorkspaceStorage, type WorkspaceStorage } from '../lib/workspaceStorage';
 
 export interface TabsState {
@@ -47,6 +48,10 @@ export function createTabsStore(storage: WorkspaceStorage): StoreApi<TabsState> 
       const before = get().workspace;
       const after = fn(before);
       if (after === before) return;
+      // Started before the state changes, so the measurement includes the render it causes.
+      const shown = model.activeTab(after);
+      if (after.activeTabId !== before.activeTabId) switchTiming.begin('tab', shown.symbolId, shown.panes.map((p) => p.id));
+      else if (shown.symbolId !== model.activeTab(before).symbolId) switchTiming.begin('coin', shown.symbolId, shown.panes.map((p) => p.id));
       set({ workspace: after, recentTabIds: recent(after, get().recentTabIds) });
       const coin = model.activeTab(after).symbolId;
       if (coin !== model.activeTab(before).symbolId) {

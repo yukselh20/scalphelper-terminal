@@ -2,6 +2,7 @@ import { defaultWorkspace, type Workspace } from '@scalphelper/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEY, localWorkspaceStorage, type WorkspaceStorage } from '../lib/workspaceStorage';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
+import { switchTiming } from '../lib/switchTiming';
 import { createTabsStore } from './tabsStore';
 
 function memoryStorage(initial: Workspace | null = null) {
@@ -164,5 +165,49 @@ describe('localWorkspaceStorage', () => {
     });
     expect(() => localWorkspaceStorage.save(make().get().workspace)).not.toThrow();
     spy.mockRestore();
+  });
+});
+
+describe('tabsStore switch measurements', () => {
+  beforeEach(() => switchTiming.clear());
+  /** Every pane of the active tab reports that it painted; returns the measurement that completes, if any. */
+  const paint = (get: () => ReturnType<ReturnType<typeof make>['get']>) => {
+    for (const pane of get().activeTab().panes) switchTiming.paneCandles(pane.id, 'hit');
+    return switchTiming.records().at(-1);
+  };
+
+  it('starts a coin measurement when the active tab gets another coin', () => {
+    const { get } = make();
+    get().loadCoin('ETHUSDT_PERP');
+    expect(paint(get)).toMatchObject({ case: 'cached', symbolId: 'ETHUSDT_PERP', panes: 4 });
+  });
+
+  it('starts one for an arrow step and for the back button too', () => {
+    const { get } = make();
+    get().loadCoin('ETHUSDT_PERP', { replace: true });
+    expect(paint(get)?.symbolId).toBe('ETHUSDT_PERP');
+    window.history.replaceState(null, '', '/chart/binance/solusdt-perp');
+    get().syncFromLocation();
+    expect(paint(get)?.symbolId).toBe('SOLUSDT_PERP');
+    expect(switchTiming.records()).toHaveLength(2);
+  });
+
+  it('starts a tab measurement when another tab becomes active, also by closing the active one', () => {
+    const { get } = make();
+    get().openTab('ETHUSDT_PERP');
+    const [btc, eth] = get().workspace.tabs;
+    get().activateTab(eth!.id);
+    expect(paint(get)).toMatchObject({ case: 'tab', symbolId: 'ETHUSDT_PERP' });
+    get().closeTab(eth!.id);
+    expect(get().workspace.activeTabId).toBe(btc!.id);
+    expect(paint(get)).toMatchObject({ case: 'tab', symbolId: 'BTCUSDT_PERP' });
+  });
+
+  it('starts none when the charts on screen do not change', () => {
+    const { get } = make();
+    get().loadCoin('BTCUSDT_PERP'); // already the coin
+    get().openTab('ETHUSDT_PERP'); // opens in the background
+    get().addIndicator(get().activeTab().panes[0]!.id, 'ema');
+    expect(paint(get)).toBeUndefined();
   });
 });

@@ -1,4 +1,6 @@
+import type { Health } from '@scalphelper/shared';
 import { useNow } from '../lib/useNow';
+import { switchTiming, type CaseSummary, type SwitchCase } from '../lib/switchTiming';
 import { useStatusStore } from '../stores/statusStore';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -19,15 +21,39 @@ export function connectionLabel(backendUp: boolean | null, binance: 'up' | 'reco
   return { level: 'ok', text: 'Live' };
 }
 
+/** How much of Binance's request weight is used, and a warning when the background OI sweep has had to slow down. */
+export function budgetLabel(health: Health | null): { level: 'ok' | 'warn'; text: string } | null {
+  if (!health?.weight || !health.sweep) return null;
+  const percent = Math.round((health.weight.used / health.weight.limit) * 100);
+  const slowed = health.sweep.actualSec > health.sweep.targetSec * 1.5;
+  return slowed ? { level: 'warn', text: `weight ${percent}% · OI sweep slowed to ${Math.round(health.sweep.actualSec)} s` } : { level: 'ok', text: `weight ${percent}%` };
+}
+
+/** Switch timings per case as last / median / 95th percentile (shown with ?perf=1). */
+export function perfLabel(summary: Record<SwitchCase, CaseSummary | null>): string {
+  const parts = (['cached', 'tab', 'uncached'] as const).flatMap((kind) => {
+    const s = summary[kind];
+    return s ? [`${kind} ${Math.round(s.last)} / ${Math.round(s.median)} / ${Math.round(s.p95)} ms (n=${s.n})`] : [];
+  });
+  return parts.length > 0 ? parts.join(' · ') : 'no switches measured yet';
+}
+
+export const perfEnabled = (search: string) => new URLSearchParams(search).get('perf') === '1';
+
 export function StatusBar({ path }: { path: string }) {
   const backendUp = useStatusStore((s) => s.backendUp);
   const binance = useStatusStore((s) => s.binance);
+  const health = useStatusStore((s) => s.health);
   const now = new Date(useNow(1000));
   const { level, text } = connectionLabel(backendUp, binance);
+  const budget = budgetLabel(health);
+  const perf = perfEnabled(window.location.search);
   return (
     <footer className="statusbar">
       <span className={`dot ${level}`} aria-hidden="true" />
       <span role="status">{text}</span>
+      {budget && <span className={`statusbar-budget ${budget.level}`}>{budget.text}</span>}
+      {perf && <span className="statusbar-perf">{perfLabel(switchTiming.summary())}</span>}
       <span className="statusbar-path muted">{path}</span>
       <span className="statusbar-clock">
         {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())} {utcOffsetLabel(now.getTimezoneOffset())}

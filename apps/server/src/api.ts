@@ -24,7 +24,7 @@ export interface ApiDeps {
   store: MarketStore;
   cache: {
     candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>>;
-    oiHistory(id: string, tf: TimeframeId, lane: Lane): Promise<Timed<OiPoint[]>>;
+    oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen: boolean }): Promise<Timed<OiPoint[]>>;
     setPinned(charts: ChartPair[], preload: ChartPair[]): void;
   };
   poller: { setFast(ids: string[]): void; onFastOi(cb: (id: string, tMs: number, oi: number) => void): void };
@@ -218,8 +218,10 @@ export function buildApp(deps: ApiDeps): App {
   app.get('/api/v1/oi-history', async (request, reply) => {
     const chart = parseChartQuery(request.query, reply);
     if (!chart) return reply;
+    // `bg=1`: the read after a deepening, which may wait for older OI pages. A switch never does.
+    const afterDeepen = (request.query as any).bg === '1';
     try {
-      const result = await deps.cache.oiHistory(chart.symbol, chart.interval, 'active');
+      const result = await deps.cache.oiHistory(chart.symbol, chart.interval, 'active', { afterDeepen });
       timing(reply, result);
       return result.data;
     } catch (err) {

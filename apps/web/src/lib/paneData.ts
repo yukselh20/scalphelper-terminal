@@ -101,11 +101,15 @@ export function createPaneData(deps: Deps, sink: PaneSink) {
     return out;
   };
 
-  /** `failures`: OI-history attempts for this pair that failed in a row. */
-  async function loadOi(pair: ShownPair, recheckStale: boolean, failures = 0): Promise<void> {
+  /**
+   * `afterDeepen`: the read that follows a deepening; the backend then waits for older OI pages.
+   * `failures`: OI-history attempts for this pair that failed in a row.
+   */
+  async function loadOi(pair: ShownPair, recheckStale: boolean, afterDeepen = false, failures = 0): Promise<void> {
     const gen = generation;
+    const again = (stale: boolean, failed = 0) => () => void loadOi(pair, stale, afterDeepen, failed);
     try {
-      const { body, cache } = await deps.fetch<OiPoint[]>(`/api/v1/oi-history?${query(pair)}`, controller?.signal);
+      const { body, cache } = await deps.fetch<OiPoint[]>(`/api/v1/oi-history?${query(pair)}${afterDeepen ? '&bg=1' : ''}`, controller?.signal);
       if (gen !== generation) return;
       if (oiNote) {
         oiNote = undefined;
@@ -113,20 +117,20 @@ export function createPaneData(deps: Deps, sink: PaneSink) {
       }
       sink.onOiHistory(body, { cache });
       // A stale series was served at once; the server is refreshing it, so ask once more shortly.
-      if (cache === 'stale' && recheckStale) later(STALE_RECHECK_MS, () => void loadOi(pair, false));
+      if (cache === 'stale' && recheckStale) later(STALE_RECHECK_MS, again(false));
     } catch (err) {
       if (gen !== generation || isAbort(err)) return;
       if (err instanceof ApiError && err.status === 503 && err.retryInMs !== undefined) {
         oiNote = OI_LIMIT_NOTE;
         emit();
-        later(Math.max(err.retryInMs, OI_LIMIT_MIN_WAIT_MS), () => void loadOi(pair, true));
+        later(Math.max(err.retryInMs, OI_LIMIT_MIN_WAIT_MS), again(true));
         return;
       }
       // A request the backend refused as bad will not get better by asking again.
       if (err instanceof ApiError && err.status >= 400 && err.status < 500) return;
       // Anything else (Binance failed or timed out, the backend was briefly unreachable): ask again
       // quietly. Meanwhile the live poll draws OI from now on.
-      later(Math.min(RETRY_MS * 2 ** failures, OI_RETRY_MAX_MS), () => void loadOi(pair, recheckStale, failures + 1));
+      later(Math.min(RETRY_MS * 2 ** failures, OI_RETRY_MAX_MS), again(recheckStale, failures + 1));
     }
   }
 
@@ -140,7 +144,7 @@ export function createPaneData(deps: Deps, sink: PaneSink) {
       recent = null;
       depth = DEEP_BARS;
       sink.onLoad(candles, { resetView: false, cache, symbolId: pair.symbolId, tf: pair.tf });
-      void loadOi(pair, true);
+      void loadOi(pair, true, true);
     } catch {
       if (gen === generation) recent = null;
       // Silent: the chart keeps the bars it has.

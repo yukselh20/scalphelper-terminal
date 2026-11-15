@@ -185,7 +185,21 @@ describe('paneData: deepening', () => {
     await flush();
     expect(loads[1]!.info.resetView).toBe(false);
     expect(loads[1]!.candles).toHaveLength(1000);
-    expect(calls[3]!.path).toContain('/oi-history'); // older bars need their OI too
+    // Older bars need their OI too; bg=1 lets the backend wait for older OI pages on this read only.
+    expect(calls[3]!.path).toBe('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1m&bg=1');
+  });
+
+  it('keeps bg=1 when the OI read after a deepening is retried', async () => {
+    const { data, calls, answer, flush } = setup();
+    data.show('BTCUSDT_PERP', '1m');
+    await answer(bars(499));
+    await vi.advanceTimersByTimeAsync(2000);
+    calls[2]!.resolve(bars(1000));
+    await flush();
+    calls[3]!.reject(new ApiError('Binance request failed', 502));
+    await flush();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(calls[4]!.path).toBe('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1m&bg=1');
   });
 
   it('does not deepen a coin the user has already left', async () => {

@@ -171,7 +171,12 @@ export class CandleCache {
     return { data: entry.candles.slice(-limit), cache: 'miss', upstreamMs: this.now() - started };
   }
 
-  async oiHistory(id: string, tf: TimeframeId, lane: Lane): Promise<Timed<OiPoint[]>> {
+  /**
+   * OI history on the pair's candle times. `afterDeepen`: the read that follows a deepening, which
+   * waits for older OI pages. Any other read (a coin switch) answers with what is held and fetches
+   * missing older pages in the background.
+   */
+  async oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen?: boolean } = {}): Promise<Timed<OiPoint[]>> {
     const started = this.now();
     let entry = this.entries.get(keyOf(id, tf));
     let waited = false;
@@ -197,7 +202,8 @@ export class CandleCache {
       cache = 'miss';
     }
     // A deepened pane goes back further than one page of OI history; older pages fill the rest.
-    if (await this.pageBackOi(id, period)) {
+    const paging = this.pageBackOi(id, period);
+    if (options.afterDeepen && (await paging)) {
       series = this.oi.get(key) ?? series;
       if (cache === 'hit') cache = 'miss';
     }
@@ -235,7 +241,10 @@ export class CandleCache {
         if (points.length < OI_HIST_PAGE || older.length === 0) series.exhausted = true;
       }
       return fetched;
-    })().finally(() => this.oiPaging.delete(key));
+    })()
+      // Often nobody awaits this run: it must never reject.
+      .catch(() => false)
+      .finally(() => this.oiPaging.delete(key));
     this.oiPaging.set(key, run);
     return run;
   }

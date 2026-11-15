@@ -36,8 +36,8 @@ function setup() {
         if (state.failCandles) throw new Error('binance down');
         return { data: [candle(0), candle(3600)], cache: state.cache, upstreamMs: state.cache === 'miss' ? 212.4 : 0 };
       },
-      oiHistory: async (id, tf, lane) => {
-        state.oiCalls.push([id, tf, lane]);
+      oiHistory: async (id, tf, lane, options) => {
+        state.oiCalls.push([id, tf, lane, options]);
         if (state.oiLimit) throw new OiLimitError(42_000);
         return { data: [{ t: 0, oi: 5 }], cache: state.cache, upstreamMs: 0 };
       },
@@ -153,7 +153,13 @@ describe('REST API', () => {
     const { app, state } = setup();
     const res = await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1h');
     expect(res.json()).toEqual([{ t: 0, oi: 5 }]);
-    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1h', 'active']]);
+    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1h', 'active', { afterDeepen: false }]]);
+  });
+
+  it('marks the OI read that follows a deepening (bg=1)', async () => {
+    const { app, state } = setup();
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=5m&bg=1');
+    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '5m', 'active', { afterDeepen: true }]]);
   });
 
   it('answers 503 with a retry time when the OI-history limit leaves no room', async () => {

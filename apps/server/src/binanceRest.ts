@@ -24,6 +24,8 @@ interface Options {
   timeoutMs?: number;
   /** Called with the `X-MBX-USED-WEIGHT-1M` header of every response that carries one. */
   onUsedWeight?: (used: number, requestStartedAtMs: number) => void;
+  /** Called when Binance answers 429 or 418: every call now waits `seconds`. The budget should have prevented it. */
+  onBackoff?: (status: number, path: string, seconds: number) => void;
 }
 
 const DEFAULT_BACKOFF_SEC = 30;
@@ -49,6 +51,7 @@ export function createBinanceRest(options: Options): BinanceRest {
       const retryAfter = Number(res.headers.get('retry-after'));
       const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : DEFAULT_BACKOFF_SEC;
       pausedUntil = Math.max(pausedUntil, now() + seconds * 1000);
+      options.onBackoff?.(res.status, path, seconds);
     }
     if (!res.ok) throw new BinanceHttpError(res.status, `Binance ${res.status} for ${path}: ${text.slice(0, 200)}`);
     try {

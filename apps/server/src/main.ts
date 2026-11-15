@@ -25,6 +25,10 @@ const rest = createBinanceRest({
   baseUrl: config.restBase,
   fetch: makeProxyFetch(config.httpsProxy),
   onUsedWeight: (used, startedAt) => budget.noteHeader(used, startedAt),
+  onBackoff: (status, path, seconds) => {
+    const { weight, oiHist } = budget.snapshot();
+    log(`Budget bug: Binance answered ${status} for ${path}. All Binance calls pause for ${seconds} s. Counted weight ${weight.used}/${weight.limit}, OI history ${oiHist.used}/${oiHist.limit}.`);
+  },
 });
 const store = new MarketStore();
 const symbols = new SymbolService({ get: (path, params) => budgetedGet(rest, budget, 'active', path, params), pausedUntil: () => rest.pausedUntil() });

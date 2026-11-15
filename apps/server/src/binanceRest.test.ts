@@ -63,6 +63,15 @@ describe('createBinanceRest', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it.each([429, 418])('reports a %i with the path and the pause, so it can be logged', async (status) => {
+    const { fn } = fakeFetch([json({ msg: 'slow down' }, { status, headers: { 'Retry-After': '7' } }), json({}, { status: 500 })]);
+    const seen: [number, string, number][] = [];
+    const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn, now: () => 0, sleep: async () => {}, onBackoff: (s, path, seconds) => seen.push([s, path, seconds]) });
+    await expect(rest.get('/fapi/v1/klines')).rejects.toThrow();
+    await expect(rest.get('/fapi/v1/ping')).rejects.toThrow(); // other errors are not back-offs
+    expect(seen).toEqual([[status, '/fapi/v1/klines', 7]]);
+  });
+
   it('rejects, without throwing synchronously, on a non-JSON body', async () => {
     const { fn } = fakeFetch([new Response('<html>blocked</html>', { status: 200 })]);
     const rest = createBinanceRest({ baseUrl: 'https://x', fetch: fn });

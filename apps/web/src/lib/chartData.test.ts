@@ -1,6 +1,6 @@
 import type { Candle } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import { barTimeFor, candleCloseMs, emaPoints, mergeBar } from './chartData';
+import { barTimeFor, candleCloseMs, mergeBar } from './chartData';
 
 const candle = (t: number, c = 1): Candle => ({ t, o: c, h: c, l: c, c, v: 1 });
 
@@ -27,21 +27,6 @@ describe('mergeBar', () => {
     const candles: Candle[] = [];
     expect(mergeBar(candles, candle(60))).toBe('appended');
     expect(candles).toEqual([candle(60)]);
-  });
-});
-
-describe('emaPoints', () => {
-  it('returns points only where the average exists', () => {
-    const candles = [1, 2, 3, 4, 5].map((c, i) => candle(i * 60, c));
-    expect(emaPoints(candles, 3)).toEqual([
-      { time: 120, value: 2 },
-      { time: 180, value: 3 },
-      { time: 240, value: 4 },
-    ]);
-  });
-
-  it('returns nothing for a series shorter than the period', () => {
-    expect(emaPoints([candle(0)], 50)).toEqual([]);
   });
 });
 

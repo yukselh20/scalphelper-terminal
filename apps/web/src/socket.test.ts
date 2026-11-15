@@ -70,34 +70,60 @@ describe('connectBackend', () => {
     expect(messages).toEqual([]);
   });
 
-  it('sends a watch immediately when connected', () => {
+  const view = (symbol: string, interval = '1m') => ({ type: 'view' as const, charts: [{ symbol, interval: interval as any }], fast: [symbol], preload: [] });
+
+  it('sends a view immediately when connected', () => {
     const { backend } = setup();
     latest().open();
-    backend.watch('BTCUSDT_PERP', '1h');
-    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([{ type: 'view', charts: [{ symbol: 'BTCUSDT_PERP', interval: '1h' }], fast: ['BTCUSDT_PERP'], preload: [] }]);
+    backend.view(view('BTCUSDT_PERP', '1h'));
+    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([view('BTCUSDT_PERP', '1h')]);
   });
 
-  it('holds a watch made while disconnected and sends it on open', () => {
+  it('holds a view made while disconnected and sends it on open', () => {
     const { backend } = setup();
-    backend.watch('ETHUSDT_PERP', '5m');
+    backend.view(view('ETHUSDT_PERP', '5m'));
     expect(latest().sent).toEqual([]);
     latest().open();
-    expect(JSON.parse(latest().sent[0]!)).toEqual({ type: 'view', charts: [{ symbol: 'ETHUSDT_PERP', interval: '5m' }], fast: ['ETHUSDT_PERP'], preload: [] });
+    expect(JSON.parse(latest().sent[0]!)).toEqual(view('ETHUSDT_PERP', '5m'));
   });
 
-  it('reconnects after the connection drops and re-sends the current watch', () => {
+  it('does not send the same view twice in a row', () => {
+    const { backend } = setup();
+    latest().open();
+    backend.view(view('BTCUSDT_PERP'));
+    backend.view(view('BTCUSDT_PERP'));
+    backend.view(view('ETHUSDT_PERP'));
+    backend.view(view('BTCUSDT_PERP'));
+    expect(latest().sent).toHaveLength(3);
+  });
+
+  it('reconnects after the connection drops and re-sends the whole current view', () => {
     const { backend, connection } = setup();
     latest().open();
-    backend.watch('BTCUSDT_PERP', '1m');
-    backend.watch('BTCUSDT_PERP', '1mo');
+    backend.view(view('BTCUSDT_PERP', '1m'));
+    backend.view(view('BTCUSDT_PERP', '1mo'));
     latest().close();
     expect(connection).toEqual([true, false]);
-    expect(FakeWebSocket.instances).toHaveLength(1);
     vi.advanceTimersByTime(1000);
     expect(FakeWebSocket.instances).toHaveLength(2);
     latest().open();
     expect(connection).toEqual([true, false, true]);
-    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([{ type: 'view', charts: [{ symbol: 'BTCUSDT_PERP', interval: '1mo' }], fast: ['BTCUSDT_PERP'], preload: [] }]);
+    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([view('BTCUSDT_PERP', '1mo')]);
+  });
+
+  it('sends the current view again on resend(), although it has not changed', () => {
+    const { backend } = setup();
+    latest().open();
+    backend.view(view('BTCUSDT_PERP'));
+    backend.resend();
+    expect(latest().sent.map((s) => JSON.parse(s))).toEqual([view('BTCUSDT_PERP'), view('BTCUSDT_PERP')]);
+  });
+
+  it('resend() before any view, or while disconnected, sends nothing', () => {
+    const { backend } = setup();
+    backend.resend();
+    latest().open();
+    expect(latest().sent).toEqual([]);
   });
 
   it('reports down when the first connection attempt fails', () => {

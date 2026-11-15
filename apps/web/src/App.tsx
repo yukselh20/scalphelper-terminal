@@ -1,16 +1,19 @@
-import type { Health, ServerMsg, SymbolInfo } from '@scalphelper/shared';
-import { useEffect, useRef } from 'react';
-import { Chart } from './components/Chart';
+import { activeTab, type Health, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { useEffect, useMemo, useRef } from 'react';
+import { CoinTabPanel } from './components/CoinTabPanel';
 import { StatusBar } from './components/StatusBar';
 import { Watchlist } from './components/Watchlist';
 import { api } from './lib/api';
 import { chartFeed } from './lib/chartFeed';
-import { buildChartPath } from './lib/route';
+import { createCrosshairHub } from './lib/crosshair';
+import { buildCoinPath } from './lib/route';
+import { buildView } from './lib/view';
 import { connectBackend, type Backend } from './socket';
-import { useChartStore } from './stores/chartStore';
 import { useStatusStore } from './stores/statusStore';
+import { tabsStore, useTabsStore } from './stores/tabsStore';
 import { unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
 
+const HEALTH_POLL_MS = 5000;
 let lastSymbolRefresh = 0;
 
 /** A row for a symbol we have no details for is a new listing: fetch the list again, at most every 15 s. */
@@ -42,18 +45,22 @@ function handleMessage(message: ServerMsg): void {
   }
 }
 
+function applyHealth(health: Health): void {
+  useStatusStore.getState().setHealth(health);
+  useWatchlistStore.getState().setOiWindowMin(health.oiWindowMin);
+}
+
 /**
  * Loads the symbol list. Right after the backend starts it may not have its symbols yet, and it
- * rejects a chart selection for a symbol it does not know, so `onReady` re-sends the selection
- * once the list has arrived.
+ * drops view entries for symbols it does not know, so `onReady` re-sends the view once the list
+ * has arrived.
  */
 async function loadReferenceData(onReady: () => void): Promise<void> {
   try {
     const [symbols, health] = await Promise.all([api<SymbolInfo[]>('/api/v1/symbols'), api<Health>('/api/v1/health')]);
     if (symbols.length === 0) throw new Error('symbol list not loaded yet');
     useWatchlistStore.getState().setSymbols(symbols);
-    useWatchlistStore.getState().setOiWindowMin(health.oiWindowMin);
-    useChartStore.getState().ensureKnownSymbol(symbols.map((s) => s.id));
+    applyHealth(health);
     onReady();
   } catch {
     setTimeout(() => void loadReferenceData(onReady), 2000);
@@ -61,14 +68,13 @@ async function loadReferenceData(onReady: () => void): Promise<void> {
 }
 
 export function App() {
-  const symbolId = useChartStore((s) => s.symbolId);
-  const tf = useChartStore((s) => s.tf);
-  const setSymbol = useChartStore((s) => s.setSymbol);
-  const setTf = useChartStore((s) => s.setTf);
-  const symbol = useWatchlistStore((s) => s.symbols[symbolId]);
+  const workspace = useTabsStore((s) => s.workspace);
+  const recentTabIds = useTabsStore((s) => s.recentTabIds);
   const epoch = useStatusStore((s) => s.epoch);
   const offline = useStatusStore((s) => s.backendUp === false);
   const backendRef = useRef<Backend | null>(null);
+  const crosshair = useMemo(() => createCrosshairHub(), []);
+  const coin = activeTab(workspace).symbolId;
 
   useEffect(() => {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -77,35 +83,38 @@ export function App() {
       onMessage: handleMessage,
       onConnection: (up) => {
         useStatusStore.getState().setBackendUp(up);
-        if (up) void loadReferenceData(sendWatch);
+        if (up) void loadReferenceData(() => backend.resend());
       },
     });
-    const sendWatch = () => {
-      const { symbolId: s, tf: t } = useChartStore.getState();
-      backend.watch(s, t);
-    };
     backendRef.current = backend;
-    sendWatch();
-    const onPopState = () => useChartStore.getState().syncFromLocation();
+    const { workspace: ws, recentTabIds: recent } = tabsStore.getState();
+    backend.view(buildView(ws, null, recent));
+
+    const onPopState = () => tabsStore.getState().syncFromLocation();
     window.addEventListener('popstate', onPopState);
+    const healthTimer = setInterval(() => {
+      if (useStatusStore.getState().backendUp) api<Health>('/api/v1/health').then(applyHealth, () => {});
+    }, HEALTH_POLL_MS);
     return () => {
+      clearInterval(healthTimer);
       window.removeEventListener('popstate', onPopState);
       backend.close();
       backendRef.current = null;
     };
   }, []);
 
+  // The server is told what is on screen and what to keep warm whenever either changes.
   useEffect(() => {
-    backendRef.current?.watch(symbolId, tf);
-  }, [symbolId, tf]);
+    backendRef.current?.view(buildView(workspace, null, recentTabIds));
+  }, [workspace, recentTabIds]);
 
   return (
     <div className={offline ? 'app offline' : 'app'}>
       <main className="workspace">
-        <Chart symbolId={symbolId} tf={tf} symbol={symbol} epoch={epoch} onTimeframe={setTf} />
-        <Watchlist selectedId={symbolId} onSelect={setSymbol} />
+        <CoinTabPanel store={tabsStore} epoch={epoch} crosshair={crosshair} />
+        <Watchlist selectedId={coin} onSelect={(id) => tabsStore.getState().loadCoin(id)} />
       </main>
-      <StatusBar path={buildChartPath(symbolId, tf)} />
+      <StatusBar path={buildCoinPath(coin)} />
     </div>
   );
 }

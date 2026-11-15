@@ -57,7 +57,7 @@ input {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(700px, 44%);
+  grid-template-columns: minmax(0, 1fr) 700px;
   gap: 1px;
   background: var(--border);
 }
@@ -68,69 +68,91 @@ input {
   filter: grayscale(0.6);
 }
 
-/* ---- Chart ---- */
-.chart {
+/* ---- Coin tabs ---- */
+.tabs-panel {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   background: var(--bg);
 }
-
-.chart-toolbar {
+.tab-strip {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 8px 12px;
+  align-items: stretch;
+  gap: 4px;
+  height: 30px;
+  padding: 0 6px 0 0;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
-
-.chart-symbol {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+.tab-list {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-right: 4px;
+  border-right: 1px solid var(--border);
+  color: var(--muted);
+}
+.tab.active {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.tab-main {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
   white-space: nowrap;
 }
-.chart-symbol .muted {
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.tag {
-  font-size: 10px;
+.tab-name {
   font-weight: 600;
-  letter-spacing: 0.04em;
-  padding: 1px 5px;
-  border-radius: 3px;
-  color: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
 }
-
-.tf-group {
-  display: flex;
-  gap: 2px;
+.tab-price {
+  font-size: 12px;
+  color: var(--muted);
 }
-.tf-group button {
+.tab.active .tab-price {
+  color: var(--text);
+}
+.tab-add {
+  align-self: center;
   background: transparent;
   border: 0;
   border-radius: 4px;
-  padding: 3px 8px;
+  padding: 2px 8px;
   color: var(--muted);
   cursor: pointer;
+  white-space: nowrap;
 }
-.tf-group button:hover {
+.tab-add:hover:not(:disabled) {
   background: var(--panel-2);
   color: var(--text);
 }
-.tf-group button.active {
-  background: var(--panel-2);
-  color: var(--accent);
-  font-weight: 600;
+.tab-add:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
+.pane-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--border);
+}
+
+/* ---- Overlays shared by chart panes ---- */
 button:focus-visible,
 input:focus-visible,
 [role='columnheader']:focus-visible {
@@ -138,42 +160,6 @@ input:focus-visible,
   outline-offset: -2px;
 }
 
-.chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  padding: 6px 12px;
-  color: var(--muted);
-  font-size: 12px;
-  border-bottom: 1px solid var(--border);
-}
-.chart-legend b {
-  font-weight: 500;
-  color: var(--text);
-}
-.chart-legend b.up {
-  color: var(--up);
-}
-.chart-legend b.down {
-  color: var(--down);
-}
-.swatch {
-  display: inline-block;
-  width: 8px;
-  height: 2px;
-  vertical-align: middle;
-  margin-right: 2px;
-}
-
-.chart-body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-}
-.chart-canvas {
-  position: absolute;
-  inset: 0;
-}
 .candle-countdown {
   display: none;
   position: absolute;

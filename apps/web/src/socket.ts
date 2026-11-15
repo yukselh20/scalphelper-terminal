@@ -1,4 +1,4 @@
-import type { ClientMsg, ServerMsg, TimeframeId } from '@scalphelper/shared';
+import type { ClientMsg, ServerMsg } from '@scalphelper/shared';
 
 interface Options {
   url: string;
@@ -10,8 +10,16 @@ interface Options {
 }
 
 export interface Backend {
-  /** Tells the backend which chart is open. Remembered and re-sent after a reconnect. */
-  watch(symbol: string, interval: TimeframeId): void;
+  /**
+   * Tells the backend what this window shows and wants kept warm. The message always carries the
+   * whole state, so it is remembered and simply sent again after a reconnect.
+   */
+  view(message: ClientMsg): void;
+  /**
+   * Sends the current view again although it has not changed. The server drops entries for symbols
+   * it does not know yet (right after it started), so the view is repeated once it has them.
+   */
+  resend(): void;
   close(): void;
 }
 
@@ -20,12 +28,12 @@ export function connectBackend(options: Options): Backend {
   const Ctor = options.WebSocketCtor ?? WebSocket;
   const retryMs = options.retryMs ?? 2000;
   let socket: WebSocket | null = null;
-  let current: ClientMsg | null = null;
+  let current: string | null = null;
   let closed = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const sendWatch = () => {
-    if (current && socket && socket.readyState === Ctor.OPEN) socket.send(JSON.stringify(current));
+  const sendView = () => {
+    if (current && socket && socket.readyState === Ctor.OPEN) socket.send(current);
   };
 
   const connect = () => {
@@ -34,7 +42,7 @@ export function connectBackend(options: Options): Backend {
     socket = ws;
     ws.onopen = () => {
       options.onConnection(true);
-      sendWatch();
+      sendView();
     };
     ws.onmessage = (event) => {
       let message: unknown;
@@ -60,9 +68,14 @@ export function connectBackend(options: Options): Backend {
   connect();
 
   return {
-    watch(symbol, interval) {
-      current = { type: 'view', charts: [{ symbol, interval }], fast: [symbol], preload: [] };
-      sendWatch();
+    view(message) {
+      const text = JSON.stringify(message);
+      if (text === current) return;
+      current = text;
+      sendView();
+    },
+    resend() {
+      sendView();
     },
     close() {
       closed = true;

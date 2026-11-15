@@ -1,0 +1,55 @@
+import { defaultWorkspace, loadCoin, openTab, type Workspace } from '@scalphelper/shared';
+import { describe, expect, it } from 'vitest';
+import { buildView } from './view';
+
+function workspace(coins: string[]): Workspace {
+  let n = 0;
+  const newId = () => `id${++n}`;
+  let ws = loadCoin(defaultWorkspace(newId), coins[0]!);
+  for (const coin of coins.slice(1)) ws = openTab(ws, coin, newId);
+  return ws;
+}
+const pairs = (list: { symbol: string; interval: string }[]) => list.map((p) => `${p.symbol.replace('USDT_PERP', '')}/${p.interval}`);
+
+describe('buildView', () => {
+  it('shows the active tab: its panes as charts and its coin as the fast OI symbol', () => {
+    const view = buildView(workspace(['BTCUSDT_PERP']), null, []);
+    expect(view.type).toBe('view');
+    expect(pairs(view.charts)).toEqual(['BTC/1m', 'BTC/5m', 'BTC/4h', 'BTC/1d']);
+    expect(view.fast).toEqual(['BTCUSDT_PERP']);
+    expect(view.preload).toEqual([]);
+  });
+
+  it('keeps warm the pre-load target first, on the active tab\'s timeframes, then inactive tabs by recency', () => {
+    const ws = workspace(['BTCUSDT_PERP', 'ETHUSDT_PERP', 'SOLUSDT_PERP']);
+    const [btc, eth, sol] = ws.tabs.map((t) => t.id) as [string, string, string];
+    const view = buildView(ws, 'WLDUSDT_PERP', [btc, sol, eth]);
+    expect(pairs(view.preload)).toEqual(['WLD/1m', 'WLD/5m', 'WLD/4h', 'WLD/1d', 'SOL/1m', 'SOL/5m', 'SOL/4h', 'SOL/1d', 'ETH/1m', 'ETH/5m', 'ETH/4h', 'ETH/1d']);
+  });
+
+  it('names no pair twice and nothing that is already a chart', () => {
+    const ws = workspace(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+    const view = buildView(ws, 'ETHUSDT_PERP', ws.tabs.map((t) => t.id));
+    expect(pairs(view.preload)).toEqual(['ETH/1m', 'ETH/5m', 'ETH/4h', 'ETH/1d']);
+    expect(buildView(ws, 'BTCUSDT_PERP', []).preload.some((p) => p.symbol === 'BTCUSDT_PERP')).toBe(false);
+  });
+
+  it('includes inactive tabs even when the recency list does not know them', () => {
+    const ws = workspace(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+    expect(pairs(buildView(ws, null, []).preload)).toEqual(['ETH/1m', 'ETH/5m', 'ETH/4h', 'ETH/1d']);
+  });
+
+  it('cuts the list at 200, from the least important end', () => {
+    const coins = Array.from({ length: 40 }, (_, i) => `C${i}USDT_PERP`);
+    let n = 0;
+    const newId = () => `x${++n}`;
+    let ws = loadCoin(defaultWorkspace(newId), coins[0]!);
+    for (const coin of coins.slice(1)) ws = openTab(ws, coin, newId);
+    // 39 inactive tabs x 4 panes = 156; make it overflow with more panes per tab.
+    ws = { ...ws, tabs: ws.tabs.map((t) => ({ ...t, panes: [...t.panes, { ...t.panes[0]!, id: newId(), tf: '15m' as const }, { ...t.panes[0]!, id: newId(), tf: '1h' as const }] })) };
+    const view = buildView(ws, 'NEXTUSDT_PERP', ws.tabs.map((t) => t.id));
+    expect(view.preload).toHaveLength(200);
+    expect(view.preload[0]!.symbol).toBe('NEXTUSDT_PERP');
+    expect(view.preload.at(-1)!.symbol).not.toBe('C39USDT_PERP');
+  });
+});

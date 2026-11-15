@@ -11,7 +11,9 @@ import {
   moveIndicator,
   newTab,
   openTab,
+  paneOps,
   parseWorkspace,
+  templatePane,
   removeIndicator,
   removePane,
   setMarketFilter,
@@ -249,5 +251,24 @@ describe('parseWorkspace', () => {
     const many = parseWorkspace({ ...raw, tabs: Array.from({ length: 50 }, (_, i) => ({ id: `t${i}`, symbolId: 'BTCUSDT_PERP', panes: [{ id: `p${i}`, tf: '1m', indicators: [] }] })), activeTabId: 't45' })!;
     expect(many.tabs).toHaveLength(LIMITS.tabs);
     expect(many.activeTabId).toBe('t0');
+  });
+});
+
+describe('paneOps and templatePane', () => {
+  it('are exported for reference panes and return the same pane when nothing changes', () => {
+    const newId = ids();
+    const pane = templatePane('1d', newId);
+    expect(pane.tf).toBe('1d');
+    expect(pane.indicators.map((i) => i.defId)).toEqual(['bb', 'volume', 'oi', 'rsi', 'stochrsi']);
+    expect(paneOps.setTf(pane, '1d')).toBe(pane);
+    expect(paneOps.setTf(pane, '4h').tf).toBe('4h');
+    expect(paneOps.addIndicator(pane, 'no-such-indicator', newId)).toBe(pane);
+    expect(paneOps.addIndicator(pane, 'ema', newId).indicators.at(-1)!.defId).toBe('ema');
+    expect(paneOps.removeIndicator(pane, 'missing')).toBe(pane);
+    expect(paneOps.removeIndicator(pane, pane.indicators[0]!.id).indicators).toHaveLength(4);
+    expect(paneOps.updateIndicator(pane, 'missing', { visible: false })).toBe(pane);
+    expect(paneOps.updateIndicator(pane, pane.indicators[1]!.id, { visible: false }).indicators[1]!.visible).toBe(false);
+    expect(paneOps.moveIndicator(pane, pane.indicators[0]!.id, 1)).toBe(pane); // an overlay does not move
+    expect(paneOps.moveIndicator(pane, pane.indicators[1]!.id, 1).indicators.map((i) => i.defId)).toEqual(['bb', 'oi', 'volume', 'rsi', 'stochrsi']);
   });
 });

@@ -55,12 +55,17 @@ function instance(defId: string, newId: NewId): IndicatorInstance {
   return { id: newId(), defId, params: def ? defaultParams(def) : {}, visible: true };
 }
 
+/** One pane with the template indicators (BB, Volume, OI, RSI, Stoch RSI). */
+export function templatePane(tf: TimeframeId, newId: NewId): Pane {
+  return { id: newId(), tf, indicators: TEMPLATE_INDICATORS.map((defId) => instance(defId, newId)) };
+}
+
 export function builtinTemplate(newId: NewId): Pane[] {
-  return TEMPLATE_TFS.map((tf) => ({ id: newId(), tf, indicators: TEMPLATE_INDICATORS.map((defId) => instance(defId, newId)) }));
+  return TEMPLATE_TFS.map((tf) => templatePane(tf, newId));
 }
 
 /** A copy of panes with new ids, so two tabs never share a pane or indicator id. */
-function clonePanes(panes: Pane[], newId: NewId): Pane[] {
+export function clonePanes(panes: Pane[], newId: NewId): Pane[] {
   return panes.map((pane) => ({
     id: newId(),
     tf: pane.tf,
@@ -152,32 +157,28 @@ export function removePane(ws: Workspace, paneId: string): Workspace {
   return { ...ws, tabs: ws.tabs.map((t) => (t === tab ? { ...tab, panes: tab.panes.filter((p) => p.id !== paneId) } : t)) };
 }
 
-export function setPaneTf(ws: Workspace, paneId: string, tf: TimeframeId): Workspace {
-  return mapPane(ws, paneId, (pane) => (pane.tf === tf ? pane : { ...pane, tf }));
-}
-
-export function addIndicator(ws: Workspace, paneId: string, defId: string, newId: NewId): Workspace {
-  if (!getIndicator(defId)) return ws;
-  return mapPane(ws, paneId, (pane) => (pane.indicators.length >= LIMITS.indicators ? pane : { ...pane, indicators: [...pane.indicators, instance(defId, newId)] }));
-}
-
-export function removeIndicator(ws: Workspace, paneId: string, instanceId: string): Workspace {
-  return mapPane(ws, paneId, (pane) => {
+/**
+ * Changes to one pane, shared by the panes of coin tabs and of reference panels. Each returns the
+ * same pane when nothing changes.
+ */
+export const paneOps = {
+  setTf(pane: Pane, tf: TimeframeId): Pane {
+    return pane.tf === tf ? pane : { ...pane, tf };
+  },
+  addIndicator(pane: Pane, defId: string, newId: NewId): Pane {
+    if (!getIndicator(defId) || pane.indicators.length >= LIMITS.indicators) return pane;
+    return { ...pane, indicators: [...pane.indicators, instance(defId, newId)] };
+  },
+  removeIndicator(pane: Pane, instanceId: string): Pane {
     const indicators = pane.indicators.filter((i) => i.id !== instanceId);
     return indicators.length === pane.indicators.length ? pane : { ...pane, indicators };
-  });
-}
-
-export function updateIndicator(ws: Workspace, paneId: string, instanceId: string, patch: { params?: Params; visible?: boolean }): Workspace {
-  return mapPane(ws, paneId, (pane) => {
+  },
+  updateIndicator(pane: Pane, instanceId: string, patch: { params?: Params; visible?: boolean }): Pane {
     if (!pane.indicators.some((i) => i.id === instanceId)) return pane;
     return { ...pane, indicators: pane.indicators.map((i) => (i.id === instanceId ? { ...i, ...patch } : i)) };
-  });
-}
-
-/** Moves a sub-pane indicator one place up (-1) or down (+1) among the sub-pane indicators. */
-export function moveIndicator(ws: Workspace, paneId: string, instanceId: string, dir: -1 | 1): Workspace {
-  return mapPane(ws, paneId, (pane) => {
+  },
+  /** Moves a sub-pane indicator one place up (-1) or down (+1) among the sub-pane indicators. */
+  moveIndicator(pane: Pane, instanceId: string, dir: -1 | 1): Pane {
     const isSubPane = (i: IndicatorInstance) => getIndicator(i.defId)?.placement === 'pane';
     const from = pane.indicators.findIndex((i) => i.id === instanceId);
     if (from === -1 || !isSubPane(pane.indicators[from]!)) return pane;
@@ -187,7 +188,28 @@ export function moveIndicator(ws: Workspace, paneId: string, instanceId: string,
     const indicators = [...pane.indicators];
     [indicators[from], indicators[to]] = [indicators[to]!, indicators[from]!];
     return { ...pane, indicators };
-  });
+  },
+};
+
+export function setPaneTf(ws: Workspace, paneId: string, tf: TimeframeId): Workspace {
+  return mapPane(ws, paneId, (pane) => paneOps.setTf(pane, tf));
+}
+
+export function addIndicator(ws: Workspace, paneId: string, defId: string, newId: NewId): Workspace {
+  return mapPane(ws, paneId, (pane) => paneOps.addIndicator(pane, defId, newId));
+}
+
+export function removeIndicator(ws: Workspace, paneId: string, instanceId: string): Workspace {
+  return mapPane(ws, paneId, (pane) => paneOps.removeIndicator(pane, instanceId));
+}
+
+export function updateIndicator(ws: Workspace, paneId: string, instanceId: string, patch: { params?: Params; visible?: boolean }): Workspace {
+  return mapPane(ws, paneId, (pane) => paneOps.updateIndicator(pane, instanceId, patch));
+}
+
+/** Moves a sub-pane indicator one place up (-1) or down (+1) among the sub-pane indicators. */
+export function moveIndicator(ws: Workspace, paneId: string, instanceId: string, dir: -1 | 1): Workspace {
+  return mapPane(ws, paneId, (pane) => paneOps.moveIndicator(pane, instanceId, dir));
 }
 
 export function setMarketFilter(ws: Workspace, marketFilter: MarketFilter): Workspace {

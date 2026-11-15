@@ -62,6 +62,48 @@ describe('switchTiming', () => {
     expect(timing.records()[0]!.oiMs).toBe(30);
   });
 
+  it('says "left before OI" when the next switch starts before the OI history arrived', () => {
+    const { timing, at } = ctx;
+    timing.begin('coin', 'A', ['a', 'b']);
+    at(50);
+    timing.paneCandles('a', 'hit');
+    timing.paneCandles('b', 'hit');
+    timing.paneOi('a');
+    at(80);
+    timing.begin('coin', 'B', ['a', 'b']);
+    timing.paneOi('b'); // too late: it belongs to the step to B, whose candles are not there yet
+    expect(timing.records()[0]).toMatchObject({ symbolId: 'A', oiMs: 'left before OI' });
+    at(90);
+    timing.paneCandles('a', 'hit');
+    timing.paneCandles('b', 'hit');
+    expect(timing.records()[1]).toMatchObject({ symbolId: 'B', oiMs: null }); // still waiting
+  });
+
+  it('leaves the OI time of a finished switch alone when the next one starts', () => {
+    const { timing, at } = ctx;
+    timing.begin('coin', 'A', ['a']);
+    at(50);
+    timing.paneCandles('a', 'hit');
+    at(70);
+    timing.paneOi('a');
+    timing.begin('tab', 'B', ['x']);
+    expect(timing.records()[0]!.oiMs).toBe(20);
+  });
+
+  it('leaves OI out of the median for a switch left before OI', () => {
+    const { timing, at } = ctx;
+    timing.begin('coin', 'A', ['a']);
+    at(50);
+    timing.paneCandles('a', 'hit');
+    at(60);
+    timing.paneOi('a');
+    timing.begin('coin', 'B', ['a']);
+    at(100);
+    timing.paneCandles('a', 'hit');
+    timing.begin('coin', 'C', ['a']);
+    expect(timing.summary().cached).toMatchObject({ n: 2, oiMedian: 10 });
+  });
+
   it('discards a switch that was overtaken by the next one', () => {
     const { timing, at } = ctx;
     timing.begin('coin', 'A', ['a', 'b']);

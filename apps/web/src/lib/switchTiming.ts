@@ -7,8 +7,11 @@ export interface SwitchRecord {
   case: SwitchCase;
   /** Key press or click until every pane has painted the new coin's candles and indicators. */
   candlesMs: number;
-  /** From there until every pane has its OI history; null if that never completed. */
-  oiMs: number | null;
+  /**
+   * From there until every pane has its OI history. 'left before OI': the next switch started
+   * first. null: not arrived yet (or never, on the coin still shown).
+   */
+  oiMs: number | typeof LEFT_BEFORE_OI | null;
   panes: number;
   symbolId: string;
   /** Wall-clock time of the switch (unix ms). */
@@ -24,6 +27,7 @@ export interface CaseSummary {
 }
 
 const KEEP = 200;
+export const LEFT_BEFORE_OI = 'left before OI';
 
 function median(sorted: number[]): number {
   const mid = sorted.length / 2;
@@ -49,6 +53,7 @@ export function createSwitchTiming(now: () => number = () => performance.now()) 
 
   return {
     begin(kind: 'coin' | 'tab', symbolId: string, paneIds: string[]): void {
+      if (oiPending) oiPending.record.oiMs = LEFT_BEFORE_OI;
       oiPending = null;
       earlyOi = new Set();
       open = paneIds.length === 0 ? null : { kind, symbolId, startedAt: now(), waiting: new Set(paneIds), panes: [...paneIds], allCached: true };
@@ -91,7 +96,7 @@ export function createSwitchTiming(now: () => number = () => performance.now()) 
         const mine = records.filter((r) => r.case === kind);
         if (mine.length === 0) return null;
         const times = mine.map((r) => r.candlesMs).sort((a, b) => a - b);
-        const oi = mine.map((r) => r.oiMs).filter((v): v is number => v !== null).sort((a, b) => a - b);
+        const oi = mine.map((r) => r.oiMs).filter((v): v is number => typeof v === 'number').sort((a, b) => a - b);
         return { n: mine.length, last: mine[mine.length - 1]!.candlesMs, median: median(times), p95: percentile(times, 0.95), oiMedian: oi.length > 0 ? median(oi) : null };
       };
       return { cached: of('cached'), tab: of('tab'), uncached: of('uncached') };

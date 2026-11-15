@@ -1,4 +1,4 @@
-import type { BinanceStatus } from '@scalphelper/shared';
+import type { BinanceStatus, Health } from '@scalphelper/shared';
 import { create } from 'zustand';
 
 interface StatusState {
@@ -9,12 +9,17 @@ interface StatusState {
   binanceHeard: BinanceStatus | null;
   /** Goes up each time live data may have been missed, so the chart reloads its history. */
   epoch: number;
+  /** Latest answer of the backend's health route (polled every few seconds). */
+  health: Health | null;
+  /** Binance's request weight is at least 90 % used: slow loads are probably waiting for it. */
+  throttled: boolean;
+  setHealth(health: Health): void;
   setBackendUp(up: boolean): void;
   setBinance(status: BinanceStatus): void;
   reset(): void;
 }
 
-const initial = { backendUp: null as boolean | null, binance: 'reconnecting' as BinanceStatus, binanceHeard: null as BinanceStatus | null, epoch: 0 };
+const initial = { backendUp: null as boolean | null, binance: 'reconnecting' as BinanceStatus, binanceHeard: null as BinanceStatus | null, epoch: 0, health: null as Health | null, throttled: false };
 
 export const useStatusStore = create<StatusState>((set) => ({
   ...initial,
@@ -31,5 +36,6 @@ export const useStatusStore = create<StatusState>((set) => ({
       // Only a drop we actually saw on this connection counts; the first "up" after connecting does not.
       epoch: status === 'up' && s.binanceHeard === 'reconnecting' ? s.epoch + 1 : s.epoch,
     })),
+  setHealth: (health) => set({ health, throttled: health.weight ? health.weight.used >= health.weight.limit * 0.9 : false }),
   reset: () => set({ ...initial }),
 }));

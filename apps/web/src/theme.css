@@ -363,6 +363,319 @@ input:focus-visible,
   background: var(--down);
 }
 
+/* ---- Chart pane ---- */
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+.pane-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.pane-symbol {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pane-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--warn);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-close,
+.tab-close {
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.pane-close:hover,
+.tab-close:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+/* Thin line under the header while the next coin loads; the old chart stays visible. */
+.pane-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+}
+.pane-progress::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  background: var(--accent);
+  animation: pane-progress 0.9s linear infinite;
+}
+@keyframes pane-progress {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+.pane-ohlc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 2px 8px;
+  height: 20px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pane-ohlc b {
+  font-weight: 500;
+  color: var(--text);
+}
+.pane-ohlc b.up {
+  color: var(--up);
+}
+.pane-ohlc b.down {
+  color: var(--down);
+}
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.pane-canvas {
+  position: absolute;
+  inset: 0;
+}
+.pane-error {
+  position: absolute;
+  left: 8px;
+  right: 84px;
+  bottom: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--panel-2) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--down) 50%, transparent);
+  border-radius: 4px;
+  font-size: 11px;
+  z-index: 4;
+}
+.pane-error p {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.pane-error button {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ---- Legend: sits over the top-left of the price pane ---- */
+.legend {
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  right: 84px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  z-index: 3;
+  pointer-events: none;
+}
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  max-width: 100%;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 3px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.legend-row:hover,
+.legend-row:focus-within {
+  background: color-mix(in srgb, var(--panel-2) 90%, transparent);
+}
+.legend-row.hidden .legend-name,
+.legend-row.hidden b {
+  opacity: 0.45;
+}
+.legend-name {
+  color: var(--muted);
+}
+.legend-row b {
+  font-weight: 500;
+}
+.legend-controls {
+  display: none;
+  gap: 1px;
+}
+.legend-row:hover .legend-controls,
+.legend-row:focus-within .legend-controls {
+  display: inline-flex;
+}
+.legend-controls button {
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  padding: 0 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.legend-controls button:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+/* ---- Menu (drop-down) ---- */
+.menu {
+  position: relative;
+}
+.menu-button {
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.menu-button:hover,
+.menu-button[aria-expanded='true'] {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.menu-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  min-width: 120px;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 20;
+}
+.menu-list button {
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 8px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.menu-list button:hover,
+.menu-list button:focus-visible {
+  background: var(--border);
+}
+.menu-list button.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---- Dialog ---- */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 50;
+}
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+}
+.dialog h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.dialog-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dialog-field input[type='number'],
+.dialog-field select {
+  width: 110px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: inherit;
+  color: inherit;
+}
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.dialog-actions button {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.dialog-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #14110a;
+  font-weight: 600;
+}
+.spacer {
+  flex: 1;
+}
+
 @media (max-width: 900px) {
   body {
     overflow: auto;

@@ -57,6 +57,8 @@ export interface LegendRow {
   unavailable: boolean;
   visible: boolean;
   placement: 'overlay' | 'pane';
+  /** The definition has parameters, so a settings dialog makes sense. */
+  hasInputs: boolean;
   values: { text: string; color: string }[];
 }
 
@@ -209,7 +211,7 @@ export class PaneEngine {
     const index = this.indexAt(t);
     return this.instances.map((instance) => {
       const def = getIndicator(instance.defId);
-      if (!def) return { instanceId: instance.id, label: instance.defId, unavailable: true, visible: instance.visible, placement: 'overlay', values: [] };
+      if (!def) return { instanceId: instance.id, label: instance.defId, unavailable: true, visible: instance.visible, placement: 'overlay', hasInputs: false, values: [] };
       const drawn = this.drawn.find((d) => d.instance.id === instance.id);
       const format = axisFormat(def.format, this.coin);
       return {
@@ -218,6 +220,7 @@ export class PaneEngine {
         unavailable: false,
         visible: instance.visible,
         placement: def.placement,
+        hasInputs: def.inputs.length > 0,
         values: drawn ? def.plots.map((plot) => ({ text: formatValue(format, drawn.values[plot.key]?.[index] ?? null), color: plot.color })) : [],
       };
     });

@@ -57,8 +57,10 @@ export function createTabsStore(storage: WorkspaceStorage): StoreApi<TabsState> 
       if (coin !== model.activeTab(before).symbolId) {
         const path = buildCoinPath(coin);
         if (window.location.pathname !== path) {
-          if (history === 'replace') window.history.replaceState(null, '', path);
-          else window.history.pushState(null, '', path);
+          // The query string is kept: it carries switches such as ?perf=1.
+          const url = path + window.location.search;
+          if (history === 'replace') window.history.replaceState(null, '', url);
+          else window.history.pushState(null, '', url);
         }
       }
       if (saveTimer) clearTimeout(saveTimer);

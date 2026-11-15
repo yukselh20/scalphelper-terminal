@@ -71,6 +71,15 @@ describe('tabsStore', () => {
     expect(window.history.length).toBe(before + 1);
   });
 
+  it('keeps the query string when the coin changes the URL, so ?perf=1 survives stepping', () => {
+    window.history.replaceState(null, '', '/?perf=1');
+    const { get } = make();
+    get().loadCoin('ETHUSDT_PERP', { replace: true });
+    expect(window.location.pathname + window.location.search).toBe('/chart/binance/ethusdt-perp?perf=1');
+    get().loadCoin('SOLUSDT_PERP');
+    expect(window.location.pathname + window.location.search).toBe('/chart/binance/solusdt-perp?perf=1');
+  });
+
   it('follows the browser back button', () => {
     const { get, active } = make();
     get().loadCoin('ETHUSDT_PERP');

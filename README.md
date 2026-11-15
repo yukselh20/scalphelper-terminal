@@ -2,9 +2,9 @@
 
 A local crypto market-monitoring terminal for scalping. Monitoring only: it places no trades.
 
-Milestone 1: a live watchlist of every Binance USDT perpetual and one live chart with EMA 50, volume and an open interest pane. See `BRIEF.md` for the full goal and `docs/superpowers/specs/` for the design.
+Milestone 2a: a live watchlist of every Binance USDT perpetual and coin tabs, each showing one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the design and `docs/milestone-2a-review-notes.md` for the measured switch times.
 
-![Milestone 1](docs/milestone-1.jpg)
+![Milestone 2a](docs/milestone-2a.jpg)
 
 ## Run it
 
@@ -16,6 +16,16 @@ npm run dev
 ```
 
 Open http://127.0.0.1:5173. The backend listens on http://127.0.0.1:8787; the browser only talks to the backend, never to Binance.
+
+## Using it
+
+- **Up / Down** step to the previous / next coin of the watchlist and load it into the active tab. They work wherever you last clicked (a chart, a tab), except while typing in a field or with a dialog or menu open. Holding the key moves only the highlight; the coin loads when you let go.
+- **Click** a row to load that coin into the active tab. **Ctrl+click** or **middle-click** opens it in a new tab in the background.
+- **Crypto / TradFi / All** above the list filters it; stepping follows the filtered list. While you step, the list order is frozen for 10 seconds so "next" stays where it was.
+- Each pane has a timeframe menu and an **Indicators** menu. Hover an indicator in the legend to hide it, open its settings, move it or remove it. `▦ +` adds a pane, `+` a tab.
+- A coin change keeps the charts and resets them: the new coin's decimals, auto-scale on every pane, the latest 100 bars.
+- Tabs, panes and indicators are remembered in this browser (`localStorage`).
+- Add `?perf=1` to the address to see switch times (last / median / 95th percentile) in the status bar. The status bar also shows how much of Binance's request weight is in use, and turns amber when the background open-interest sweep has had to slow down.
 
 ## If Binance is not reachable
 
@@ -41,7 +51,7 @@ Both REST calls and WebSocket connections go through the proxy.
 |---|---|---|
 | `HTTPS_PROXY` | none | Proxy for all Binance traffic |
 | `PORT` | `8787` | Backend port (also set `BACKEND_URL` for the web dev server if you change it) |
-| `ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Browser origins allowed to open the backend WebSocket (comma-separated) |
+| `ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Browser origins allowed to use the backend, REST and WebSocket (comma-separated). Requests from other web pages get 403 |
 | `OI_WINDOW_MIN` | `15` | Window of the "OI chg %" column |
 | `SWEEP_INTERVAL_SEC` | `30` | How often open interest is refreshed for all symbols |
 | `SELECTED_POLL_SEC` | `5` | How often open interest is refreshed for the open chart |
@@ -52,9 +62,11 @@ Both REST calls and WebSocket connections go through the proxy.
 ## How the data works
 
 - Price, 24h change, USD volume and funding come from two all-market Binance streams.
-- Open interest has no all-market stream, so the backend asks per symbol: every symbol about every 30 seconds, the open chart every 5 seconds.
+- Open interest has no all-market stream, so the backend asks per symbol: every symbol about every 30 seconds, the active tab's coin every 5 seconds.
 - "OI chg %" compares the latest open interest with the value 15 minutes earlier. At startup the backend fetches the last 15 minutes of history per symbol so the column fills within about a minute; recent samples are also cached in `.cache/` so a restart does not have to fetch them again.
 - The watchlist shows open interest in USD (so it can be sorted across coins). The chart header and OI pane show it in coins.
+- The backend keeps the candles and OI history of the coins on screen, of the other open tabs and of the likely next coin in memory, kept exact by Binance's live stream, so a step to a warmed coin needs no request to Binance.
+- Every Binance request goes through a budget that reads Binance's used-weight header. Background work (the sweep, pre-loading) gives way first; the active coin waits only at 95 % of the limit.
 - Binance keeps about 30 days of open interest history, with 5 minutes as the finest step. On a 1m chart the past OI line moves in 5-minute steps; on D/1W/M charts it covers the last 30 days only.
 
 ## Tests
@@ -70,8 +82,8 @@ Tests read recorded Binance responses from `fixtures/`. To refresh them: `npm ru
 
 ```
 apps/server      Backend: Binance connections, OI polling, REST + WebSocket API
-apps/web         Browser app: watchlist and chart
-packages/shared  Types and pure logic used by both
+apps/web         Browser app: watchlist, coin tabs and chart panes
+packages/shared  Types, indicators and pure logic used by both
 fixtures         Recorded Binance responses for tests
 scripts          Reachability check and fixture recorder
 ```

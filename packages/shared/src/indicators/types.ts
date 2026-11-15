@@ -49,7 +49,7 @@ export interface IndicatorDef {
   /** Series needed beyond candles. */
   needs?: 'oi'[];
   /** How values are written on the axis and in the legend. */
-  format: 'price' | 'volume' | 'percent' | 'number';
+  format: 'price' | 'volume' | 'oi' | 'percent' | 'number';
   /** Earlier points change when a bar is added, so the whole series is redrawn then. */
   repaints?: boolean;
   /** `params` have already been checked against `inputs` (see computeIndicator). */

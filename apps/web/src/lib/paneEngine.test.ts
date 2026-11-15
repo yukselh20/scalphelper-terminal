@@ -105,6 +105,10 @@ describe('series formats', () => {
     expect(formatValue(axisFormat('volume', PEPE), 812.6)).toBe('813');
     expect(formatValue(axisFormat('volume', BTC), 81_234.567)).toBe('81.2K');
     expect(formatValue(axisFormat('volume', PEPE), 5_230_000_000)).toBe('5.23B');
+    // Open interest is the main signal: one more digit, so a narrow range does not repeat a label.
+    expect(formatValue(axisFormat('oi', BTC), 127_412.5)).toBe('127.4K');
+    expect(formatValue(axisFormat('oi', PEPE), 18_923_400_000)).toBe('18.92B');
+    expect(formatValue(axisFormat('oi', BTC), 81.2346)).toBe('81.235');
     expect(formatValue(axisFormat('number', BTC), 61.2345)).toBe('61.23');
     expect(formatValue(axisFormat('percent', BTC), 1.5)).toBe('1.50%');
     expect(formatValue(axisFormat('price', BTC), null)).toBe('–');
@@ -193,7 +197,7 @@ describe('PaneEngine: coin change on reused charts', () => {
     const t = BTC_BARS.at(-1)!.t;
     engine.setOiHistory([{ t, oi: 81_234.567 }]);
     expect(candles.format).toEqual({ type: 'price', precision: 1, minMove: 0.1 });
-    expect(oi.format).toEqual({ type: 'volume', precision: 3 });
+    expect(oi.format).toEqual({ type: 'volume', precision: 3, digits: 4 });
     expect(engine.ohlc(null).texts[3]).toMatch(/^\d{2,3},\d{3}\.\d$/);
 
     engine.setCoin(PEPE);
@@ -202,7 +206,7 @@ describe('PaneEngine: coin change on reused charts', () => {
 
     const pepePrice = { type: 'price', precision: 7, minMove: 1e-7 };
     for (const series of [candles, basis, upper, lower]) expect(series.format).toEqual(pepePrice);
-    expect(oi.format).toEqual({ type: 'volume', precision: 0 });
+    expect(oi.format).toEqual({ type: 'volume', precision: 0, digits: 4 });
     expect(volume.format).toEqual({ type: 'volume', precision: 0 });
     expect(rsi.format).toEqual({ type: 'number', precision: 2 });
     expect(port.series.every((s) => !s.removed)).toBe(true); // the same chart instances

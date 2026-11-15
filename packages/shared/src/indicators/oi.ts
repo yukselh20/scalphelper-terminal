@@ -9,7 +9,7 @@ export const oi: IndicatorDef = {
   inputs: [],
   plots: [{ key: 'oi', label: 'OI', kind: 'line', color: '#6aa9ff', width: 2 }],
   needs: ['oi'],
-  format: 'volume',
+  format: 'oi',
   compute({ candles, oi: series }) {
     return { values: { oi: candles.map((_, i) => series?.[i] ?? null) } };
   },

@@ -27,6 +27,8 @@ function setup(options: { maxLive?: number; hardCap?: number } = {}) {
     /** When set, the next candle fetch waits on it. */
     gate: null as ReturnType<typeof deferred<Candle[]>> | null,
     failCandles: false,
+    /** When set, the next OI-history fetch waits on it. */
+    oiGate: null as ReturnType<typeof deferred<{ tMs: number; oi: number }[]>> | null,
     oiRoom: { active: true, preload: true } as Record<string, boolean>,
     oiPoints: [{ tMs: T0 - 300_000, oi: 100 }, { tMs: T0, oi: 110 }],
   };
@@ -43,6 +45,11 @@ function setup(options: { maxLive?: number; hardCap?: number } = {}) {
     },
     fetchOiHist: async (id, period, lane) => {
       state.oiCalls.push([id, period, lane]);
+      if (state.oiGate) {
+        const gate = state.oiGate;
+        state.oiGate = null;
+        return gate.promise;
+      }
       return state.oiPoints;
     },
     oiHistRoom: (lane) => ({ ok: state.oiRoom[lane] ?? true, retryInMs: 42_000 }),
@@ -240,6 +247,91 @@ describe('CandleCache: candles', () => {
     expect(state.candleCalls).toEqual([['AUSDT_PERP', '1m', 499, 'preload']]);
     expect((await cache.candles('AUSDT_PERP', '1m', 499, 'active')).cache).toBe('hit');
     expect((await cache.candles('BUSDT_PERP', '1m', 499, 'active')).cache).toBe('miss');
+  });
+});
+
+describe('CandleCache: the active coin does not wait behind background work', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 20_000);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('fetches in the active lane when the same pair is still waiting in the preload lane', async () => {
+    const { cache, state } = setup();
+    state.gate = deferred<Candle[]>(); // the warm-up is stuck behind the preload ceiling
+    const stuck = state.gate;
+    cache.setPinned([], [pair('ETHUSDT_PERP', '5m')]);
+    await flush();
+    expect(state.candleCalls).toEqual([['ETHUSDT_PERP', '5m', 499, 'preload']]);
+    const out = await cache.candles('ETHUSDT_PERP', '5m', 499, 'active');
+    expect(state.candleCalls).toEqual([['ETHUSDT_PERP', '5m', 499, 'preload'], ['ETHUSDT_PERP', '5m', 499, 'active']]);
+    expect(out.data).toHaveLength(499);
+    // The warm-up answering later changes nothing and fetches nothing more.
+    stuck.resolve(bars(499));
+    await flush();
+    expect((await cache.candles('ETHUSDT_PERP', '5m', 499, 'active')).cache).toBe('hit');
+    expect(state.candleCalls).toHaveLength(2);
+  });
+
+  it('a second active request joins the active one, not a third fetch', async () => {
+    const { cache, state } = setup();
+    state.gate = deferred<Candle[]>();
+    cache.setPinned([], [pair('ETHUSDT_PERP', '5m')]);
+    await flush();
+    await Promise.all([cache.candles('ETHUSDT_PERP', '5m', 499, 'active'), cache.candles('ETHUSDT_PERP', '5m', 499, 'active')]);
+    expect(state.candleCalls.map((c) => c[3])).toEqual(['preload', 'active']);
+  });
+
+  it('a background request joins an active load instead of fetching again', async () => {
+    const { cache, state } = setup();
+    state.gate = deferred<Candle[]>();
+    const gate = state.gate;
+    const active = cache.candles('ETHUSDT_PERP', '5m', 499, 'active');
+    await flush();
+    cache.setPinned([], [pair('ETHUSDT_PERP', '5m')]);
+    await flush();
+    gate.resolve(bars(499));
+    await active;
+    expect(state.candleCalls).toEqual([['ETHUSDT_PERP', '5m', 499, 'active']]);
+  });
+
+  it('does not wait for a background refill after a stream reconnect either', async () => {
+    const { cache, state } = setup();
+    cache.setPinned([pair('AUSDT_PERP')], []);
+    await cache.candles('AUSDT_PERP', '1m', 499, 'active');
+    state.candleCalls.length = 0;
+    state.gate = deferred<Candle[]>();
+    state.reconnectCb();
+    await flush();
+    const out = await cache.candles('AUSDT_PERP', '1m', 499, 'active');
+    expect(state.candleCalls.map((c) => c[3])).toEqual(['preload', 'active']);
+    expect(out.data).toHaveLength(499);
+  });
+
+  it('fetches OI history in the active lane when the warm-up of it is still waiting', async () => {
+    const { cache, state } = setup();
+    state.oiGate = deferred<{ tMs: number; oi: number }[]>();
+    cache.setPinned([], [pair('ETHUSDT_PERP', '5m')]);
+    await flush();
+    expect(state.oiCalls).toEqual([['ETHUSDT_PERP', '5m', 'preload']]);
+    const out = await cache.oiHistory('ETHUSDT_PERP', '5m', 'active');
+    expect(state.oiCalls).toEqual([['ETHUSDT_PERP', '5m', 'preload'], ['ETHUSDT_PERP', '5m', 'active']]);
+    expect(out.data.length).toBeGreaterThan(0);
+  });
+
+  it('joins the waiting warm-up of OI history when the active lane has no room itself', async () => {
+    const { cache, state } = setup();
+    state.oiGate = deferred<{ tMs: number; oi: number }[]>();
+    const gate = state.oiGate;
+    cache.setPinned([], [pair('ETHUSDT_PERP', '5m')]);
+    await flush();
+    state.oiRoom.active = false;
+    const pending = cache.oiHistory('ETHUSDT_PERP', '5m', 'active');
+    await flush();
+    gate.resolve(state.oiPoints);
+    expect((await pending).data.length).toBeGreaterThan(0);
+    expect(state.oiCalls).toHaveLength(1);
   });
 });
 

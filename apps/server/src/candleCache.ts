@@ -50,7 +50,7 @@ interface Entry {
   limit: number;
   /** The stream reconnected since the history was loaded: bars may be missing. */
   needsRefill: boolean;
-  loading: { limit: number; promise: Promise<void> } | null;
+  loading: { limit: number; lane: Lane; promise: Promise<void> } | null;
   /** Stream bars received while a history request is in flight, newest state per bar time. */
   pending: Map<number, Candle>;
   lastUsed: number;
@@ -73,6 +73,9 @@ const OI_PERIOD_MS: Record<OiPeriod, number> = {
   '1d': 86_400_000,
 };
 
+/** An active request does not wait behind a background one: it fetches in its own lane. */
+const outranks = (lane: Lane, running: Lane) => lane === 'active' && running !== 'active';
+
 const keyOf = (symbol: string, interval: TimeframeId) => `${symbol}|${interval}`;
 const oiKeyOf = (symbol: string, period: OiPeriod) => `${symbol}|${period}`;
 
@@ -90,7 +93,7 @@ function mergeBar(candles: Candle[], bar: Candle): void {
 export class CandleCache {
   private readonly entries = new Map<string, Entry>();
   private readonly oi = new Map<string, OiSeries>();
-  private readonly oiLoading = new Map<string, Promise<OiSeries>>();
+  private readonly oiLoading = new Map<string, { lane: Lane; promise: Promise<OiSeries> }>();
   private charts = new Set<string>();
   private preload = new Set<string>();
   private readonly now: () => number;
@@ -240,15 +243,24 @@ export class CandleCache {
     this.deps.stream.setKlineStreams([...this.entries.values()].map((e) => klineStreamName(e.symbol, e.interval)));
   }
 
-  /** Loads (or deepens, or refills) an entry's history. Concurrent callers share one request. */
+  /**
+   * Loads (or deepens, or refills) an entry's history. Concurrent callers share one request, except
+   * that an active request does not join a background one: it fetches again in its own lane, and
+   * the background answer is then dropped unless it is still needed.
+   */
   private load(entry: Entry, limit: number, lane: Lane): Promise<void> {
-    if (entry.loading && entry.loading.limit >= limit) return entry.loading.promise;
-    const want = Math.min(MAX_BARS, Math.max(limit, entry.limit));
+    if (entry.loading && entry.loading.limit >= limit && !outranks(lane, entry.loading.lane)) return entry.loading.promise;
+    const want = Math.min(MAX_BARS, Math.max(limit, entry.limit, entry.loading?.limit ?? 0));
     // Bars from the stream keep arriving while Binance answers; they are newer than the answer.
     if (!entry.loading) entry.pending = new Map();
-    const promise = this.deps
+    const lead = (): Promise<void> | null => (entry.loading && entry.loading.promise !== promise ? entry.loading.promise : null);
+    const promise: Promise<void> = this.deps
       .fetchCandles(entry.symbol, entry.interval, want, lane)
       .then((history) => {
+        // Overtaken by a later request: callers that joined this one wait for that one instead.
+        const later = lead();
+        if (later) return later;
+        if (entry.loading?.promise !== promise && entry.limit >= want && !entry.needsRefill) return;
         const candles = [...history];
         // An entry that was already live may hold bars newer than the answer, too.
         for (const bar of entry.candles) if (candles.length === 0 || bar.t >= candles[candles.length - 1]!.t) mergeBar(candles, bar);
@@ -258,6 +270,8 @@ export class CandleCache {
         entry.needsRefill = false;
       })
       .catch((err: unknown) => {
+        const later = lead();
+        if (later) return later;
         // Nothing half-loaded is kept. An unpinned entry that never loaded goes away with its stream.
         if (entry.limit === 0 && !this.isPinned(entry.key) && this.entries.get(entry.key) === entry) {
           this.drop(entry);
@@ -268,7 +282,7 @@ export class CandleCache {
       .finally(() => {
         if (entry.loading?.promise === promise) entry.loading = null;
       });
-    entry.loading = { limit: want, promise };
+    entry.loading = { limit: want, lane, promise };
     return promise;
   }
 
@@ -288,20 +302,25 @@ export class CandleCache {
     return Math.floor(this.now() / size) === Math.floor(series.fetchedAt / size);
   }
 
+  /** Concurrent callers share one request; an active one with room of its own does not wait behind a background one. */
   private loadOi(id: string, period: OiPeriod, lane: Lane): Promise<OiSeries> {
     const key = oiKeyOf(id, period);
     const running = this.oiLoading.get(key);
-    if (running) return running;
-    const promise = this.deps
+    if (running && !(outranks(lane, running.lane) && this.deps.oiHistRoom(lane).ok)) return running.promise;
+    const promise: Promise<OiSeries> = this.deps
       .fetchOiHist(id, period, lane)
       .then((points) => {
         const series: OiSeries = { points, fetchedAt: this.now(), refreshing: null };
+        // An overtaken request's answer is kept only if the later one has not landed first.
+        const current = this.oiLoading.get(key)?.promise === promise || !this.oi.has(key);
         // Only keep it while some entry of that coin is live; otherwise nothing would ever drop it.
-        if ([...this.entries.values()].some((e) => e.symbol === id && toOiPeriod(e.interval) === period)) this.oi.set(key, series);
+        if (current && [...this.entries.values()].some((e) => e.symbol === id && toOiPeriod(e.interval) === period)) this.oi.set(key, series);
         return series;
       })
-      .finally(() => this.oiLoading.delete(key));
-    this.oiLoading.set(key, promise);
+      .finally(() => {
+        if (this.oiLoading.get(key)?.promise === promise) this.oiLoading.delete(key);
+      });
+    this.oiLoading.set(key, { lane, promise });
     return promise;
   }
 

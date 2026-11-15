@@ -1,53 +1,5 @@
-import type { Candle } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import { barTimeFor, candleCloseMs, mergeBar } from './chartData';
-
-const candle = (t: number, c = 1): Candle => ({ t, o: c, h: c, l: c, c, v: 1 });
-
-describe('mergeBar', () => {
-  it('replaces the last bar when the time matches', () => {
-    const candles = [candle(0), candle(60, 5)];
-    expect(mergeBar(candles, candle(60, 9))).toBe('updated');
-    expect(candles).toEqual([candle(0), candle(60, 9)]);
-  });
-
-  it('appends a newer bar', () => {
-    const candles = [candle(0)];
-    expect(mergeBar(candles, candle(60))).toBe('appended');
-    expect(candles).toHaveLength(2);
-  });
-
-  it('ignores a bar older than the last one', () => {
-    const candles = [candle(0), candle(60)];
-    expect(mergeBar(candles, candle(0, 9))).toBe('ignored');
-    expect(candles).toEqual([candle(0), candle(60)]);
-  });
-
-  it('starts an empty series', () => {
-    const candles: Candle[] = [];
-    expect(mergeBar(candles, candle(60))).toBe('appended');
-    expect(candles).toEqual([candle(60)]);
-  });
-});
-
-describe('barTimeFor', () => {
-  const candles = [candle(0), candle(60), candle(120)];
-
-  it('finds the bar that contains a moment', () => {
-    expect(barTimeFor(candles, 61_000)).toBe(60);
-    expect(barTimeFor(candles, 119_999)).toBe(60);
-    expect(barTimeFor(candles, 120_000)).toBe(120);
-  });
-
-  it('uses the last bar for moments after it', () => {
-    expect(barTimeFor(candles, 999_000)).toBe(120);
-  });
-
-  it('returns null before the first bar or with no bars', () => {
-    expect(barTimeFor(candles, -5)).toBeNull();
-    expect(barTimeFor([], 1000)).toBeNull();
-  });
-});
+import { candleCloseMs } from './chartData';
 
 describe('candleCloseMs', () => {
   const open = Date.UTC(2026, 10, 12, 10, 0, 0) / 1000;

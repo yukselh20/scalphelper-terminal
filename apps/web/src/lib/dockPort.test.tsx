@@ -64,6 +64,33 @@ describe('DockView', () => {
     expect(JSON.parse(JSON.stringify(h2.toJSON())).grid).toEqual(saved.grid);
   });
 
+  it('does not report a restore as a change, not even after the library delivers its events', async () => {
+    const h = mount();
+    arrange(h);
+    const saved = JSON.parse(JSON.stringify(h.toJSON()));
+    await act(async () => {});
+    const changes = vi.fn();
+    h.onChange(changes);
+    await act(async () => void h.fromJSON(saved));
+    await act(async () => void h.fromJSON(saved));
+    expect(changes).not.toHaveBeenCalled();
+  });
+
+  it('still reports a change the library makes after a restore', async () => {
+    const h = mount();
+    arrange(h);
+    const saved = JSON.parse(JSON.stringify(h.toJSON()));
+    const changes = vi.fn();
+    h.onChange(changes);
+    await act(async () => void h.fromJSON(saved));
+    expect(changes).not.toHaveBeenCalled();
+    // The user closes Beta with its close button: the library's own change, after the restore.
+    const beta = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.includes('Beta'))!;
+    await act(async () => beta.querySelector<HTMLElement>('.dv-default-tab-action')!.click());
+    expect(h.panelIds()).not.toContain('b');
+    expect(changes).toHaveBeenCalled();
+  });
+
   it('returns false for a corrupted value without a console error', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const h = mount();

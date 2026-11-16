@@ -47,17 +47,29 @@ export function createDockHandle(api: DockviewApi, specs: () => Map<string, Dock
   const closeListeners: ((id: string) => void)[] = [];
   // Removals the library reports while we rebuild the arrangement are not the user closing a panel.
   let quiet = 0;
+  // The library delivers layout changes in a later microtask, all changes made before it in one
+  // batch. A batch that includes our own rebuilding is ours: whoever rebuilt reports it (or, for a
+  // restore, it is no change at all). Cleared by a microtask queued after the library's.
+  let ownBatch = false;
+  let lastQuiet = 0;
   const quietly = <T>(fn: () => T): T => {
     quiet++;
     try {
       return fn();
     } finally {
       quiet--;
+      // Only the latest rebuild's microtask clears the mark: it runs after any batch queued so far.
+      const mine = ++lastQuiet;
+      ownBatch = true;
+      queueMicrotask(() => {
+        if (lastQuiet === mine) ownBatch = false;
+      });
     }
   };
 
   api.onDidLayoutChange(() => {
-    if (quiet === 0) for (const listener of changeListeners) listener();
+    if (quiet > 0 || ownBatch) return;
+    for (const listener of changeListeners) listener();
   });
   api.onDidRemovePanel((panel) => {
     if (quiet === 0) for (const listener of closeListeners) listener(panel.id);

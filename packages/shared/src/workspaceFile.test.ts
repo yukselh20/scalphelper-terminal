@@ -102,6 +102,13 @@ describe('workspaceOf / withWorkspace', () => {
     expect(docked.settings).toBe(file.settings);
   });
 
+  it('setDock with an equal arrangement in a new object is no change', () => {
+    const { file } = fresh();
+    const docked = setDock(file, { grid: { root: [1, 2] }, activeGroup: 'g1' });
+    expect(setDock(docked, { grid: { root: [1, 2] }, activeGroup: 'g1' })).toBe(docked);
+    expect(setDock(docked, { grid: { root: [1, 3] }, activeGroup: 'g1' })).not.toBe(docked);
+  });
+
   it('changes only the active layout', () => {
     const { file, newId } = fresh();
     const two = must(saveLayoutAs(file, 'Second', newId));

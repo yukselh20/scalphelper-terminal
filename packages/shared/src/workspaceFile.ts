@@ -182,8 +182,9 @@ export function deleteLayout(file: WorkspaceFile, layoutId: string): WorkspaceFi
   return { ...file, layouts, activeLayoutId };
 }
 
+/** The same arrangement in a new object (the dock library always gives one) is no change. */
 export function setDock(file: WorkspaceFile, dock: unknown): WorkspaceFile {
-  return mapActiveLayout(file, (state) => (state.dock === dock ? state : { ...state, dock }));
+  return mapActiveLayout(file, (state) => (state.dock === dock || JSON.stringify(state.dock) === JSON.stringify(dock) ? state : { ...state, dock }));
 }
 
 // ---- panel actions -------------------------------------------------------------------------

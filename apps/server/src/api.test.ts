@@ -1,4 +1,4 @@
-import type { BinanceStatus, Candle, ChartPair, ServerMsg, SymbolInfo } from '@scalphelper/shared';
+import { defaultWorkspaceFile, type BinanceStatus, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { VIEW_CAPS, buildApp, type ApiDeps } from './api';
@@ -26,6 +26,8 @@ function setup() {
     klineCb: (_: KlineUpdate) => {},
     statusCb: (_: BinanceStatus) => {},
     oiCb: (_id: string, _t: number, _oi: number) => {},
+    workspace: defaultWorkspaceFile(() => `w${Math.random()}`) as WorkspaceFile,
+    puts: [] as unknown[],
   };
   const deps: ApiDeps = {
     symbols: { all: () => list, has: (id) => list.some((s) => s.id === id) },
@@ -59,6 +61,16 @@ function setup() {
       oiHist: { used: 12, limit: 1000 },
       sweep: { targetSec: 30, actualSec: 30 },
     }),
+    workspace: {
+      get: () => state.workspace,
+      put: (raw) => {
+        state.puts.push(raw);
+        const rev = (raw as WorkspaceFile).rev;
+        if (rev !== state.workspace.rev) return { status: 409, file: state.workspace };
+        state.workspace = { ...(raw as WorkspaceFile), rev: rev + 1 };
+        return { status: 200, rev: rev + 1 };
+      },
+    },
     flushMs: 0,
     allowedOrigins: [ORIGIN, 'http://localhost:5173'],
     ownHosts: ['127.0.0.1', 'localhost'],
@@ -202,6 +214,76 @@ describe('REST API', () => {
     const res = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
     expect(res.statusCode).toBe(502);
     expect(res.json().error).toContain('binance down');
+  });
+});
+
+describe('workspace routes', () => {
+  const put = (app: ReturnType<typeof buildApp>, body: unknown, headers: Record<string, string> = { origin: ORIGIN }) =>
+    app.inject({ method: 'PUT', url: '/api/v1/workspace', headers: { 'content-type': 'application/json', ...headers }, payload: typeof body === 'string' ? body : JSON.stringify(body) });
+
+  it('serves the workspace and stores a PUT, answering with the new rev', async () => {
+    const { app, state } = setup();
+    const got = await app.inject({ url: '/api/v1/workspace' });
+    expect(got.statusCode).toBe(200);
+    expect(got.json()).toEqual(JSON.parse(JSON.stringify(state.workspace)));
+    const res = await put(app, { ...(got.json() as object), activeListId: 'signals' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ rev: 1 });
+    expect((await app.inject({ url: '/api/v1/workspace' })).json()).toMatchObject({ rev: 1, activeListId: 'signals' });
+  });
+
+  it('passes the store answer through: 409 with the current file, 400 and 500 with the error', async () => {
+    const { app, deps } = setup();
+    const stale = await put(app, { rev: 7 });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ version: 2, rev: 0 });
+    deps.workspace.put = () => ({ status: 400, error: 'rev: not a whole number of 0 or more' });
+    const invalid = await put(app, { rev: 'x' });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toEqual({ error: 'rev: not a whole number of 0 or more' });
+    deps.workspace.put = () => ({ status: 500, error: 'Could not write the workspace file' });
+    const failed = await put(app, { rev: 0 });
+    expect(failed.statusCode).toBe(500);
+    expect(failed.json()).toEqual({ error: 'Could not write the workspace file' });
+  });
+
+  it('refuses a PUT without Origin, with a foreign Origin or a foreign Host, without calling the store', async () => {
+    const { app, state } = setup();
+    const body = JSON.parse(JSON.stringify(state.workspace));
+    expect((await put(app, body, {})).statusCode).toBe(403);
+    expect((await put(app, body, { origin: 'https://evil.example' })).statusCode).toBe(403);
+    expect((await put(app, body, { origin: ORIGIN, host: 'evil.example:8787' })).statusCode).toBe(403);
+    expect(state.puts).toEqual([]);
+  });
+
+  it('refuses a body over 1 MB, and one that is not JSON, without calling the store', async () => {
+    const { app, state } = setup();
+    const big = JSON.stringify({ rev: 0, padding: 'x'.repeat(1_100_000) });
+    expect((await put(app, big)).statusCode).toBe(413);
+    expect((await put(app, '{"rev": 0,')).statusCode).toBe(400);
+    const text = await app.inject({ method: 'PUT', url: '/api/v1/workspace', headers: { origin: ORIGIN, 'content-type': 'text/plain' }, payload: 'hello' });
+    expect(text.statusCode).toBe(415);
+    expect(state.puts).toEqual([]);
+  });
+});
+
+describe('reference lane', () => {
+  it('runs candle and OI-history requests with lane=reference in the reference lane', async () => {
+    const { app, state } = setup();
+    await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1d&lane=reference');
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=1d&lane=reference');
+    await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1d&lane=reference&bg=1&limit=1000');
+    expect(state.candleCalls).toEqual([
+      ['BTCUSDT_PERP', '1d', 499, 'reference'],
+      ['BTCUSDT_PERP', '1d', 1000, 'preload'],
+    ]);
+    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1d', 'reference', { afterDeepen: false }]]);
+  });
+
+  it('ignores any other lane value', async () => {
+    const { app, state } = setup();
+    await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1d&lane=sweep');
+    expect(state.candleCalls).toEqual([['BTCUSDT_PERP', '1d', 499, 'active']]);
   });
 });
 

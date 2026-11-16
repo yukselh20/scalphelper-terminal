@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, redactUrl } from './config';
 
 describe('loadConfig', () => {
+  it('keeps the workspace in DATA_DIR, by default .data in the repository', () => {
+    expect(loadConfig({ DATA_DIR: 'D:/scalp-data' }).dataDir).toBe('D:/scalp-data');
+    const fallback = loadConfig({}).dataDir.replace(/\\/g, '/');
+    expect(fallback.endsWith('/.data')).toBe(true);
+    expect(fallback.endsWith('/apps/.data')).toBe(false);
+  });
+
   it('has local single-user defaults', () => {
     const c = loadConfig({});
     expect(c).toMatchObject({

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,7 @@ import { ReconnectingSocket } from './reconnectingSocket';
 import { ownOrigins } from './staticWeb';
 import { MarketStore } from './store';
 import { SymbolService } from './symbols';
+import { WorkspaceStore } from './workspaceStore';
 
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 
@@ -70,6 +72,10 @@ const cache = new CandleCache({
   stream,
   log,
 });
+// The saved workspace: read before the server answers anything, so the first GET is the real one.
+const workspace = new WorkspaceStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
+workspace.load();
+
 let restOk = false;
 // `npm start` passes --web: the backend then also serves the production build of the web app,
 // so the app runs on this one address without the Vite dev server.
@@ -81,6 +87,7 @@ const app = buildApp({
   cache,
   poller,
   stream,
+  workspace,
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,

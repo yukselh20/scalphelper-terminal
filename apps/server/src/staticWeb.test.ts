@@ -42,6 +42,7 @@ function setup(webDir: string | undefined) {
     },
     poller: { setFast: () => {}, onFastOi: () => {} },
     stream: { onKline: () => {}, onStatus: () => {}, status: () => 'up' },
+    workspace: { get: () => ({}) as never, put: () => ({ status: 500, error: 'not used' }) },
     health: () => ({ ok: true, binance: { rest: true, ws: true }, proxy: false, symbols: 0, oiWindowMin: 15, weight: { used: 0, limit: 2400 }, oiHist: { used: 0, limit: 1000 }, sweep: { targetSec: 30, actualSec: 30 } }),
     flushMs: 0,
     allowedOrigins: ['http://127.0.0.1:5173', ...ownOrigins(8787)],

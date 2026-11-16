@@ -976,3 +976,133 @@ input:focus-visible,
     min-height: 130vh;
   }
 }
+
+/* ---- scalp checklist (Market Overview panel) ---- */
+.checklist {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.checklist-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.checklist-header h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.checklist-lean {
+  font-weight: 600;
+}
+.checklist-lean.lean-long {
+  color: var(--up);
+}
+.checklist-lean.lean-short {
+  color: var(--down);
+}
+.checklist-lean.lean-none {
+  color: var(--muted);
+  font-weight: 400;
+}
+.checklist-header .icon-button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+}
+.checklist-header .icon-button:hover {
+  color: var(--text);
+}
+.checklist-rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.checklist-stale {
+  opacity: 0.45;
+}
+.checklist-row {
+  display: grid;
+  grid-template-columns: 16px 110px 1fr;
+  gap: 6px;
+  padding: 2px 0;
+  white-space: nowrap;
+}
+.checklist-row.unavailable {
+  display: block;
+}
+.checklist-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.check-up {
+  color: var(--up);
+}
+.check-down {
+  color: var(--down);
+}
+.check-neutral,
+.check-cond {
+  color: var(--muted);
+}
+.checklist-empty {
+  flex: 1;
+  margin: 8px 0;
+}
+.checklist-footer {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+.checklist-dialog {
+  width: 380px;
+  max-height: calc(100vh - 48px);
+}
+.checklist-dialog-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  min-height: 0;
+}
+.checklist-dialog-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.checklist-dialog-row legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.checklist-dialog-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.checklist-dialog-row-actions button {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.checklist-dialog-row-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

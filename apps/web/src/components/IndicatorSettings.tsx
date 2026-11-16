@@ -32,12 +32,87 @@ function typedBars(input: InputSpec, value: unknown): number | null {
   return Math.min(input.max ?? Infinity, Math.max(input.min ?? 1, Math.round(n)));
 }
 
+/** Field values while editing. Numbers are kept as typed text so a field can be empty. */
+export type Draft = Record<string, string | number | boolean>;
+
+export function toDraft(inputs: InputSpec[], values: Params): Draft {
+  return Object.fromEntries(inputs.map((input) => [input.key, values[input.key] ?? input.default]));
+}
+
+/** Params from the fields, cleaned: out-of-range numbers are clamped, empty ones get the default. */
+export function fromDraft(inputs: InputSpec[], draft: Draft): Params {
+  const raw: Params = {};
+  for (const input of inputs) {
+    const value = draft[input.key];
+    if (input.type === 'int' || input.type === 'float') {
+      // An empty or unreadable field becomes NaN, which cleanParams replaces with the default.
+      raw[input.key] = value === '' ? Number.NaN : Number(value);
+    } else if (value !== undefined) {
+      raw[input.key] = value as string | boolean;
+    }
+  }
+  return cleanParams({ inputs }, raw);
+}
+
+/**
+ * The fields of a definition's inputs: shared by the indicator and checklist settings dialogs.
+ * Inputs with a group are put under its heading.
+ */
+export function ParamInputs({ inputs, draft, onChange, tf }: { inputs: InputSpec[]; draft: Draft; onChange: (key: string, value: string | boolean) => void; tf?: TimeframeId }) {
+  const formId = useId();
+  return (
+    <>
+      {inputs.map((input, index) => {
+        const id = `${formId}-${input.key}`;
+        const group = input.group && input.group !== inputs[index - 1]?.group ? input.group : null;
+        const bars = tf && input.key === 'divRight' ? typedBars(input, draft[input.key]) : null;
+        return (
+          <Fragment key={input.key}>
+            {group && <h3 className="dialog-group">{group}</h3>}
+            <div className="dialog-field">
+              <label htmlFor={id}>{input.label}</label>
+              {input.type === 'bool' ? (
+                <input id={id} type="checkbox" checked={Boolean(draft[input.key])} onChange={(e) => onChange(input.key, e.target.checked)} />
+              ) : input.type === 'source' ? (
+                <select id={id} value={String(draft[input.key])} onChange={(e) => onChange(input.key, e.target.value)}>
+                  {SOURCES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              ) : input.type === 'tf' ? (
+                <select id={id} value={String(draft[input.key])} onChange={(e) => onChange(input.key, e.target.value)}>
+                  {input.options.map((option) => (
+                    <option key={option} value={option}>
+                      {timeframeLabel(option)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={id}
+                  type="number"
+                  inputMode="decimal"
+                  min={input.min}
+                  max={input.max}
+                  step={input.step ?? (input.type === 'int' ? 1 : 'any')}
+                  value={String(draft[input.key])}
+                  onChange={(e) => onChange(input.key, e.target.value)}
+                />
+              )}
+            </div>
+            {bars !== null && tf && <p className="dialog-help">{confirmDelayText(bars, tf)}</p>}
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
 /** Settings of one indicator instance, generated from the definition's inputs. */
 export function IndicatorSettings({ def, params, tf, onApply, onClose }: Props) {
-  const formId = useId();
-  // Numbers are kept as typed text so a field can be empty while it is being edited.
-  const toDraft = (values: Params) => Object.fromEntries(def.inputs.map((input) => [input.key, values[input.key] ?? input.default])) as Record<string, string | number | boolean>;
-  const [draft, setDraft] = useState(() => toDraft(cleanParams(def, params)));
+  const [draft, setDraft] = useState(() => toDraft(def.inputs, cleanParams(def, params)));
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -50,17 +125,7 @@ export function IndicatorSettings({ def, params, tf, onApply, onClose }: Props) 
   const set = (key: string, value: string | boolean) => setDraft((d) => ({ ...d, [key]: value }));
 
   const apply = () => {
-    const raw: Params = {};
-    for (const input of def.inputs) {
-      const value = draft[input.key];
-      if (input.type === 'int' || input.type === 'float') {
-        // An empty or unreadable field becomes NaN, which cleanParams replaces with the default.
-        raw[input.key] = value === '' ? Number.NaN : Number(value);
-      } else {
-        raw[input.key] = value as string | boolean;
-      }
-    }
-    onApply(cleanParams(def, raw));
+    onApply(fromDraft(def.inputs, draft));
     onClose();
   };
 
@@ -79,52 +144,9 @@ export function IndicatorSettings({ def, params, tf, onApply, onClose }: Props) 
         }}
       >
         <h2>{def.name}</h2>
-        {def.inputs.map((input, index) => {
-          const id = `${formId}-${input.key}`;
-          const group = input.group && input.group !== def.inputs[index - 1]?.group ? input.group : null;
-          const bars = tf && input.key === 'divRight' ? typedBars(input, draft[input.key]) : null;
-          return (
-            <Fragment key={input.key}>
-              {group && <h3 className="dialog-group">{group}</h3>}
-              <div className="dialog-field">
-                <label htmlFor={id}>{input.label}</label>
-                {input.type === 'bool' ? (
-                  <input id={id} type="checkbox" checked={Boolean(draft[input.key])} onChange={(e) => set(input.key, e.target.checked)} />
-                ) : input.type === 'source' ? (
-                  <select id={id} value={String(draft[input.key])} onChange={(e) => set(input.key, e.target.value)}>
-                    {SOURCES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                ) : input.type === 'tf' ? (
-                  <select id={id} value={String(draft[input.key])} onChange={(e) => set(input.key, e.target.value)}>
-                    {input.options.map((option) => (
-                      <option key={option} value={option}>
-                        {timeframeLabel(option)}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    id={id}
-                    type="number"
-                    inputMode="decimal"
-                    min={input.min}
-                    max={input.max}
-                    step={input.step ?? (input.type === 'int' ? 1 : 'any')}
-                    value={String(draft[input.key])}
-                    onChange={(e) => set(input.key, e.target.value)}
-                  />
-                )}
-              </div>
-              {bars !== null && tf && <p className="dialog-help">{confirmDelayText(bars, tf)}</p>}
-            </Fragment>
-          );
-        })}
+        <ParamInputs inputs={def.inputs} draft={draft} onChange={set} tf={tf} />
         <div className="dialog-actions">
-          <button type="button" onClick={() => setDraft(toDraft(defaultParams(def)))}>
+          <button type="button" onClick={() => setDraft(toDraft(def.inputs, defaultParams(def)))}>
             Reset to defaults
           </button>
           <span className="spacer" />

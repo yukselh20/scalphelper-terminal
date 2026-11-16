@@ -1,0 +1,2025 @@
+[
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6366",
+  "longShortRatio": "1.7521",
+  "shortAccount": "0.3634",
+  "timestamp": 1794784200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6371",
+  "longShortRatio": "1.7558",
+  "shortAccount": "0.3629",
+  "timestamp": 1794784500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6366",
+  "longShortRatio": "1.7521",
+  "shortAccount": "0.3634",
+  "timestamp": 1794784800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7499",
+  "shortAccount": "0.3637",
+  "timestamp": 1794785100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7498",
+  "shortAccount": "0.3637",
+  "timestamp": 1794785400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7492",
+  "shortAccount": "0.3637",
+  "timestamp": 1794785700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6418",
+  "longShortRatio": "1.7916",
+  "shortAccount": "0.3582",
+  "timestamp": 1794786000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6416",
+  "longShortRatio": "1.7899",
+  "shortAccount": "0.3584",
+  "timestamp": 1794786300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6417",
+  "longShortRatio": "1.7906",
+  "shortAccount": "0.3583",
+  "timestamp": 1794786600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6416",
+  "longShortRatio": "1.7901",
+  "shortAccount": "0.3584",
+  "timestamp": 1794786900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6412",
+  "longShortRatio": "1.7873",
+  "shortAccount": "0.3588",
+  "timestamp": 1794787200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6405",
+  "longShortRatio": "1.7820",
+  "shortAccount": "0.3595",
+  "timestamp": 1794787500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6392",
+  "longShortRatio": "1.7713",
+  "shortAccount": "0.3608",
+  "timestamp": 1794787800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6394",
+  "longShortRatio": "1.7728",
+  "shortAccount": "0.3606",
+  "timestamp": 1794788100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6394",
+  "longShortRatio": "1.7733",
+  "shortAccount": "0.3606",
+  "timestamp": 1794788400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6395",
+  "longShortRatio": "1.7738",
+  "shortAccount": "0.3605",
+  "timestamp": 1794788700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6387",
+  "longShortRatio": "1.7679",
+  "shortAccount": "0.3613",
+  "timestamp": 1794789000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6381",
+  "longShortRatio": "1.7632",
+  "shortAccount": "0.3619",
+  "timestamp": 1794789300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6376",
+  "longShortRatio": "1.7597",
+  "shortAccount": "0.3624",
+  "timestamp": 1794789600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6366",
+  "longShortRatio": "1.7516",
+  "shortAccount": "0.3634",
+  "timestamp": 1794789900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7497",
+  "shortAccount": "0.3637",
+  "timestamp": 1794790200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6367",
+  "longShortRatio": "1.7529",
+  "shortAccount": "0.3633",
+  "timestamp": 1794790500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6370",
+  "longShortRatio": "1.7546",
+  "shortAccount": "0.3630",
+  "timestamp": 1794790800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6367",
+  "longShortRatio": "1.7524",
+  "shortAccount": "0.3633",
+  "timestamp": 1794791100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6364",
+  "longShortRatio": "1.7503",
+  "shortAccount": "0.3636",
+  "timestamp": 1794791400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6358",
+  "longShortRatio": "1.7461",
+  "shortAccount": "0.3642",
+  "timestamp": 1794791700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6356",
+  "longShortRatio": "1.7440",
+  "shortAccount": "0.3644",
+  "timestamp": 1794792000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7419",
+  "shortAccount": "0.3647",
+  "timestamp": 1794792300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6352",
+  "longShortRatio": "1.7412",
+  "shortAccount": "0.3648",
+  "timestamp": 1794792600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7377",
+  "shortAccount": "0.3653",
+  "timestamp": 1794792900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7373",
+  "shortAccount": "0.3653",
+  "timestamp": 1794793200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6339",
+  "longShortRatio": "1.7318",
+  "shortAccount": "0.3661",
+  "timestamp": 1794793500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6337",
+  "longShortRatio": "1.7301",
+  "shortAccount": "0.3663",
+  "timestamp": 1794793800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6340",
+  "longShortRatio": "1.7326",
+  "shortAccount": "0.3660",
+  "timestamp": 1794794100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6381",
+  "longShortRatio": "1.7630",
+  "shortAccount": "0.3619",
+  "timestamp": 1794794400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6381",
+  "longShortRatio": "1.7634",
+  "shortAccount": "0.3619",
+  "timestamp": 1794794700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6385",
+  "longShortRatio": "1.7663",
+  "shortAccount": "0.3615",
+  "timestamp": 1794795000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6387",
+  "longShortRatio": "1.7679",
+  "shortAccount": "0.3613",
+  "timestamp": 1794795300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6389",
+  "longShortRatio": "1.7693",
+  "shortAccount": "0.3611",
+  "timestamp": 1794795600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6384",
+  "longShortRatio": "1.7651",
+  "shortAccount": "0.3616",
+  "timestamp": 1794795900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6386",
+  "longShortRatio": "1.7669",
+  "shortAccount": "0.3614",
+  "timestamp": 1794796200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6382",
+  "longShortRatio": "1.7641",
+  "shortAccount": "0.3618",
+  "timestamp": 1794796500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6371",
+  "longShortRatio": "1.7554",
+  "shortAccount": "0.3629",
+  "timestamp": 1794796800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6375",
+  "longShortRatio": "1.7583",
+  "shortAccount": "0.3625",
+  "timestamp": 1794797100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6370",
+  "longShortRatio": "1.7548",
+  "shortAccount": "0.3630",
+  "timestamp": 1794797400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6358",
+  "longShortRatio": "1.7457",
+  "shortAccount": "0.3642",
+  "timestamp": 1794797700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7386",
+  "shortAccount": "0.3652",
+  "timestamp": 1794798000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7375",
+  "shortAccount": "0.3653",
+  "timestamp": 1794798300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6345",
+  "longShortRatio": "1.7362",
+  "shortAccount": "0.3655",
+  "timestamp": 1794798600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7384",
+  "shortAccount": "0.3652",
+  "timestamp": 1794798900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7376",
+  "shortAccount": "0.3653",
+  "timestamp": 1794799200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7378",
+  "shortAccount": "0.3653",
+  "timestamp": 1794799500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7391",
+  "shortAccount": "0.3651",
+  "timestamp": 1794799800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6346",
+  "longShortRatio": "1.7367",
+  "shortAccount": "0.3654",
+  "timestamp": 1794800100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6344",
+  "longShortRatio": "1.7350",
+  "shortAccount": "0.3656",
+  "timestamp": 1794800400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6343",
+  "longShortRatio": "1.7344",
+  "shortAccount": "0.3657",
+  "timestamp": 1794800700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6343",
+  "longShortRatio": "1.7344",
+  "shortAccount": "0.3657",
+  "timestamp": 1794801000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6342",
+  "longShortRatio": "1.7339",
+  "shortAccount": "0.3658",
+  "timestamp": 1794801300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6338",
+  "longShortRatio": "1.7307",
+  "shortAccount": "0.3662",
+  "timestamp": 1794801600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6339",
+  "longShortRatio": "1.7317",
+  "shortAccount": "0.3661",
+  "timestamp": 1794801900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6345",
+  "longShortRatio": "1.7361",
+  "shortAccount": "0.3655",
+  "timestamp": 1794802200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7378",
+  "shortAccount": "0.3653",
+  "timestamp": 1794802500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7379",
+  "shortAccount": "0.3652",
+  "timestamp": 1794802800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6341",
+  "longShortRatio": "1.7331",
+  "shortAccount": "0.3659",
+  "timestamp": 1794803100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6341",
+  "longShortRatio": "1.7330",
+  "shortAccount": "0.3659",
+  "timestamp": 1794803400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6343",
+  "longShortRatio": "1.7346",
+  "shortAccount": "0.3657",
+  "timestamp": 1794803700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6345",
+  "longShortRatio": "1.7357",
+  "shortAccount": "0.3655",
+  "timestamp": 1794804000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7386",
+  "shortAccount": "0.3652",
+  "timestamp": 1794804300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7377",
+  "shortAccount": "0.3653",
+  "timestamp": 1794804600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7393",
+  "shortAccount": "0.3651",
+  "timestamp": 1794804900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6351",
+  "longShortRatio": "1.7408",
+  "shortAccount": "0.3649",
+  "timestamp": 1794805200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6356",
+  "longShortRatio": "1.7442",
+  "shortAccount": "0.3644",
+  "timestamp": 1794805500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6354",
+  "longShortRatio": "1.7426",
+  "shortAccount": "0.3646",
+  "timestamp": 1794805800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6356",
+  "longShortRatio": "1.7443",
+  "shortAccount": "0.3644",
+  "timestamp": 1794806100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7422",
+  "shortAccount": "0.3647",
+  "timestamp": 1794806400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7435",
+  "shortAccount": "0.3645",
+  "timestamp": 1794806700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6358",
+  "longShortRatio": "1.7459",
+  "shortAccount": "0.3642",
+  "timestamp": 1794807000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6360",
+  "longShortRatio": "1.7474",
+  "shortAccount": "0.3640",
+  "timestamp": 1794807300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6352",
+  "longShortRatio": "1.7410",
+  "shortAccount": "0.3648",
+  "timestamp": 1794807600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7385",
+  "shortAccount": "0.3652",
+  "timestamp": 1794807900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7387",
+  "shortAccount": "0.3651",
+  "timestamp": 1794808200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6320",
+  "longShortRatio": "1.7172",
+  "shortAccount": "0.3680",
+  "timestamp": 1794808500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6332",
+  "longShortRatio": "1.7265",
+  "shortAccount": "0.3668",
+  "timestamp": 1794808800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6334",
+  "longShortRatio": "1.7280",
+  "shortAccount": "0.3666",
+  "timestamp": 1794809100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6335",
+  "longShortRatio": "1.7284",
+  "shortAccount": "0.3665",
+  "timestamp": 1794809400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7379",
+  "shortAccount": "0.3652",
+  "timestamp": 1794809700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6352",
+  "longShortRatio": "1.7410",
+  "shortAccount": "0.3648",
+  "timestamp": 1794810000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7420",
+  "shortAccount": "0.3647",
+  "timestamp": 1794810300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7423",
+  "shortAccount": "0.3647",
+  "timestamp": 1794810600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6350",
+  "longShortRatio": "1.7396",
+  "shortAccount": "0.3650",
+  "timestamp": 1794810900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7438",
+  "shortAccount": "0.3645",
+  "timestamp": 1794811200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6354",
+  "longShortRatio": "1.7427",
+  "shortAccount": "0.3646",
+  "timestamp": 1794811500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7432",
+  "shortAccount": "0.3645",
+  "timestamp": 1794811800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6356",
+  "longShortRatio": "1.7439",
+  "shortAccount": "0.3644",
+  "timestamp": 1794812100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7433",
+  "shortAccount": "0.3645",
+  "timestamp": 1794812400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7432",
+  "shortAccount": "0.3645",
+  "timestamp": 1794812700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7432",
+  "shortAccount": "0.3645",
+  "timestamp": 1794813000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6350",
+  "longShortRatio": "1.7397",
+  "shortAccount": "0.3650",
+  "timestamp": 1794813300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6352",
+  "longShortRatio": "1.7416",
+  "shortAccount": "0.3648",
+  "timestamp": 1794813600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7420",
+  "shortAccount": "0.3647",
+  "timestamp": 1794813900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7437",
+  "shortAccount": "0.3645",
+  "timestamp": 1794814200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6358",
+  "longShortRatio": "1.7457",
+  "shortAccount": "0.3642",
+  "timestamp": 1794814500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7420",
+  "shortAccount": "0.3647",
+  "timestamp": 1794814800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6354",
+  "longShortRatio": "1.7430",
+  "shortAccount": "0.3646",
+  "timestamp": 1794815100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7384",
+  "shortAccount": "0.3652",
+  "timestamp": 1794815400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7372",
+  "shortAccount": "0.3653",
+  "timestamp": 1794815700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6351",
+  "longShortRatio": "1.7403",
+  "shortAccount": "0.3649",
+  "timestamp": 1794816000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6359",
+  "longShortRatio": "1.7466",
+  "shortAccount": "0.3641",
+  "timestamp": 1794816300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6381",
+  "longShortRatio": "1.7631",
+  "shortAccount": "0.3619",
+  "timestamp": 1794816600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6386",
+  "longShortRatio": "1.7673",
+  "shortAccount": "0.3614",
+  "timestamp": 1794816900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6396",
+  "longShortRatio": "1.7746",
+  "shortAccount": "0.3604",
+  "timestamp": 1794817200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6400",
+  "longShortRatio": "1.7781",
+  "shortAccount": "0.3600",
+  "timestamp": 1794817500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6399",
+  "longShortRatio": "1.7768",
+  "shortAccount": "0.3601",
+  "timestamp": 1794817800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6399",
+  "longShortRatio": "1.7773",
+  "shortAccount": "0.3601",
+  "timestamp": 1794818100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6401",
+  "longShortRatio": "1.7782",
+  "shortAccount": "0.3599",
+  "timestamp": 1794818400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6401",
+  "longShortRatio": "1.7785",
+  "shortAccount": "0.3599",
+  "timestamp": 1794818700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6404",
+  "longShortRatio": "1.7805",
+  "shortAccount": "0.3596",
+  "timestamp": 1794819000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6404",
+  "longShortRatio": "1.7808",
+  "shortAccount": "0.3596",
+  "timestamp": 1794819300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6402",
+  "longShortRatio": "1.7796",
+  "shortAccount": "0.3598",
+  "timestamp": 1794819600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6392",
+  "longShortRatio": "1.7714",
+  "shortAccount": "0.3608",
+  "timestamp": 1794819900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6387",
+  "longShortRatio": "1.7678",
+  "shortAccount": "0.3613",
+  "timestamp": 1794820200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7494",
+  "shortAccount": "0.3637",
+  "timestamp": 1794820500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6377",
+  "longShortRatio": "1.7601",
+  "shortAccount": "0.3623",
+  "timestamp": 1794820800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6384",
+  "longShortRatio": "1.7654",
+  "shortAccount": "0.3616",
+  "timestamp": 1794821100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6385",
+  "longShortRatio": "1.7662",
+  "shortAccount": "0.3615",
+  "timestamp": 1794821400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6387",
+  "longShortRatio": "1.7674",
+  "shortAccount": "0.3613",
+  "timestamp": 1794821700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6383",
+  "longShortRatio": "1.7650",
+  "shortAccount": "0.3617",
+  "timestamp": 1794822000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6382",
+  "longShortRatio": "1.7642",
+  "shortAccount": "0.3618",
+  "timestamp": 1794822300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6371",
+  "longShortRatio": "1.7559",
+  "shortAccount": "0.3629",
+  "timestamp": 1794822600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6368",
+  "longShortRatio": "1.7534",
+  "shortAccount": "0.3632",
+  "timestamp": 1794822900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6351",
+  "longShortRatio": "1.7402",
+  "shortAccount": "0.3649",
+  "timestamp": 1794823200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7379",
+  "shortAccount": "0.3652",
+  "timestamp": 1794823500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7387",
+  "shortAccount": "0.3651",
+  "timestamp": 1794823800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7378",
+  "shortAccount": "0.3653",
+  "timestamp": 1794824100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6350",
+  "longShortRatio": "1.7394",
+  "shortAccount": "0.3650",
+  "timestamp": 1794824400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7389",
+  "shortAccount": "0.3651",
+  "timestamp": 1794824700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6346",
+  "longShortRatio": "1.7368",
+  "shortAccount": "0.3654",
+  "timestamp": 1794825000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7378",
+  "shortAccount": "0.3653",
+  "timestamp": 1794825300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7381",
+  "shortAccount": "0.3652",
+  "timestamp": 1794825600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7376",
+  "shortAccount": "0.3653",
+  "timestamp": 1794825900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7376",
+  "shortAccount": "0.3653",
+  "timestamp": 1794826200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6346",
+  "longShortRatio": "1.7369",
+  "shortAccount": "0.3654",
+  "timestamp": 1794826500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6348",
+  "longShortRatio": "1.7384",
+  "shortAccount": "0.3652",
+  "timestamp": 1794826800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6352",
+  "longShortRatio": "1.7409",
+  "shortAccount": "0.3648",
+  "timestamp": 1794827100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7438",
+  "shortAccount": "0.3645",
+  "timestamp": 1794827400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6356",
+  "longShortRatio": "1.7441",
+  "shortAccount": "0.3644",
+  "timestamp": 1794827700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6351",
+  "longShortRatio": "1.7408",
+  "shortAccount": "0.3649",
+  "timestamp": 1794828000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7391",
+  "shortAccount": "0.3651",
+  "timestamp": 1794828300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6350",
+  "longShortRatio": "1.7396",
+  "shortAccount": "0.3650",
+  "timestamp": 1794828600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6355",
+  "longShortRatio": "1.7436",
+  "shortAccount": "0.3645",
+  "timestamp": 1794828900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6352",
+  "longShortRatio": "1.7412",
+  "shortAccount": "0.3648",
+  "timestamp": 1794829200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6350",
+  "longShortRatio": "1.7395",
+  "shortAccount": "0.3650",
+  "timestamp": 1794829500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6354",
+  "longShortRatio": "1.7429",
+  "shortAccount": "0.3646",
+  "timestamp": 1794829800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6354",
+  "longShortRatio": "1.7425",
+  "shortAccount": "0.3646",
+  "timestamp": 1794830100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6354",
+  "longShortRatio": "1.7431",
+  "shortAccount": "0.3646",
+  "timestamp": 1794830400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7499",
+  "shortAccount": "0.3637",
+  "timestamp": 1794830700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7492",
+  "shortAccount": "0.3637",
+  "timestamp": 1794831000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6378",
+  "longShortRatio": "1.7608",
+  "shortAccount": "0.3622",
+  "timestamp": 1794831300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6378",
+  "longShortRatio": "1.7607",
+  "shortAccount": "0.3622",
+  "timestamp": 1794831600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6375",
+  "longShortRatio": "1.7583",
+  "shortAccount": "0.3625",
+  "timestamp": 1794831900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6378",
+  "longShortRatio": "1.7606",
+  "shortAccount": "0.3622",
+  "timestamp": 1794832200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6374",
+  "longShortRatio": "1.7579",
+  "shortAccount": "0.3626",
+  "timestamp": 1794832500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6383",
+  "longShortRatio": "1.7644",
+  "shortAccount": "0.3617",
+  "timestamp": 1794832800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6382",
+  "longShortRatio": "1.7638",
+  "shortAccount": "0.3618",
+  "timestamp": 1794833100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6399",
+  "longShortRatio": "1.7771",
+  "shortAccount": "0.3601",
+  "timestamp": 1794833400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6374",
+  "longShortRatio": "1.7581",
+  "shortAccount": "0.3626",
+  "timestamp": 1794833700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6373",
+  "longShortRatio": "1.7571",
+  "shortAccount": "0.3627",
+  "timestamp": 1794834000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6372",
+  "longShortRatio": "1.7562",
+  "shortAccount": "0.3628",
+  "timestamp": 1794834300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6370",
+  "longShortRatio": "1.7547",
+  "shortAccount": "0.3630",
+  "timestamp": 1794834600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6380",
+  "longShortRatio": "1.7624",
+  "shortAccount": "0.3620",
+  "timestamp": 1794834900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6377",
+  "longShortRatio": "1.7598",
+  "shortAccount": "0.3623",
+  "timestamp": 1794835200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6372",
+  "longShortRatio": "1.7562",
+  "shortAccount": "0.3628",
+  "timestamp": 1794835500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6371",
+  "longShortRatio": "1.7558",
+  "shortAccount": "0.3629",
+  "timestamp": 1794835800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6365",
+  "longShortRatio": "1.7507",
+  "shortAccount": "0.3635",
+  "timestamp": 1794836100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6361",
+  "longShortRatio": "1.7477",
+  "shortAccount": "0.3639",
+  "timestamp": 1794836400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6366",
+  "longShortRatio": "1.7517",
+  "shortAccount": "0.3634",
+  "timestamp": 1794836700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6363",
+  "longShortRatio": "1.7494",
+  "shortAccount": "0.3637",
+  "timestamp": 1794837000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6369",
+  "longShortRatio": "1.7539",
+  "shortAccount": "0.3631",
+  "timestamp": 1794837300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6370",
+  "longShortRatio": "1.7545",
+  "shortAccount": "0.3630",
+  "timestamp": 1794837600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6373",
+  "longShortRatio": "1.7573",
+  "shortAccount": "0.3627",
+  "timestamp": 1794837900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6374",
+  "longShortRatio": "1.7576",
+  "shortAccount": "0.3626",
+  "timestamp": 1794838200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6380",
+  "longShortRatio": "1.7622",
+  "shortAccount": "0.3620",
+  "timestamp": 1794838500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6434",
+  "longShortRatio": "1.8046",
+  "shortAccount": "0.3566",
+  "timestamp": 1794838800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6431",
+  "longShortRatio": "1.8018",
+  "shortAccount": "0.3569",
+  "timestamp": 1794839100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6425",
+  "longShortRatio": "1.7970",
+  "shortAccount": "0.3575",
+  "timestamp": 1794839400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6422",
+  "longShortRatio": "1.7947",
+  "shortAccount": "0.3578",
+  "timestamp": 1794839700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6395",
+  "longShortRatio": "1.7739",
+  "shortAccount": "0.3605",
+  "timestamp": 1794840000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7376",
+  "shortAccount": "0.3653",
+  "timestamp": 1794840300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6379",
+  "longShortRatio": "1.7614",
+  "shortAccount": "0.3621",
+  "timestamp": 1794840600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6380",
+  "longShortRatio": "1.7624",
+  "shortAccount": "0.3620",
+  "timestamp": 1794840900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6413",
+  "longShortRatio": "1.7876",
+  "shortAccount": "0.3587",
+  "timestamp": 1794841200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6414",
+  "longShortRatio": "1.7883",
+  "shortAccount": "0.3586",
+  "timestamp": 1794841500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6404",
+  "longShortRatio": "1.7806",
+  "shortAccount": "0.3596",
+  "timestamp": 1794841800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6390",
+  "longShortRatio": "1.7704",
+  "shortAccount": "0.3610",
+  "timestamp": 1794842100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6357",
+  "longShortRatio": "1.7453",
+  "shortAccount": "0.3643",
+  "timestamp": 1794842400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6372",
+  "longShortRatio": "1.7563",
+  "shortAccount": "0.3628",
+  "timestamp": 1794842700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6362",
+  "longShortRatio": "1.7488",
+  "shortAccount": "0.3638",
+  "timestamp": 1794843000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7422",
+  "shortAccount": "0.3647",
+  "timestamp": 1794843300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7391",
+  "shortAccount": "0.3651",
+  "timestamp": 1794843600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6320",
+  "longShortRatio": "1.7172",
+  "shortAccount": "0.3680",
+  "timestamp": 1794843900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6343",
+  "longShortRatio": "1.7349",
+  "shortAccount": "0.3657",
+  "timestamp": 1794844200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6337",
+  "longShortRatio": "1.7303",
+  "shortAccount": "0.3663",
+  "timestamp": 1794844500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6340",
+  "longShortRatio": "1.7325",
+  "shortAccount": "0.3660",
+  "timestamp": 1794844800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6343",
+  "longShortRatio": "1.7347",
+  "shortAccount": "0.3657",
+  "timestamp": 1794845100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6349",
+  "longShortRatio": "1.7387",
+  "shortAccount": "0.3651",
+  "timestamp": 1794845400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6351",
+  "longShortRatio": "1.7404",
+  "shortAccount": "0.3649",
+  "timestamp": 1794845700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6353",
+  "longShortRatio": "1.7417",
+  "shortAccount": "0.3647",
+  "timestamp": 1794846000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6358",
+  "longShortRatio": "1.7459",
+  "shortAccount": "0.3642",
+  "timestamp": 1794846300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6360",
+  "longShortRatio": "1.7474",
+  "shortAccount": "0.3640",
+  "timestamp": 1794846600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6362",
+  "longShortRatio": "1.7491",
+  "shortAccount": "0.3638",
+  "timestamp": 1794846900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6369",
+  "longShortRatio": "1.7539",
+  "shortAccount": "0.3631",
+  "timestamp": 1794847200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6370",
+  "longShortRatio": "1.7548",
+  "shortAccount": "0.3630",
+  "timestamp": 1794847500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6376",
+  "longShortRatio": "1.7593",
+  "shortAccount": "0.3624",
+  "timestamp": 1794847800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6378",
+  "longShortRatio": "1.7610",
+  "shortAccount": "0.3622",
+  "timestamp": 1794848100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6375",
+  "longShortRatio": "1.7584",
+  "shortAccount": "0.3625",
+  "timestamp": 1794848400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6367",
+  "longShortRatio": "1.7526",
+  "shortAccount": "0.3633",
+  "timestamp": 1794848700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6366",
+  "longShortRatio": "1.7515",
+  "shortAccount": "0.3634",
+  "timestamp": 1794849000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6359",
+  "longShortRatio": "1.7462",
+  "shortAccount": "0.3641",
+  "timestamp": 1794849300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6367",
+  "longShortRatio": "1.7526",
+  "shortAccount": "0.3633",
+  "timestamp": 1794849600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6368",
+  "longShortRatio": "1.7532",
+  "shortAccount": "0.3632",
+  "timestamp": 1794849900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6369",
+  "longShortRatio": "1.7541",
+  "shortAccount": "0.3631",
+  "timestamp": 1794850200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6368",
+  "longShortRatio": "1.7530",
+  "shortAccount": "0.3632",
+  "timestamp": 1794850500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6370",
+  "longShortRatio": "1.7546",
+  "shortAccount": "0.3630",
+  "timestamp": 1794850800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6365",
+  "longShortRatio": "1.7508",
+  "shortAccount": "0.3635",
+  "timestamp": 1794851100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6368",
+  "longShortRatio": "1.7535",
+  "shortAccount": "0.3632",
+  "timestamp": 1794851400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6368",
+  "longShortRatio": "1.7530",
+  "shortAccount": "0.3632",
+  "timestamp": 1794851700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6368",
+  "longShortRatio": "1.7530",
+  "shortAccount": "0.3632",
+  "timestamp": 1794852000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6373",
+  "longShortRatio": "1.7569",
+  "shortAccount": "0.3627",
+  "timestamp": 1794852300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6371",
+  "longShortRatio": "1.7555",
+  "shortAccount": "0.3629",
+  "timestamp": 1794852600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6373",
+  "longShortRatio": "1.7572",
+  "shortAccount": "0.3627",
+  "timestamp": 1794852900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6374",
+  "longShortRatio": "1.7575",
+  "shortAccount": "0.3626",
+  "timestamp": 1794853200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6376",
+  "longShortRatio": "1.7595",
+  "shortAccount": "0.3624",
+  "timestamp": 1794853500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6374",
+  "longShortRatio": "1.7581",
+  "shortAccount": "0.3626",
+  "timestamp": 1794853800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6376",
+  "longShortRatio": "1.7591",
+  "shortAccount": "0.3624",
+  "timestamp": 1794854100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6379",
+  "longShortRatio": "1.7617",
+  "shortAccount": "0.3621",
+  "timestamp": 1794854400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6378",
+  "longShortRatio": "1.7606",
+  "shortAccount": "0.3622",
+  "timestamp": 1794854700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6379",
+  "longShortRatio": "1.7620",
+  "shortAccount": "0.3621",
+  "timestamp": 1794855000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6388",
+  "longShortRatio": "1.7688",
+  "shortAccount": "0.3612",
+  "timestamp": 1794855300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6391",
+  "longShortRatio": "1.7710",
+  "shortAccount": "0.3609",
+  "timestamp": 1794855600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6389",
+  "longShortRatio": "1.7694",
+  "shortAccount": "0.3611",
+  "timestamp": 1794855900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6388",
+  "longShortRatio": "1.7685",
+  "shortAccount": "0.3612",
+  "timestamp": 1794856200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6386",
+  "longShortRatio": "1.7668",
+  "shortAccount": "0.3614",
+  "timestamp": 1794856500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6388",
+  "longShortRatio": "1.7684",
+  "shortAccount": "0.3612",
+  "timestamp": 1794856800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6389",
+  "longShortRatio": "1.7695",
+  "shortAccount": "0.3611",
+  "timestamp": 1794857100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6393",
+  "longShortRatio": "1.7721",
+  "shortAccount": "0.3607",
+  "timestamp": 1794857400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6391",
+  "longShortRatio": "1.7705",
+  "shortAccount": "0.3609",
+  "timestamp": 1794857700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6391",
+  "longShortRatio": "1.7705",
+  "shortAccount": "0.3609",
+  "timestamp": 1794858000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6393",
+  "longShortRatio": "1.7724",
+  "shortAccount": "0.3607",
+  "timestamp": 1794858300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6383",
+  "longShortRatio": "1.7646",
+  "shortAccount": "0.3617",
+  "timestamp": 1794858600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6378",
+  "longShortRatio": "1.7609",
+  "shortAccount": "0.3622",
+  "timestamp": 1794858900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6376",
+  "longShortRatio": "1.7595",
+  "shortAccount": "0.3624",
+  "timestamp": 1794859200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6376",
+  "longShortRatio": "1.7597",
+  "shortAccount": "0.3624",
+  "timestamp": 1794859500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6377",
+  "longShortRatio": "1.7605",
+  "shortAccount": "0.3623",
+  "timestamp": 1794859800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6379",
+  "longShortRatio": "1.7618",
+  "shortAccount": "0.3621",
+  "timestamp": 1794860100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6376",
+  "longShortRatio": "1.7597",
+  "shortAccount": "0.3624",
+  "timestamp": 1794860400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6382",
+  "longShortRatio": "1.7636",
+  "shortAccount": "0.3618",
+  "timestamp": 1794860700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6399",
+  "longShortRatio": "1.7771",
+  "shortAccount": "0.3601",
+  "timestamp": 1794861000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6397",
+  "longShortRatio": "1.7755",
+  "shortAccount": "0.3603",
+  "timestamp": 1794861300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6389",
+  "longShortRatio": "1.7690",
+  "shortAccount": "0.3611",
+  "timestamp": 1794861600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6368",
+  "longShortRatio": "1.7533",
+  "shortAccount": "0.3632",
+  "timestamp": 1794861900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6369",
+  "longShortRatio": "1.7544",
+  "shortAccount": "0.3631",
+  "timestamp": 1794862200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6359",
+  "longShortRatio": "1.7466",
+  "shortAccount": "0.3641",
+  "timestamp": 1794862500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6365",
+  "longShortRatio": "1.7509",
+  "shortAccount": "0.3635",
+  "timestamp": 1794862800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6375",
+  "longShortRatio": "1.7583",
+  "shortAccount": "0.3625",
+  "timestamp": 1794863100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6364",
+  "longShortRatio": "1.7503",
+  "shortAccount": "0.3636",
+  "timestamp": 1794863400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6379",
+  "longShortRatio": "1.7615",
+  "shortAccount": "0.3621",
+  "timestamp": 1794863700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6379",
+  "longShortRatio": "1.7613",
+  "shortAccount": "0.3621",
+  "timestamp": 1794864000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6371",
+  "longShortRatio": "1.7555",
+  "shortAccount": "0.3629",
+  "timestamp": 1794864300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6365",
+  "longShortRatio": "1.7507",
+  "shortAccount": "0.3635",
+  "timestamp": 1794864600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6364",
+  "longShortRatio": "1.7501",
+  "shortAccount": "0.3636",
+  "timestamp": 1794864900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6361",
+  "longShortRatio": "1.7484",
+  "shortAccount": "0.3639",
+  "timestamp": 1794865200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6360",
+  "longShortRatio": "1.7474",
+  "shortAccount": "0.3640",
+  "timestamp": 1794865500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6361",
+  "longShortRatio": "1.7477",
+  "shortAccount": "0.3639",
+  "timestamp": 1794865800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6362",
+  "longShortRatio": "1.7489",
+  "shortAccount": "0.3638",
+  "timestamp": 1794866100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6359",
+  "longShortRatio": "1.7464",
+  "shortAccount": "0.3641",
+  "timestamp": 1794866400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6358",
+  "longShortRatio": "1.7456",
+  "shortAccount": "0.3642",
+  "timestamp": 1794866700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6361",
+  "longShortRatio": "1.7480",
+  "shortAccount": "0.3639",
+  "timestamp": 1794867000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6359",
+  "longShortRatio": "1.7464",
+  "shortAccount": "0.3641",
+  "timestamp": 1794867300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6350",
+  "longShortRatio": "1.7399",
+  "shortAccount": "0.3650",
+  "timestamp": 1794867600000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6347",
+  "longShortRatio": "1.7372",
+  "shortAccount": "0.3653",
+  "timestamp": 1794867900000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6341",
+  "longShortRatio": "1.7333",
+  "shortAccount": "0.3659",
+  "timestamp": 1794868200000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6339",
+  "longShortRatio": "1.7318",
+  "shortAccount": "0.3661",
+  "timestamp": 1794868500000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6330",
+  "longShortRatio": "1.7248",
+  "shortAccount": "0.3670",
+  "timestamp": 1794868800000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6328",
+  "longShortRatio": "1.7233",
+  "shortAccount": "0.3672",
+  "timestamp": 1794869100000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6322",
+  "longShortRatio": "1.7191",
+  "shortAccount": "0.3678",
+  "timestamp": 1794869400000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6317",
+  "longShortRatio": "1.7152",
+  "shortAccount": "0.3683",
+  "timestamp": 1794869700000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6320",
+  "longShortRatio": "1.7176",
+  "shortAccount": "0.3680",
+  "timestamp": 1794870000000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6336",
+  "longShortRatio": "1.7290",
+  "shortAccount": "0.3664",
+  "timestamp": 1794870300000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "longAccount": "0.6329",
+  "longShortRatio": "1.7243",
+  "shortAccount": "0.3671",
+  "timestamp": 1794870600000
+ }
+]

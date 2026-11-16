@@ -10,6 +10,7 @@ import { Budget } from './budget';
 import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
 import { loadConfig, redactUrl } from './config';
+import { loadEnvFile } from './env';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
 import { ReconnectingSocket } from './reconnectingSocket';
@@ -20,6 +21,8 @@ import { WorkspaceStore } from './workspaceStore';
 
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 
+// `<repo>/.env` (gitignored) may hold settings such as COINGECKO_API_KEY; real variables win.
+loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)), process.env);
 const config = loadConfig(process.env);
 // Every Binance REST call goes through the budget, which keeps us under Binance's limits and
 // makes background work wait before the coin on screen ever has to.

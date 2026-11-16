@@ -31,6 +31,14 @@ describe('costOf', () => {
     expect(costOf('/fapi/v1/fundingInfo')).toEqual({ budget: 'weight', weight: 0 });
   });
 
+  it('charges the depth snapshot by its limit tiers', () => {
+    const w = (limit: number) => costOf('/fapi/v1/depth', { symbol: 'BTCUSDT', limit });
+    expect([5, 50].map(w)).toEqual([{ budget: 'weight', weight: 2 }, { budget: 'weight', weight: 2 }]);
+    expect([51, 100].map(w)).toEqual([{ budget: 'weight', weight: 5 }, { budget: 'weight', weight: 5 }]);
+    expect([101, 500].map(w)).toEqual([{ budget: 'weight', weight: 10 }, { budget: 'weight', weight: 10 }]);
+    expect(w(1000)).toEqual({ budget: 'weight', weight: 20 });
+  });
+
   it('charges an unknown fapi path 1', () => {
     expect(costOf('/fapi/v1/somethingNew')).toEqual({ budget: 'weight', weight: 1 });
   });

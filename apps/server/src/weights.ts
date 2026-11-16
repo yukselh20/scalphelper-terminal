@@ -23,8 +23,22 @@ const FIXED: Record<string, number> = {
 
 const KLINE_DEFAULT_LIMIT = 500;
 
+/** Binance's documented tiers for `/fapi/v1/depth` (live: limit 1000 cost 20 on 2026-11-17). */
+export function depthWeight(limit: number): number {
+  if (limit <= 50) return 2;
+  if (limit <= 100) return 5;
+  if (limit <= 500) return 10;
+  return 20;
+}
+
+const DEPTH_DEFAULT_LIMIT = 500;
+
 export function costOf(path: string, params?: Record<string, string | number>): Cost {
   if (path.startsWith('/futures/data/')) return { budget: 'oiHist' };
+  if (path === '/fapi/v1/depth') {
+    const limit = Number(params?.limit ?? DEPTH_DEFAULT_LIMIT);
+    return { budget: 'weight', weight: depthWeight(Number.isFinite(limit) ? limit : DEPTH_DEFAULT_LIMIT) };
+  }
   if (path === '/fapi/v1/klines') {
     const limit = Number(params?.limit ?? KLINE_DEFAULT_LIMIT);
     return { budget: 'weight', weight: klineWeight(Number.isFinite(limit) ? limit : KLINE_DEFAULT_LIMIT) };

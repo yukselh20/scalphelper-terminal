@@ -108,7 +108,7 @@ export class WorkspaceStore {
       this.write(next);
     } catch (err) {
       this.opts.log(`Workspace: could not write ${FILE}: ${(err as Error).message}`);
-      return { status: 500, error: 'The workspace could not be written to disk. It will be saved on the next try.' };
+      return { status: 500, error: 'the data folder could not be written to' };
     }
     this.current = next;
     this.diskGood = true;

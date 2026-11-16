@@ -157,7 +157,7 @@ describe('WorkspaceStore', () => {
     store.load();
     const current = store.get();
     const result = store.put(json(edited(1, 'B_PERP')));
-    expect(result.status).toBe(500);
+    expect(result).toEqual({ status: 500, error: 'the data folder could not be written to' });
     expect(attempts).toBe(4);
     expect(store.get()).toEqual(current);
     expect(readFileSync(path('workspace.json'), 'utf8')).toBe(before);

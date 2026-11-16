@@ -5,6 +5,7 @@ export * from './format';
 export * from './indicators/types';
 export * from './indicators/math';
 export * from './indicators/registry';
+export * from './indicators/divergence';
 export * from './workspace';
 export * from './workspaceFile';
 export * from './lists';

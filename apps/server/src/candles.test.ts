@@ -1,6 +1,6 @@
 import { TIMEFRAMES } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import { CandleService, forwardFillOi, parseKlines } from './candles';
+import { CandleService, forwardFillOi, oiAtClose, parseKlines } from './candles';
 import { Budget } from './budget';
 import { loadConfig } from './config';
 import { fixture } from './testFixtures';
@@ -19,6 +19,19 @@ describe('parseKlines', () => {
   it('skips malformed rows and tolerates non-arrays', () => {
     expect(parseKlines([['x'], null as any, klines[0]!])).toHaveLength(1);
     expect(parseKlines({ msg: 'error' } as any)).toEqual([]);
+  });
+});
+
+describe('oiAtClose', () => {
+  it('gives each candle only a point from its own span, so a hole in the history stays a hole', () => {
+    const points = [{ tMs: 300_000, oi: 1 }, { tMs: 900_000, oi: 3 }];
+    expect(oiAtClose([0, 300, 600, 900], 300, points)).toEqual([{ t: 0, oi: 1 }, { t: 600, oi: 3 }]);
+  });
+
+  it('takes the newest point after the open and up to the close, never the one at the open', () => {
+    const points = [{ tMs: 0, oi: 9 }, { tMs: 100_000, oi: 1 }, { tMs: 300_000, oi: 2 }];
+    expect(oiAtClose([0], 300, points)).toEqual([{ t: 0, oi: 2 }]);
+    expect(oiAtClose([300], 300, points)).toEqual([]);
   });
 });
 

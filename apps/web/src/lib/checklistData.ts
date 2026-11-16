@@ -30,13 +30,17 @@ const RETRY_MS = 3000;
 const RETRY_MAX_MS = 30_000;
 /** Least wait after the server says the OI-history limit leaves no room. */
 const LIMIT_RETRY_MIN_MS = 5000;
+/** First wait before asking again for the OI point of a bar that just closed; it doubles each time. */
+const OI_WAIT_MS = 10_000;
+/** Asks for that point at most this many times, then the row says there is no OI for the window. */
+const OI_WAIT_TRIES = 3;
 
 type FetchNeed = Exclude<Need, { kind: 'row' }>;
 
 const pathOf = (symbolId: string, need: FetchNeed) =>
   need.kind === 'candles'
     ? `/api/v1/candles?symbol=${encodeURIComponent(symbolId)}&interval=${need.tf}&limit=${FIRST_LOAD_BARS}&bg=1`
-    : `/api/v1/oi-history?symbol=${encodeURIComponent(symbolId)}&interval=${need.tf}&lane=preload`;
+    : `/api/v1/oi-history?symbol=${encodeURIComponent(symbolId)}&interval=${need.tf}&lane=preload&raw=1`;
 
 /** Start of the next bar of `tf` after `now`. Bars are aligned to multiples of their length (UTC). */
 const nextClose = (tf: TimeframeId, now: number) => (Math.floor(now / timeframeMs(tf)) + 1) * timeframeMs(tf);
@@ -54,6 +58,8 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
   const inFlight = new Map<string, AbortController>();
   const retries = new Map<string, unknown>();
   const failures = new Map<string, number>();
+  /** OI key → the closed bar whose point is still missing, and how often it was asked for again. */
+  const oiWaits = new Map<string, { t: number; tries: number }>();
   let startTimer: unknown = null;
   let refreshTimer: unknown = null;
   let disposed = false;
@@ -105,6 +111,7 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
         if (need.kind === 'candles') candles[need.tf] = body as Candle[];
         else oi[need.tf] = body as OiPoint[];
         delete reasons[key];
+        checkOi(need.tf);
         settled.add(key);
         maybeReady();
       },
@@ -125,6 +132,30 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
         maybeReady();
       },
     );
+  };
+
+  /**
+   * The server sends OI points without carrying values forward. When the bar that just closed has
+   * no point yet (Binance publishes it a little after the close), asks again on the preload lane.
+   */
+  const checkOi = (tf: TimeframeId) => {
+    const key = needKey({ kind: 'oi', tf });
+    const bars = candles[tf];
+    const points = oi[tf];
+    if (!needs.has(key) || !bars || !points || bars.length < 2 || inFlight.has(key) || retries.has(key)) return;
+    const closed = bars[bars.length - 2]!.t;
+    if (points.some((p) => p.t === closed)) {
+      oiWaits.delete(key);
+      return;
+    }
+    const wait = oiWaits.get(key);
+    const tries = wait?.t === closed ? wait.tries : 0;
+    if (tries >= OI_WAIT_TRIES) {
+      reasons[key] = 'no OI for this window';
+      return;
+    }
+    oiWaits.set(key, { t: closed, tries: tries + 1 });
+    later(key, OI_WAIT_MS * 2 ** tries);
   };
 
   /** One timer for the earliest bar close among the needed timeframes. */
@@ -173,6 +204,7 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
         oi = {};
         reasons = {};
         settled.clear();
+        oiWaits.clear();
         ready = false;
         // The previous coin's rows stay up, dimmed, until this coin's data is in.
         feed = { ...feed, stale: true };
@@ -188,6 +220,7 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
       for (const key of removed) {
         cancel(key);
         settled.delete(key);
+        oiWaits.delete(key);
         delete reasons[key];
         const [kind, tf] = key.split(':') as ['candles' | 'oi', TimeframeId];
         if (![...wanted.values()].some((n) => n.kind === kind && n.tf === tf)) {

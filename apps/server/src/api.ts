@@ -26,7 +26,7 @@ export interface ApiDeps {
   store: MarketStore;
   cache: {
     candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>>;
-    oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen: boolean }): Promise<Timed<OiPoint[]>>;
+    oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen: boolean; raw?: boolean }): Promise<Timed<OiPoint[]>>;
     /** `reference`: symbols only reference panels show; their OI refreshes in the reference lane. */
     setPinned(charts: ChartPair[], preload: ChartPair[], reference?: string[]): void;
   };
@@ -242,8 +242,10 @@ export function buildApp(deps: ApiDeps): App {
     const lane: Lane = query.lane === 'reference' ? 'reference' : query.lane === 'preload' ? 'preload' : 'active';
     // `bg=1`: the read after a deepening, which may wait for older OI pages. A switch never does.
     const afterDeepen = query.bg === '1' && lane !== 'preload';
+    // `raw=1`: each bar gets only the point at its own close, so a hole stays a hole (the checklist).
+    const raw = query.raw === '1';
     try {
-      const result = await deps.cache.oiHistory(chart.symbol, chart.interval, lane, { afterDeepen });
+      const result = await deps.cache.oiHistory(chart.symbol, chart.interval, lane, { afterDeepen, ...(raw ? { raw } : {}) });
       timing(reply, result);
       return result.data;
     } catch (err) {

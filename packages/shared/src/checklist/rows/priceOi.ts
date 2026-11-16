@@ -1,6 +1,6 @@
 import { timeframeLabel, timeframeMs, type TimeframeId } from '../../timeframes';
 import { missing } from '../missing';
-import type { CheckDef } from '../types';
+import { needKey, type CheckDef } from '../types';
 
 /** Thresholds are entered for 4h and scale with the square root of the bar length, as volatility does. */
 export function scaledThreshold(at4h: number, tf: TimeframeId): number {
@@ -51,7 +51,9 @@ export const priceOi: CheckDef = {
     const oiAt = (t: number) => data.oi[tf]!.find((p) => p.t === t)?.oi;
     const oiStart = oiAt(start.t);
     const oiEnd = oiAt(end.t);
-    if (oiStart === undefined || oiEnd === undefined || oiStart === 0 || start.c === 0) return { lean: 'na', text: 'n/a · no OI for this window' };
+    // The bar that just closed: Binance publishes its point a little after the close.
+    if (oiEnd === undefined) return { lean: 'na', text: `n/a · ${data.reasons[needKey({ kind: 'oi', tf })] ?? 'waiting for OI'}` };
+    if (oiStart === undefined || oiStart === 0 || start.c === 0) return { lean: 'na', text: 'n/a · no OI for this window' };
     const price = (end.c / start.c - 1) * 100;
     const oi = (oiEnd / oiStart - 1) * 100;
     const priceAt = scaledThreshold(params.priceAt4h as number, tf);

@@ -32,6 +32,23 @@ export function forwardFillOi(candleTimesSec: number[], points: { tMs: number; o
   return out;
 }
 
+/**
+ * Puts open-interest points onto candle times without carrying any value forward: each candle gets
+ * the newest point after its open and up to its close, or none. A hole in Binance's history stays a
+ * hole, so a reader that compares two bars can tell.
+ */
+export function oiAtClose(candleTimesSec: number[], barSec: number, points: { tMs: number; oi: number }[]): OiPoint[] {
+  const sorted = points.filter((p) => Number.isFinite(p.tMs) && Number.isFinite(p.oi)).sort((a, b) => a.tMs - b.tMs);
+  const out: OiPoint[] = [];
+  let index = -1;
+  for (const t of candleTimesSec) {
+    while (index + 1 < sorted.length && sorted[index + 1]!.tMs <= (t + barSec) * 1000) index++;
+    const point = sorted[index];
+    if (point && point.tMs > t * 1000) out.push({ t, oi: point.oi });
+  }
+  return out;
+}
+
 /** Most points Binance returns for one OI-history request. */
 export const OI_HIST_PAGE = 500;
 

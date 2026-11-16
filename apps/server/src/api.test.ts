@@ -178,6 +178,12 @@ describe('REST API', () => {
     expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1h', 'active', { afterDeepen: false }]]);
   });
 
+  it('asks for unfilled OI points with raw=1', async () => {
+    const { app, state } = setup();
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=4h&lane=preload&raw=1');
+    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '4h', 'preload', { afterDeepen: false, raw: true }]]);
+  });
+
   it('marks the OI read that follows a deepening (bg=1)', async () => {
     const { app, state } = setup();
     await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=5m&bg=1');

@@ -1,7 +1,7 @@
-import { toOiPeriod, type Candle, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
+import { timeframeMs, toOiPeriod, type Candle, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
 import { klineStreamName } from './binanceStream';
 import type { Lane } from './budget';
-import { OI_HIST_PAGE, forwardFillOi } from './candles';
+import { OI_HIST_PAGE, forwardFillOi, oiAtClose } from './candles';
 import type { KlineUpdate } from './feeds';
 
 export interface Pair {
@@ -180,7 +180,7 @@ export class CandleCache {
    * waits for older OI pages. Any other read (a coin switch) answers with what is held and fetches
    * missing older pages in the background.
    */
-  async oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen?: boolean } = {}): Promise<Timed<OiPoint[]>> {
+  async oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen?: boolean; raw?: boolean } = {}): Promise<Timed<OiPoint[]>> {
     const started = this.now();
     let entry = this.entries.get(keyOf(id, tf));
     let waited = false;
@@ -194,7 +194,7 @@ export class CandleCache {
     const key = oiKeyOf(id, period);
     let series = this.oi.get(key);
     let cache: Timed<OiPoint[]>['cache'];
-    if (series && this.isFresh(series, period)) {
+    if (series && this.isFresh(series, period) && !(options.raw && this.lacksLatestClose(series, period))) {
       cache = waited ? 'miss' : 'hit';
     } else if (series) {
       cache = 'stale';
@@ -211,7 +211,15 @@ export class CandleCache {
       series = this.oi.get(key) ?? series;
       if (cache === 'hit') cache = 'miss';
     }
-    return { data: forwardFillOi(times, series.points), cache, upstreamMs: cache === 'miss' ? this.now() - started : 0 };
+    const data = options.raw ? oiAtClose(times, timeframeMs(tf) / 1000, series.points) : forwardFillOi(times, series.points);
+    return { data, cache, upstreamMs: cache === 'miss' ? this.now() - started : 0 };
+  }
+
+  /** The series was fetched in this period but before Binance published the point of the last close. */
+  private lacksLatestClose(series: OiSeries, period: OiPeriod): boolean {
+    const size = OI_PERIOD_MS[period];
+    const last = series.points[series.points.length - 1];
+    return !last || last.tMs < Math.floor(this.now() / size) * size;
   }
 
   /**

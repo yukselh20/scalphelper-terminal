@@ -145,7 +145,12 @@ describe('priceOi', () => {
 
   it('priceOi: a missing OI point at either end is n/a, not a neighbouring bar', () => {
     expect(evaluate('priceOi', window(-3.2, 6.1, '4h', [0]))).toEqual({ lean: 'na', text: 'n/a · no OI for this window' });
-    expect(evaluate('priceOi', window(-3.2, 6.1, '4h', [6]))).toEqual({ lean: 'na', text: 'n/a · no OI for this window' });
+  });
+
+  it('priceOi: a missing OI point for the bar that just closed is "waiting for OI", or the reason when one is known', () => {
+    expect(evaluate('priceOi', window(-3.2, 6.1, '4h', [6]))).toEqual({ lean: 'na', text: 'n/a · waiting for OI' });
+    const data = window(-3.2, 6.1, '4h', [6]);
+    expect(evaluate('priceOi', { ...data, reasons: { 'oi:4h': 'no OI for this window' } })).toEqual({ lean: 'na', text: 'n/a · no OI for this window' });
   });
 
   it('priceOi: reason from data.reasons is shown when OI is absent', () => {

@@ -68,7 +68,7 @@ describe('checklistData', () => {
     expect(t.calls.map((c) => c.path).sort()).toEqual([
       '/api/v1/candles?symbol=THEUSDT_PERP&interval=1d&limit=499&bg=1',
       '/api/v1/candles?symbol=THEUSDT_PERP&interval=4h&limit=499&bg=1',
-      '/api/v1/oi-history?symbol=THEUSDT_PERP&interval=4h&lane=preload',
+      '/api/v1/oi-history?symbol=THEUSDT_PERP&interval=4h&lane=preload&raw=1',
     ]);
     for (const c of t.calls) expect(/bg=1|lane=preload/.test(c.path)).toBe(true);
   });
@@ -216,6 +216,48 @@ describe('checklistData', () => {
     expect(Math.min(...t.timers())).toBe(Date.UTC(2026, 10, 16, 8, 0, 2));
   });
 
+  it('refetches OI after 10 s, 20 s and 40 s while the bar that just closed has no OI point, then gives up with a reason', async () => {
+    const H4 = 14_400;
+    const t = setup(Date.UTC(2026, 10, 16, 4, 0, 0));
+    t.data.show('AUSDT_PERP', [C4H, OI4H]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    const candles = [0, 1, 2].map((i) => ({ t: i * H4, o: 1, h: 1, l: 1, c: 1, v: 1 })); // bar 1 just closed
+    t.call('/candles').resolve(candles);
+    t.call('/oi-history').resolve([{ t: 0, oi: 5 }]);
+    await t.flush();
+    const oiCalls = () => t.calls.filter((c) => c.path.includes('/oi-history'));
+    expect(t.feeds.at(-1)!.reasons).toEqual({});
+    for (const wait of [10_000, 20_000, 40_000]) {
+      const before = oiCalls().length;
+      await t.advance(wait - 1);
+      expect(oiCalls()).toHaveLength(before);
+      await t.advance(1);
+      expect(oiCalls()).toHaveLength(before + 1);
+      expect(oiCalls().at(-1)!.path).toContain('lane=preload');
+      oiCalls().at(-1)!.resolve([{ t: 0, oi: 5 }]);
+      await t.flush();
+    }
+    await t.advance(120_000);
+    expect(oiCalls()).toHaveLength(4);
+    expect(t.feeds.at(-1)!.reasons).toEqual({ 'oi:4h': 'no OI for this window' });
+  });
+
+  it('stops refetching OI once the point of the bar that just closed arrives', async () => {
+    const H4 = 14_400;
+    const t = setup(Date.UTC(2026, 10, 16, 4, 0, 0));
+    t.data.show('AUSDT_PERP', [C4H, OI4H]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('/candles').resolve([0, 1, 2].map((i) => ({ t: i * H4, o: 1, h: 1, l: 1, c: 1, v: 1 })));
+    t.call('/oi-history').resolve([{ t: 0, oi: 5 }]);
+    await t.flush();
+    await t.advance(10_000);
+    t.call('/oi-history').resolve([{ t: 0, oi: 5 }, { t: H4, oi: 6 }]);
+    await t.flush();
+    await t.advance(120_000);
+    expect(t.calls.filter((c) => c.path.includes('/oi-history'))).toHaveLength(2);
+    expect(t.feeds.at(-1)!.oi['4h']).toEqual([{ t: 0, oi: 5 }, { t: H4, oi: 6 }]);
+  });
+
   it('fetches only what is new when the needs change for the same coin', async () => {
     const t = setup();
     t.data.show('AUSDT_PERP', [C4H]);
@@ -226,7 +268,7 @@ describe('checklistData', () => {
     await t.advance(CHECKLIST_START_DELAY_MS);
     expect(t.calls.slice(1).map((c) => c.path).sort()).toEqual([
       '/api/v1/candles?symbol=AUSDT_PERP&interval=1h&limit=499&bg=1',
-      '/api/v1/oi-history?symbol=AUSDT_PERP&interval=1h&lane=preload',
+      '/api/v1/oi-history?symbol=AUSDT_PERP&interval=1h&lane=preload&raw=1',
     ]);
     expect(t.feeds.at(-1)!.stale).toBe(false);
     t.data.show('AUSDT_PERP', [{ kind: 'candles', tf: '1h' }]);

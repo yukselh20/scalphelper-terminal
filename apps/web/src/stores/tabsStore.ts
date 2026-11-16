@@ -1,5 +1,5 @@
 import * as model from '@scalphelper/shared';
-import type { MarketFilter, Pane, Params, Tab, TimeframeId, Workspace, WorkspaceFile } from '@scalphelper/shared';
+import type { ChecklistRow, MarketFilter, Pane, Params, Settings, Tab, TimeframeId, Workspace, WorkspaceFile } from '@scalphelper/shared';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
@@ -71,6 +71,13 @@ export interface TabsState {
   saveTemplate(): void;
   /** New tabs get the built-in four panes again. */
   resetTemplate(): void;
+  /** The checklist's rows; null goes back to the default rows. */
+  setChecklist(rows: ChecklistRow[] | null): void;
+}
+
+/** The checklist rows to show: the saved ones, else the defaults. */
+export function checklistRows(settings: Settings): ChecklistRow[] {
+  return settings.checklist ?? model.defaultChecklist();
 }
 
 export const newId = (): string =>
@@ -230,6 +237,7 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       deleteLayout: (layoutId) => applyFile((f) => model.deleteLayout(f, layoutId), 'replace', 'tab'),
       saveTemplate: () => applyFile((f) => model.setTemplate(f, model.activeTab(get().workspace).panes, newId)),
       resetTemplate: () => applyFile((f) => model.setTemplate(f, null, newId)),
+      setChecklist: (rows) => applyFile((f) => model.setChecklist(f, rows)),
     };
   });
 }

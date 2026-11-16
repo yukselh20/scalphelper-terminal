@@ -1,9 +1,9 @@
-import { defaultWorkspace, defaultWorkspaceFile, fromV1, type Workspace } from '@scalphelper/shared';
+import { defaultChecklist, defaultWorkspace, defaultWorkspaceFile, fromV1, type Workspace } from '@scalphelper/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEY, readV1Workspace, removeV1Workspace } from '../lib/workspaceStorage';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
-import { createTabsStore } from './tabsStore';
+import { checklistRows, createTabsStore } from './tabsStore';
 import { useWatchlistStore } from './watchlistStore';
 
 const make = (initial: Workspace | null = null) => {
@@ -470,5 +470,26 @@ describe('tabsStore layouts and the default template', () => {
     expect(get().file.settings.template).toBeNull();
     get().openTab('SOLUSDT_PERP');
     expect(get().workspace.tabs.at(-1)!.panes.map((p) => p.tf)).toEqual(['1m', '5m', '4h', '1d']);
+  });
+});
+
+describe('tabsStore checklist', () => {
+  it('setChecklist(null) goes back to the defaults; the store action triggers a save', () => {
+    const made = make();
+    let n = 0;
+    made.get().hydrate(defaultWorkspaceFile(() => `c${++n}`));
+    made.onChange.mockClear();
+    expect(checklistRows(made.get().file.settings)).toEqual(defaultChecklist());
+    const rows = [{ id: 'x', defId: 'trend', params: { tf: '1h' } }];
+    made.get().setChecklist(rows);
+    expect(made.get().file.settings.checklist).toEqual(rows);
+    expect(checklistRows(made.get().file.settings)).toEqual(rows);
+    expect(made.onChange).toHaveBeenCalledTimes(1);
+    made.get().setChecklist(null);
+    expect(made.get().file.settings).not.toHaveProperty('checklist');
+    expect(checklistRows(made.get().file.settings)).toEqual(defaultChecklist());
+    expect(made.onChange).toHaveBeenCalledTimes(2);
+    made.get().setChecklist(null);
+    expect(made.onChange).toHaveBeenCalledTimes(2);
   });
 });

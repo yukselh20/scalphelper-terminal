@@ -1,3 +1,4 @@
+import type { ChecklistRow } from './checklist/types';
 import type { Params } from './indicators/types';
 import { FUTURES_LIST_ID, SIGNALS_LIST_ID, type SymbolList } from './lists';
 import { isTimeframeId } from './timeframes';
@@ -62,6 +63,8 @@ export interface WorkspaceFile {
  * limit, whatever its rev, so an accepted file can always be saved.
  */
 export const WORKSPACE_MAX_BYTES = 1_000_000;
+/** Rows a saved checklist keeps; more are cut. */
+export const CHECKLIST_MAX_ROWS = 30;
 export const FILE_LIMITS = { layouts: 40, referencePanels: 3, lists: 100, listSymbols: 2000, nameLength: 40 };
 /** Panels of which a layout has at most one. Reference panels are 'ref-<id>'. */
 export const PANEL_IDS = { coinTabs: 'coinTabs', lists: 'lists', marketOverview: 'marketOverview', news: 'news' } as const;
@@ -280,6 +283,17 @@ export function setTemplate(file: WorkspaceFile, panes: Pane[] | null, newId: Ne
   return { ...file, settings: { ...file.settings, template: panes === null ? null : clonePanes(panes, newId) } };
 }
 
+/** The checklist's rows; null removes them, back to the default rows. */
+export function setChecklist(file: WorkspaceFile, rows: ChecklistRow[] | null): WorkspaceFile {
+  if (rows === null) {
+    if (!('checklist' in file.settings)) return file;
+    const { checklist: _removed, ...settings } = file.settings;
+    return { ...file, settings };
+  }
+  const checklist = rows.slice(0, CHECKLIST_MAX_ROWS).map((r) => ({ id: r.id, defId: r.defId, params: { ...r.params } }));
+  return { ...file, settings: { ...file.settings, checklist } };
+}
+
 // ---- validation ----------------------------------------------------------------------------
 
 class Invalid extends Error {}
@@ -399,11 +413,37 @@ function symbolList(value: unknown, path: string): SymbolList {
   return { id, name: name(raw.name, `${path}.name`), symbols };
 }
 
+/**
+ * Lenient, unlike the rest of the file: the checklist is a convenience, so a bad one never rejects
+ * the file. Not a list → absent; bad or repeated rows are dropped; params keep primitive values
+ * only and are cleaned when the row is evaluated; unknown row ids are kept.
+ */
+function checklist(value: unknown): ChecklistRow[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const rows: ChecklistRow[] = [];
+  for (const v of value) {
+    if (rows.length >= CHECKLIST_MAX_ROWS) break;
+    if (!isRecord(v) || !isRecord(v.params)) continue;
+    const { id, defId } = v;
+    if (typeof id !== 'string' || id.length === 0 || id.length > ID_LENGTH || seen.has(id)) continue;
+    if (typeof defId !== 'string' || defId.length === 0 || defId.length > ID_LENGTH) continue;
+    seen.add(id);
+    const params: Params = {};
+    for (const [key, p] of Object.entries(v.params)) {
+      if (typeof p === 'number' ? Number.isFinite(p) : typeof p === 'string' || typeof p === 'boolean') params[key] = p as Params[string];
+    }
+    rows.push({ id, defId, params });
+  }
+  return rows;
+}
+
 function settings(value: unknown): Settings {
   const raw = record(value, 'settings');
   if (!MARKET_FILTERS.includes(raw.marketFilter as MarketFilter)) fail('settings.marketFilter', 'not crypto, tradfi or all');
   const template = raw.template === null || raw.template === undefined ? null : panes(raw.template, 'settings.template', new Set(), 0);
-  return { marketFilter: raw.marketFilter as MarketFilter, template: template && template.length > 0 ? template : null };
+  const rows = checklist(raw.checklist);
+  return { marketFilter: raw.marketFilter as MarketFilter, template: template && template.length > 0 ? template : null, ...(rows ? { checklist: rows } : {}) };
 }
 
 /**

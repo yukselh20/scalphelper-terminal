@@ -1,3 +1,4 @@
+import type { ChecklistRow } from './checklist/types';
 import { defaultParams, getIndicator } from './indicators/registry';
 import type { Params } from './indicators/types';
 import { TIMEFRAMES, isTimeframeId, type TimeframeId } from './timeframes';
@@ -30,6 +31,8 @@ export interface Settings {
   marketFilter: MarketFilter;
   /** Panes for new tabs; null = the built-in template. */
   template: Pane[] | null;
+  /** The scalp checklist's rows; absent = the default rows. */
+  checklist?: ChecklistRow[];
 }
 
 export const LIMITS = { tabs: 40, panes: 16, indicators: 20 };

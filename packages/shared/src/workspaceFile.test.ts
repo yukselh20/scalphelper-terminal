@@ -10,6 +10,7 @@ import {
   closePanel,
   defaultWorkspaceFile,
   deleteLayout,
+  CHECKLIST_MAX_ROWS,
   fillDivergenceDefaults,
   fromV1,
   mapReferencePane,
@@ -18,6 +19,7 @@ import {
   saveLayoutAs,
   setDock,
   setReferenceSymbol,
+  setChecklist,
   setTemplate,
   validateWorkspaceFile,
   WORKSPACE_MAX_BYTES,
@@ -544,5 +546,77 @@ describe('divergence defaults in saved files', () => {
     ws.tabs[0]!.panes.forEach((p) => stripDiv(p as P));
     const file = fromV1(ws, newId);
     expect(activeLayout(file).state.tabs[0]!.panes.map(divs)).toEqual([[false, false], [false, false], [true, true], [true, true]]);
+  });
+});
+
+describe('settings.checklist', () => {
+  const withChecklist = (checklist: unknown) => {
+    const raw = clone(fresh().file) as any;
+    raw.settings.checklist = checklist;
+    return validateWorkspaceFile(raw);
+  };
+  const ok = (result: ReturnType<typeof validateWorkspaceFile>) => {
+    if (!result.ok) throw new Error(result.error);
+    return result.file;
+  };
+
+  it('a file without settings.checklist validates and has no checklist key', () => {
+    expect(ok(validateWorkspaceFile(clone(fresh().file))).settings).not.toHaveProperty('checklist');
+    expect(ok(withChecklist(null)).settings).not.toHaveProperty('checklist');
+  });
+
+  it('keeps a valid checklist, including a row with an unknown defId', () => {
+    const rows = [
+      { id: 'a', defId: 'trend', params: { tf: '1h', length: 20 } },
+      { id: 'b', defId: 'longShort', params: { side: 'top', on: true } },
+    ];
+    expect(ok(withChecklist(rows)).settings.checklist).toEqual(rows);
+    expect(ok(withChecklist([])).settings.checklist).toEqual([]);
+  });
+
+  it('drops a checklist that is not an array, and bad entries, without rejecting the file', () => {
+    expect(ok(withChecklist('rows')).settings).not.toHaveProperty('checklist');
+    expect(ok(withChecklist({ a: 1 })).settings).not.toHaveProperty('checklist');
+    const rows = [
+      { id: 'a', defId: 'trend', params: {} },
+      { id: 'a', defId: 'funding', params: {} }, // repeated id
+      { id: 7, defId: 'trend', params: {} },
+      { id: 'c', params: {} },
+      { id: 'd', defId: 'trend', params: [1, 2] },
+      { id: 'e', defId: 'trend' },
+      'row',
+      null,
+      { id: 'f', defId: 'volume', params: { avgBars: 'lots' } }, // wrong type: kept, cleaned when evaluated
+    ];
+    expect(ok(withChecklist(rows)).settings.checklist).toEqual([
+      { id: 'a', defId: 'trend', params: {} },
+      { id: 'f', defId: 'volume', params: { avgBars: 'lots' } },
+    ]);
+  });
+
+  it('drops non-primitive param values', () => {
+    const rows = [{ id: 'a', defId: 'trend', params: { tf: '4h', nested: { x: 1 }, list: [1], nan: null, length: 50, on: false } }];
+    expect(ok(withChecklist(rows)).settings.checklist).toEqual([{ id: 'a', defId: 'trend', params: { tf: '4h', length: 50, on: false } }]);
+  });
+
+  it('cuts the list to 30 rows', () => {
+    const rows = Array.from({ length: 35 }, (_, i) => ({ id: `r${i}`, defId: 'trend', params: {} }));
+    expect(CHECKLIST_MAX_ROWS).toBe(30);
+    expect(ok(withChecklist(rows)).settings.checklist!.map((r) => r.id)).toEqual(rows.slice(0, 30).map((r) => r.id));
+  });
+
+  it('export then import keeps the checklist', () => {
+    const rows = [{ id: 'x', defId: 'priceOi', params: { tf: '1h' } }];
+    const file = setChecklist(fresh().file, rows);
+    expect(ok(validateWorkspaceFile(JSON.parse(JSON.stringify(file)))).settings.checklist).toEqual(rows);
+  });
+
+  it('setChecklist(null) goes back to the defaults', () => {
+    const { file } = fresh();
+    expect(setChecklist(file, null)).toBe(file);
+    const set = setChecklist(file, [{ id: 'x', defId: 'trend', params: {} }]);
+    expect(set.settings.checklist).toHaveLength(1);
+    expect(setChecklist(set, null).settings).not.toHaveProperty('checklist');
+    expect(setChecklist(file, Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, defId: 'trend', params: {} }))).settings.checklist).toHaveLength(30);
   });
 });

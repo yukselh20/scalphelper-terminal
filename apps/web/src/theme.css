@@ -133,6 +133,135 @@ input {
 .symbol-search-list button:focus-visible {
   background: var(--border);
 }
+/* ---- Lists panel ---- */
+.lists-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.lists-panel > .watchlist {
+  flex: 1;
+  min-height: 0;
+}
+.list-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.list-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.list-tab-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+.list-tab {
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 8px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.list-tab:hover {
+  color: var(--text);
+}
+.list-tab.active {
+  color: var(--text);
+  background: var(--panel-2);
+  font-weight: 600;
+}
+.list-tab-menu .menu-button {
+  padding: 2px 3px;
+}
+.paste-box {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.paste-box textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 36px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font: inherit;
+  color: inherit;
+}
+.paste-box button,
+.wl-button {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.wl-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.paste-notfound {
+  color: var(--down);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-table.removable .wl-head,
+.wl-table.removable .wl-row {
+  grid-template-columns: minmax(112px, 1.5fr) minmax(76px, 1.1fr) 62px 74px 142px 62px 96px 20px;
+}
+.wl-row.unlisted {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.col-remove {
+  display: flex;
+  justify-content: center;
+}
+.wl-remove {
+  background: transparent;
+  border: 0;
+  padding: 0 4px;
+  color: var(--muted);
+  cursor: pointer;
+  visibility: hidden;
+}
+.wl-row:hover .wl-remove,
+.wl-remove:focus-visible {
+  visibility: visible;
+}
+.wl-remove:hover {
+  color: var(--down);
+}
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dialog-form input {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font: inherit;
+  color: inherit;
+}
+.dialog-error {
+  margin: 0;
+  color: var(--down);
+}
 .placeholder-panel {
   display: flex;
   align-items: center;

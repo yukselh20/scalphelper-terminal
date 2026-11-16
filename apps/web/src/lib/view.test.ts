@@ -1,6 +1,6 @@
 import { defaultWorkspace, loadCoin, openTab, templatePane, type ReferenceRecord, type Workspace } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import { buildView } from './view';
+import { LIST_WARM_COINS, buildView, listWindow } from './view';
 
 function workspace(coins: string[]): Workspace {
   let n = 0;
@@ -80,5 +80,43 @@ describe('buildView', () => {
       const v = view(workspace(['ETHUSDT_PERP']), [ref('BTCUSDT_PERP'), ref('SOLUSDT_PERP'), ref('XRPUSDT_PERP'), ref('DOGEUSDT_PERP')]);
       expect(v.fast).toEqual(['ETHUSDT_PERP', 'BTCUSDT_PERP', 'SOLUSDT_PERP', 'XRPUSDT_PERP']);
     });
+  });
+});
+
+describe('listWindow', () => {
+  const list = Array.from({ length: 50 }, (_, i) => `C${i}`);
+  it('takes the next 30 coins after the active one', () => {
+    expect(LIST_WARM_COINS).toBe(30);
+    expect(listWindow(list, 'C10')).toEqual(list.slice(11, 41));
+  });
+  it('takes fewer near the end of the list', () => {
+    expect(listWindow(list, 'C45')).toEqual(['C46', 'C47', 'C48', 'C49']);
+    expect(listWindow(list, 'C49')).toEqual([]);
+  });
+  it('starts at the top when the active coin is not in the list', () => {
+    expect(listWindow(list, 'BTC')).toEqual(list.slice(0, 30));
+  });
+  it('is empty for an empty list', () => {
+    expect(listWindow([], 'BTC')).toEqual([]);
+  });
+});
+
+describe('buildView with a list window', () => {
+  it('warms the pre-load target, then the list window, then the inactive tabs', () => {
+    const ws = workspace(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+    const active = { ...ws, activeTabId: ws.tabs[0]!.id };
+    const view = buildView({ workspace: active, reference: [], preloadTarget: 'WLDUSDT_PERP', listWindow: ['WLDUSDT_PERP', 'SOLUSDT_PERP'], recentTabIds: [] });
+    expect(pairs(view.preload)).toEqual(['WLD/1m', 'WLD/5m', 'WLD/4h', 'WLD/1d', 'SOL/1m', 'SOL/5m', 'SOL/4h', 'SOL/1d', 'ETH/1m', 'ETH/5m', 'ETH/4h', 'ETH/1d']);
+  });
+
+  it('cuts at 200 from the end: inactive tabs go first, then the far end of the window', () => {
+    const ws = workspace(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+    const active = { ...ws, activeTabId: ws.tabs[0]!.id };
+    const coins = Array.from({ length: 60 }, (_, i) => `W${i}USDT_PERP`);
+    const view = buildView({ workspace: active, reference: [], preloadTarget: null, listWindow: coins, recentTabIds: [] });
+    expect(view.preload).toHaveLength(200);
+    expect(view.preload[0]!.symbol).toBe('W0USDT_PERP');
+    expect(view.preload.at(-1)!.symbol).toBe('W49USDT_PERP');
+    expect(view.preload.some((p) => p.symbol === 'ETHUSDT_PERP')).toBe(false);
   });
 });

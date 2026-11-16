@@ -2,6 +2,8 @@ import { activeTab, type ChartPair, type ClientMsg, type ReferenceRecord, type W
 
 /** The server keeps at most this many pre-load pairs per client; see VIEW_CAPS on the server. */
 const PRELOAD_CAP = 200;
+/** How many coins after the active one in a user list are kept warm. */
+export const LIST_WARM_COINS = 30;
 /** The server's cap on 5-second OI symbols per client. */
 const FAST_CAP = 4;
 
@@ -18,10 +20,16 @@ export interface ViewInput {
 /**
  * What this window needs from the server right now. `charts`: the mounted panes (the active tab,
  * then each reference panel). `fast`: the coins that get the 5-second OI poll, the active one first. `preload`: what should be warm on the server,
- * most important first: the coin the user is likely to step to next, then the other open tabs,
- * most recently used first. Both sides cut the list from the end.
+ * most important first: the coin the user is likely to step to next, then the coins after the
+ * active one in the viewed user list, then the other open tabs, most recently used first. Both sides cut the list from the end.
  */
-export function buildView({ workspace: ws, reference, preloadTarget, recentTabIds }: ViewInput): ClientMsg {
+/** The coins after the active one in a list, in order; from the top when the active coin is not in it. */
+export function listWindow(order: string[], activeId: string, size = LIST_WARM_COINS): string[] {
+  const at = order.indexOf(activeId);
+  return order.slice(at + 1, at + 1 + size);
+}
+
+export function buildView({ workspace: ws, reference, preloadTarget, listWindow: windowIds, recentTabIds }: ViewInput): ClientMsg {
   const active = activeTab(ws);
   const charts: ChartPair[] = [];
   const seen = new Set<string>();
@@ -37,6 +45,7 @@ export function buildView({ workspace: ws, reference, preloadTarget, recentTabId
 
   const preload: ChartPair[] = [];
   if (preloadTarget) for (const pane of active.panes) add(preload, preloadTarget, pane.tf);
+  for (const coin of windowIds) for (const pane of active.panes) add(preload, coin, pane.tf);
   const inactive = ws.tabs.filter((t) => t.id !== active.id);
   const rank = (id: string) => {
     const at = recentTabIds.indexOf(id);

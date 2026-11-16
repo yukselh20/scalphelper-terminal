@@ -2,23 +2,23 @@ import { activeLayout, activeTab, type Health, type PanelRecord, type ServerMsg,
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CoinTabPanel } from './components/CoinTabPanel';
 import { DockFrame } from './components/DockFrame';
+import { ListsPanel } from './components/ListsPanel';
 import { PlaceholderPanel } from './components/PlaceholderPanel';
 import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
 import { TopBar } from './components/TopBar';
-import { Watchlist } from './components/Watchlist';
 import { api, apiSend } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
 import { installGlobalStepping } from './lib/globalKeys';
 import { buildCoinPath } from './lib/route';
-import { buildView } from './lib/view';
+import { buildView, listWindow } from './lib/view';
 import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
 import { useStatusStore } from './stores/statusStore';
 import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
-import { unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
+import { selectListOrder, unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
 
 const HEALTH_POLL_MS = 5000;
 let lastSymbolRefresh = 0;
@@ -145,6 +145,11 @@ function Trading() {
   const crosshair = useMemo(() => createCrosshairHub(), []);
   const stepping = useMemo(() => createAppStepper(tabsStore), []);
   const coin = activeTab(workspace).symbolId;
+  // In a user list the coins after the active one are kept warm. Joined into one string so the
+  // view is sent again only when the window really moves, not on every price update.
+  const viewedList = useTabsStore((s) => s.file.lists.find((l) => l.id === s.file.activeListId));
+  const windowKey = useWatchlistStore((s) => (viewedList ? listWindow(selectListOrder(s, viewedList), coin).join(',') : ''));
+  const windowIds = useMemo(() => (windowKey ? windowKey.split(',') : []), [windowKey]);
 
   useEffect(() => {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -178,8 +183,8 @@ function Trading() {
 
   // The server is told what is on screen and what to keep warm whenever either changes.
   useEffect(() => {
-    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: [], recentTabIds }));
-  }, [workspace, reference, recentTabIds, preloadTarget]);
+    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: windowIds, recentTabIds }));
+  }, [workspace, reference, recentTabIds, preloadTarget, windowIds]);
 
   // Up / Down step through the watchlist from anywhere in the app.
   useEffect(() => {
@@ -196,7 +201,7 @@ function Trading() {
         case 'coinTabs':
           return <CoinTabPanel store={tabsStore} epoch={epoch} crosshair={crosshair} />;
         case 'lists':
-          return <Watchlist selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />;
+          return <ListsPanel store={tabsStore} selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />;
         case 'reference':
           return <ReferencePanel store={tabsStore} panelId={panel.id} epoch={epoch} crosshair={crosshair} />;
         case 'marketOverview':

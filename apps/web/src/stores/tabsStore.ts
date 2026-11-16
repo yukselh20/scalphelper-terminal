@@ -3,6 +3,7 @@ import type { MarketFilter, Pane, Params, Tab, TimeframeId, Workspace, Workspace
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
+import { useWatchlistStore } from './watchlistStore';
 
 export interface TabsState {
   /** Everything that is saved: layouts, lists, settings. */
@@ -44,6 +45,16 @@ export interface TabsState {
   restorePanel(kind: 'marketOverview' | 'news'): void;
   /** Only from the reference panel's own header: lists, clicks and stepping never change it. */
   setReferenceSymbol(panelId: string, symbolId: string): void;
+  /** 'futures' or a list id. Also drops the temporary sort and the frozen order. */
+  setActiveList(listId: string): void;
+  /** A new list, which becomes the viewed one. An error sentence, or null. */
+  createList(name: string): string | null;
+  renameList(listId: string, name: string): string | null;
+  deleteList(listId: string): void;
+  /** Parses pasted text against the symbol list and appends what it found. */
+  pasteIntoList(listId: string, text: string): { added: number; notFound: string[] };
+  removeFromList(listId: string, symbolId: string): void;
+  clearList(listId: string): void;
 }
 
 export const newId = (): string =>
@@ -145,6 +156,37 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       closePanel: (panelId) => applyFile((f) => model.closePanel(f, panelId)),
       restorePanel: (kind) => applyFile((f) => model.restorePanel(f, kind)),
       setReferenceSymbol: (panelId, symbolId) => applyFile((f) => model.setReferenceSymbol(f, panelId, symbolId)),
+      setActiveList: (listId) => {
+        applyFile((f) => model.setActiveList(f, listId));
+        useWatchlistStore.getState().setListSort(null);
+      },
+      createList: (name) => {
+        const result = model.addList(get().file, name, newId);
+        if ('error' in result) return result.error;
+        applyFile(() => result);
+        useWatchlistStore.getState().setListSort(null);
+        return null;
+      },
+      renameList: (listId, name) => {
+        const result = model.renameList(get().file, listId, name);
+        if ('error' in result) return result.error;
+        applyFile(() => result);
+        return null;
+      },
+      deleteList: (listId) => {
+        const viewed = get().file.activeListId;
+        applyFile((f) => model.deleteList(f, listId));
+        if (get().file.activeListId !== viewed) useWatchlistStore.getState().setListSort(null);
+      },
+      pasteIntoList: (listId, text) => {
+        const { ids, notFound } = model.parseSymbolPaste(text, Object.values(useWatchlistStore.getState().symbols));
+        const before = get().file.lists.find((l) => l.id === listId)?.symbols.length ?? 0;
+        applyFile((f) => model.appendToList(f, listId, ids));
+        const after = get().file.lists.find((l) => l.id === listId)?.symbols.length ?? 0;
+        return { added: after - before, notFound };
+      },
+      removeFromList: (listId, symbolId) => applyFile((f) => model.removeFromList(f, listId, symbolId)),
+      clearList: (listId) => applyFile((f) => model.clearList(f, listId)),
     };
   });
 }

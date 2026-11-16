@@ -4,6 +4,7 @@ import { STORAGE_KEY, readV1Workspace, removeV1Workspace } from '../lib/workspac
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
 import { createTabsStore } from './tabsStore';
+import { useWatchlistStore } from './watchlistStore';
 
 const make = (initial: Workspace | null = null) => {
   const onChange = vi.fn();
@@ -344,5 +345,61 @@ describe('tabsStore switch measurements', () => {
     get().openTab('ETHUSDT_PERP'); // opens in the background
     get().addIndicator(get().activeTab().panes[0]!.id, 'ema');
     expect(paint(get)).toBeUndefined();
+  });
+});
+
+describe('tabsStore lists', () => {
+  const hydrated = () => {
+    const made = make();
+    let n = 0;
+    made.get().hydrate(defaultWorkspaceFile(() => `p${++n}`));
+    made.onChange.mockClear();
+    useWatchlistStore.getState().reset();
+    useWatchlistStore.getState().setSymbols(
+      ['THE', 'WLD', 'BTC'].map((b) => ({ id: `${b}USDT_PERP`, exchange: 'binance' as const, base: b, quote: 'USDT', priceDecimals: 2, qtyDecimals: 0, fundingIntervalHours: 8, kind: 'crypto' as const })),
+    );
+    return made;
+  };
+  const listOf = (get: ReturnType<typeof make>['get'], id: string) => get().file.lists.find((l) => l.id === id);
+
+  it('pastes into a list and reports what was not found', () => {
+    const { get, onChange } = hydrated();
+    expect(get().pasteIntoList('signals', 'THE, WLD, XYZ')).toEqual({ added: 2, notFound: ['XYZ'] });
+    expect(listOf(get, 'signals')!.symbols).toEqual(['THEUSDT_PERP', 'WLDUSDT_PERP']);
+    expect(get().pasteIntoList('signals', 'wld')).toEqual({ added: 0, notFound: [] });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes a symbol and clears a list', () => {
+    const { get } = hydrated();
+    get().pasteIntoList('signals', 'THE WLD BTC');
+    get().removeFromList('signals', 'WLDUSDT_PERP');
+    expect(listOf(get, 'signals')!.symbols).toEqual(['THEUSDT_PERP', 'BTCUSDT_PERP']);
+    get().clearList('signals');
+    expect(listOf(get, 'signals')!.symbols).toEqual([]);
+  });
+
+  it('creates, renames and deletes a named list, returning an error sentence for a bad name', () => {
+    const { get } = hydrated();
+    expect(get().createList('Breakouts')).toBeNull();
+    const id = get().file.activeListId;
+    expect(listOf(get, id)!.name).toBe('Breakouts');
+    expect(get().createList('breakouts')).toMatch(/./);
+    expect(get().renameList(id, 'Longs')).toBeNull();
+    expect(listOf(get, id)!.name).toBe('Longs');
+    expect(get().renameList('signals', 'X')).toMatch(/Signals/);
+    get().deleteList(id);
+    expect(listOf(get, id)).toBeUndefined();
+    expect(get().file.activeListId).toBe('futures');
+  });
+
+  it('switching the viewed list clears the temporary sort and the frozen order', () => {
+    const { get } = hydrated();
+    useWatchlistStore.getState().setListSort('price');
+    useWatchlistStore.getState().freezeOrder(['A']);
+    get().setActiveList('signals');
+    expect(get().file.activeListId).toBe('signals');
+    expect(useWatchlistStore.getState().listSort).toBeNull();
+    expect(useWatchlistStore.getState().frozenOrder).toBeNull();
   });
 });

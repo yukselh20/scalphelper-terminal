@@ -101,3 +101,54 @@ describe('createAppStepper', () => {
     app.stepper.dispose();
   });
 });
+
+describe('createAppStepper in a user list', () => {
+  const inSignals = (symbols: string[]) => {
+    const made = setup();
+    made.tabs.getState().hydrate({ ...made.tabs.getState().file, lists: [{ id: 'signals', name: 'Signals', symbols }], activeListId: 'signals' });
+    return made;
+  };
+
+  it('steps in the pasted order', () => {
+    const { app, coin } = inSignals(['SOLUSDT_PERP', 'BTCUSDT_PERP', 'ETHUSDT_PERP']);
+    app.stepper.keyDown('ArrowDown', false);
+    expect(coin()).toBe('ETHUSDT_PERP');
+    expect(wl().preloadTarget).toBeNull();
+    app.stepper.keyDown('ArrowUp', false);
+    expect(coin()).toBe('BTCUSDT_PERP');
+    expect(wl().preloadTarget).toBe('SOLUSDT_PERP');
+    app.stepper.dispose();
+  });
+
+  it('loads the first listed row when the active coin is not in the list', () => {
+    const { app, coin } = inSignals(['GONEUSDT_PERP', 'SOLUSDT_PERP', 'ETHUSDT_PERP']);
+    app.stepper.keyDown('ArrowDown', false);
+    expect(coin()).toBe('SOLUSDT_PERP');
+    app.stepper.dispose();
+  });
+
+  it('does nothing in an empty list or one holding only delisted coins', () => {
+    for (const symbols of [[], ['GONEUSDT_PERP', 'OLDUSDT_PERP']]) {
+      const { app, coin } = inSignals(symbols);
+      app.stepper.keyDown('ArrowDown', false);
+      app.stepper.keyDown('ArrowDown', false);
+      expect(coin()).toBe('BTCUSDT_PERP');
+      app.stepper.dispose();
+    }
+  });
+
+  it('skips a delisted row in the middle', () => {
+    const { app, coin } = inSignals(['BTCUSDT_PERP', 'GONEUSDT_PERP', 'SOLUSDT_PERP']);
+    app.stepper.keyDown('ArrowDown', false);
+    expect(coin()).toBe('SOLUSDT_PERP');
+    app.stepper.dispose();
+  });
+
+  it('ignores the market filter and the search box', () => {
+    const { app, coin } = inSignals(['BTCUSDT_PERP', 'XAUUSDT_PERP']);
+    wl().setSearch('eth');
+    app.stepper.keyDown('ArrowDown', false);
+    expect(coin()).toBe('XAUUSDT_PERP');
+    app.stepper.dispose();
+  });
+});

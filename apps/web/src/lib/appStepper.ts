@@ -1,7 +1,7 @@
-import type { MarketFilter } from '@scalphelper/shared';
+import { FUTURES_LIST_ID, type MarketFilter } from '@scalphelper/shared';
 import type { StoreApi } from 'zustand';
 import type { TabsState } from '../stores/tabsStore';
-import { selectVisibleRows, useWatchlistStore } from '../stores/watchlistStore';
+import { selectListOrder, selectVisibleRows, useWatchlistStore } from '../stores/watchlistStore';
 import { createStepper } from './stepping';
 
 /**
@@ -11,9 +11,12 @@ import { createStepper } from './stepping';
  */
 export function createAppStepper(tabs: StoreApi<TabsState>) {
   const watch = () => useWatchlistStore.getState();
-  /** Ids of the rows on screen, in the order shown. */
+  /** Ids of the rows of the viewed list, in the order shown; delisted symbols of a user list left out. */
   const visibleIds = (): string[] => {
     const s = watch();
+    const { file } = tabs.getState();
+    const list = file.activeListId === FUTURES_LIST_ID ? undefined : file.lists.find((l) => l.id === file.activeListId);
+    if (list) return selectListOrder(s, list);
     return selectVisibleRows({ rows: s.rows, sort: s.sort, search: s.search, symbols: s.symbols, frozenOrder: s.frozenOrder, marketFilter: tabs.getState().workspace.settings.marketFilter }).map((row) => row.id);
   };
 

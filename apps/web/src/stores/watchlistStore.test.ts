@@ -1,6 +1,6 @@
 import type { SymbolInfo, WatchRow } from '@scalphelper/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { selectVisibleRows, unknownSymbolIds, useWatchlistStore } from './watchlistStore';
+import { selectListRows, selectVisibleRows, unknownSymbolIds, useWatchlistStore } from './watchlistStore';
 
 const row = (id: string, patch: Partial<WatchRow> = {}): WatchRow => ({
   id, price: null, chgPct: null, volUsd: null, fundingRate: null, nextFundingTime: null, oiUsd: null, oiChgPct: null, ...patch,
@@ -83,5 +83,55 @@ describe('watchlistStore', () => {
     store().setSymbols([sym('BTCUSDT_PERP')]);
     expect(unknownSymbolIds(store(), [row('BTCUSDT_PERP'), row('NEWUSDT_PERP')])).toEqual(['NEWUSDT_PERP']);
     expect(unknownSymbolIds(store(), [row('BTCUSDT_PERP')])).toEqual([]);
+  });
+});
+
+describe('selectListRows', () => {
+  const list = { id: 'l1', name: 'Mine', symbols: ['C', 'A', 'GONE', 'B'] };
+  const setup = () => {
+    store().setSymbols(['A', 'B', 'C'].map((id) => ({ ...sym(id), id })));
+    store().applyBatch(true, [row('A', { volUsd: 1 }), row('B', { volUsd: 3 }), row('C', { volUsd: 2 })]);
+  };
+  const ids = () => selectListRows(store(), list).map((r) => r.id);
+
+  it('keeps the pasted order, with a row and listed flag per symbol', () => {
+    setup();
+    const rows = selectListRows(store(), list);
+    expect(rows.map((r) => r.id)).toEqual(['C', 'A', 'GONE', 'B']);
+    expect(rows.map((r) => r.listed)).toEqual([true, true, false, true]);
+    expect(rows[0]!.row).toBe(store().rows.C);
+    expect(rows[2]!.row).toBeNull();
+  });
+
+  it('sorts for a while, then goes back to the pasted order', () => {
+    setup();
+    store().setListSort('volUsd');
+    expect(store().listSort).toEqual({ key: 'volUsd', dir: 'desc' });
+    expect(ids()).toEqual(['B', 'C', 'A', 'GONE']);
+    store().setListSort('volUsd');
+    expect(ids()).toEqual(['A', 'C', 'B', 'GONE']);
+    store().setListSort(null);
+    expect(store().listSort).toBeNull();
+    expect(ids()).toEqual(['C', 'A', 'GONE', 'B']);
+  });
+
+  it('a sort change releases the frozen order', () => {
+    setup();
+    store().freezeOrder(['B', 'A', 'C']);
+    store().setListSort('price');
+    expect(store().frozenOrder).toBeNull();
+  });
+
+  it('holds the frozen order while stepping in a sorted list', () => {
+    setup();
+    store().setListSort('volUsd');
+    store().freezeOrder(['B', 'C', 'A', 'GONE']);
+    store().applyBatch(false, [row('A', { volUsd: 99 })]);
+    expect(ids()).toEqual(['B', 'C', 'A', 'GONE']);
+  });
+
+  it('treats every symbol as listed until the symbol list has arrived', () => {
+    store().applyBatch(true, [row('A')]);
+    expect(selectListRows(store(), list).every((r) => r.listed)).toBe(true);
   });
 });

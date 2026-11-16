@@ -2,7 +2,7 @@
 
 A local crypto market-monitoring terminal for scalping. Monitoring only: it places no trades.
 
-Milestone 2a: a live watchlist of every Binance USDT perpetual and coin tabs, each showing one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the design and `docs/milestone-2a-review-notes.md` for the measured switch times.
+Milestone 2b: a frame of movable panels. Coin tabs show one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI; a reference chart (BTC, daily) sits below them; the lists panel holds the live watchlist of every Binance USDT perpetual, a Signals list filled by pasting symbols, and lists of your own. Named layouts, export and import; the workspace is kept by the backend. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the design and `docs/milestone-2a-review-notes.md` for the measured switch times.
 
 ![Milestone 2a](docs/milestone-2a.jpg)
 
@@ -34,7 +34,24 @@ Open http://127.0.0.1:5173. This runs the backend on 8787 and the Vite dev serve
 - **Crypto / TradFi / All** above the list filters it; stepping follows the filtered list. While you step, the list order is frozen for 10 seconds so "next" stays where it was.
 - Each pane has a timeframe menu and an **Indicators** menu. Hover an indicator in the legend to hide it, open its settings, move it or remove it. `▦ +` adds a pane, `+` a tab.
 - A coin change keeps the charts and resets them: the new coin's decimals, auto-scale on every pane, the latest 100 bars.
-- Tabs, panes and indicators are remembered in this browser (`localStorage`).
+
+### The frame
+
+- The panels (Charts, Lists, Reference, Market Overview, News) can be dragged by their tab, stacked, and resized at their borders. Charts and Lists cannot be closed; the others can, and **+ Panel** in the top bar brings them back (up to three reference charts). Market Overview and News are placeholders until later milestones.
+- The **reference chart** shows BTC on the daily timeframe by default. Click its symbol to pick another, and its timeframe and indicators work like any pane. Lists, clicks and Up / Down never change it. Its crosshair follows the coin panes by time, and the other way round.
+- `⋯` next to `▦ +` saves the active tab's panes as the default for new tabs, or resets it to the built-in four.
+
+### Lists
+
+- **Futures** is the full watchlist. **Signals** and your own lists (`+` to create, `▾` on a list's tab to rename or delete it) hold coins in the order you added them; Up / Down step through the list you are viewing, and the coins after the active one are kept warm so stepping stays fast.
+- Paste symbols into the box above a list and press **Add** (or Ctrl+Enter). Separators can be commas, spaces, semicolons or new lines, and the usual chat forms are understood: `THE`, `$THE`, `#the`, `THEUSDT`, `THE/USDT`, `THEUSDT.P`, `THE-PERP`, `PEPE` (finds `1000PEPEUSDT`). Coins already in the list are not added twice; anything not found is named under the box.
+- A header click sorts a list for the moment; **Pasted order** goes back. `✕` on a row (or **Delete** with the row marked) removes a coin; **Clear** empties the list after asking. A coin Binance no longer lists stays greyed and cannot be loaded.
+
+### Layouts, export and import
+
+- **Layout** in the top bar switches between named layouts (up to 40), and saves the current one under a new name, renames or deletes it. A layout holds the panel arrangement, the coin tabs and the reference charts; lists and settings are shared by all layouts.
+- **Export** downloads the whole workspace as `scalphelper-workspace-<date>.json`. **Import** reads such a file, checks it, and after you confirm replaces the whole workspace. A file that fails the check changes nothing and the reason is shown.
+- The workspace is saved by the backend half a second after each change, and when the window is closed or hidden. It lives in `workspace.json` in the data folder (`DATA_DIR`, by default `.data/` in the project folder); the previous version is kept as `workspace.bak.json`, and a damaged file is set aside and the backup used. It is no longer kept in the browser's `localStorage`; a 2a workspace found there is carried over once on the first start.
 - Add `?perf=1` to the address to see switch times (last / median / 95th percentile) in the status bar. The status bar also shows how much of Binance's request weight is in use, and turns amber when the background open-interest sweep has had to slow down.
 
 ## If Binance is not reachable
@@ -68,6 +85,7 @@ Both REST calls and WebSocket connections go through the proxy.
 | `BINANCE_REST` | `https://fapi.binance.com` | Futures REST base |
 | `BINANCE_WS` | `wss://fstream.binance.com/market` | Futures WebSocket base |
 | `OI_CACHE_FILE` | `.cache/oi-history.json` | Where recent OI samples are kept between restarts |
+| `DATA_DIR` | `.data` (in the project folder) | Where the workspace is saved (`workspace.json`, `workspace.bak.json`) |
 
 ## How the data works
 
@@ -92,7 +110,7 @@ Tests read recorded Binance responses from `fixtures/`. To refresh them: `npm ru
 
 ```
 apps/server      Backend: Binance connections, OI polling, REST + WebSocket API
-apps/web         Browser app: watchlist, coin tabs and chart panes
+apps/web         Browser app: dock frame, lists, coin tabs, reference and chart panes
 packages/shared  Types, indicators and pure logic used by both
 fixtures         Recorded Binance responses for tests
 scripts          Reachability check and fixture recorder

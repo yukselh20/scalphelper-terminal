@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '../types';
-import { computeIndicator, defaultParams, getIndicator, listIndicators } from './registry';
+import { computeIndicator, defaultParams, getIndicator, listIndicators, paramsLabel } from './registry';
+import { divergenceMarks } from './divergence';
+import { bars, bullishCloses, flat, fromCloses } from './testSeries';
 
 const fixture = (name: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../../../../fixtures/${name}`, import.meta.url)), 'utf8'));
 const bar = (t: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ t, o, h, l, c, v });
@@ -140,5 +142,97 @@ describe('against an independent calculation (scripts/indicator-reference.py) on
       const tolerance = Math.max(1e-9, Math.abs(value) * 1e-6);
       expect(Math.abs(ours[i]! - value), `${name}[${i}]: ${ours[i]} vs ${value}`).toBeLessThanOrEqual(tolerance);
     });
+  });
+});
+
+describe('divergence marks', () => {
+  const candles = fromCloses(bullishCloses());
+  const marks = (id: string, params: Record<string, unknown> = {}, data = candles) => {
+    const def = getIndicator(id)!;
+    return computeIndicator(def, { candles: data }, { ...defaultParams(def), ...params } as any).marks ?? [];
+  };
+
+  it('rsi returns two marks for a bullish divergence: one on price, one on the rsi plot', () => {
+    const out = marks('rsi');
+    expect(out.map((m) => m.on)).toEqual(['price', 'rsi']);
+    expect(out.map((m) => m.label?.text)).toEqual(['RSI Bull', 'Bull']);
+    for (const m of out) {
+      expect(m.from.i).toBe(39);
+      expect(m.to.i).toBe(55);
+      expect(m.label?.i).toBe(57);
+      expect(m.tone).toBe('up');
+      expect(m.dashed).toBeFalsy();
+    }
+    expect(out[0]!.from.value).toBe(candles[39]!.l);
+    expect(out[0]!.to.value).toBe(candles[55]!.l);
+    expect(out[0]!.id).toBe(`bull:${candles[39]!.t}:${candles[55]!.t}:price`);
+    expect(out[1]!.id).toBe(`bull:${candles[39]!.t}:${candles[55]!.t}:rsi`);
+  });
+
+  it('stochrsi marks on the k plot with the Stoch RSI short name', () => {
+    const out = marks('stochrsi');
+    expect(out.map((m) => m.on)).toEqual(['price', 'k']);
+    expect(out.map((m) => m.label?.text)).toEqual(['Stoch RSI Bull', 'Bull']);
+  });
+
+  it('labels name their source and kind, so labels on the same bar can be merged', () => {
+    expect(marks('rsi').map((m) => [m.label?.source, m.label?.kind])).toEqual([
+      ['RSI', 'Bull'],
+      [undefined, 'Bull'],
+    ]);
+    expect(marks('stochrsi')[0]!.label).toMatchObject({ source: 'Stoch', kind: 'Bull' });
+  });
+
+  it('marks hidden divergences dashed with H labels', () => {
+    // A higher low in price with a lower oscillator low: hidden bullish.
+    const lows = bars(flat(30, 100, { 8: 90, 18: 95 }));
+    const osc = flat(30, 50, { 8: 35, 18: 25 });
+    const params = { ...defaultParams(getIndicator('rsi')!), divHidden: true };
+    const out = divergenceMarks(lows, osc, 'rsi', 'RSI', params);
+    expect(out.map((m) => m.label?.text)).toEqual(['RSI H Bull', 'H Bull']);
+    expect(out.every((m) => m.dashed === true && m.tone === 'up')).toBe(true);
+    expect(divergenceMarks(lows, osc, 'rsi', 'RSI', { ...params, divHidden: false })).toEqual([]);
+  });
+
+  it('returns no marks when div is off', () => {
+    expect(marks('rsi', { div: false })).toEqual([]);
+    expect(marks('stochrsi', { div: false })).toEqual([]);
+  });
+
+  it('params saved before this milestone compute with marks on', () => {
+    expect(computeIndicator(getIndicator('rsi')!, { candles }, { length: 14, source: 'close' }).marks!.length).toBeGreaterThan(0);
+    expect(computeIndicator(getIndicator('stochrsi')!, { candles }, { rsiLength: 14, stochLength: 14, k: 3, d: 3 }).marks!.length).toBeGreaterThan(0);
+  });
+
+  it('the legend label is unchanged', () => {
+    expect(paramsLabel(getIndicator('rsi')!, defaultParams(getIndicator('rsi')!))).toBe('RSI 14');
+    expect(paramsLabel(getIndicator('stochrsi')!, defaultParams(getIndicator('stochrsi')!))).toBe('Stoch RSI 14 14 3 3');
+  });
+
+  it('has the divergence inputs in order, grouped and out of the label', () => {
+    const rsi = getIndicator('rsi')!;
+    const div = rsi.inputs.slice(2);
+    expect(div.map((i) => i.key)).toEqual(['div', 'divRight', 'divLeft', 'divMin', 'divMax', 'divHidden', 'divZone', 'divLow', 'divHigh']);
+    expect(div.every((i) => i.group === 'Divergence' && i.inLabel === false)).toBe(true);
+    expect(defaultParams(rsi)).toMatchObject({ div: true, divRight: 2, divLeft: 5, divMin: 5, divMax: 60, divHidden: false, divZone: false, divLow: 30, divHigh: 70 });
+    expect(defaultParams(getIndicator('stochrsi')!)).toMatchObject({ divLow: 20, divHigh: 80 });
+  });
+
+  it('mark ids stay the same when a bar is appended', () => {
+    const ids = marks('rsi').map((m) => m.id);
+    const more = fromCloses([...bullishCloses(), bullishCloses().at(-1)! + 1]);
+    expect(marks('rsi', {}, more).map((m) => m.id).slice(0, ids.length)).toEqual(ids);
+  });
+
+  it('divZone uses the thresholds from the params', () => {
+    // Pivot a's RSI is about 5.5: inside the zone at the default 30, outside it at 5.
+    expect(marks('rsi', { divZone: true })).toHaveLength(2);
+    expect(marks('rsi', { divZone: true, divLow: 5 })).toEqual([]);
+  });
+
+  it('returns no marks and does not throw on 10 bars', () => {
+    const few = candles.slice(0, 10);
+    expect(marks('rsi', {}, few)).toEqual([]);
+    expect(marks('stochrsi', {}, few)).toEqual([]);
   });
 });

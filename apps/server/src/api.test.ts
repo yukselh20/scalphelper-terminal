@@ -178,6 +178,12 @@ describe('REST API', () => {
     expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1h', 'active', { afterDeepen: false }]]);
   });
 
+  it('asks for unfilled OI points with raw=1', async () => {
+    const { app, state } = setup();
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=4h&lane=preload&raw=1');
+    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '4h', 'preload', { afterDeepen: false, raw: true }]]);
+  });
+
   it('marks the OI read that follows a deepening (bg=1)', async () => {
     const { app, state } = setup();
     await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=5m&bg=1');
@@ -301,6 +307,29 @@ describe('reference lane', () => {
       ['BTCUSDT_PERP', '1d', 1000, 'preload'],
     ]);
     expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '1d', 'reference', { afterDeepen: false }]]);
+  });
+
+  it('runs an OI-history request with lane=preload in the preload lane', async () => {
+    const { app, state } = setup();
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=4h&lane=preload');
+    expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '4h', 'preload', { afterDeepen: false }]]);
+  });
+
+  it('still uses the active lane with no lane, and the reference lane with lane=reference', async () => {
+    const { app, state } = setup();
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=4h');
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=4h&lane=reference');
+    await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=4h&lane=sweep');
+    expect(state.oiCalls.map((c) => c[2])).toEqual(['active', 'reference', 'active']);
+  });
+
+  it('answers 503 with retryInMs when the preload lane is at its ceiling', async () => {
+    const { app, state } = setup();
+    state.oiLimit = true;
+    const res = await app.inject('/api/v1/oi-history?symbol=BTCUSDT_PERP&interval=4h&lane=preload');
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'OI history waiting for Binance limit', retryInMs: 42_000 });
+    expect(state.oiCalls.map((c) => c[2])).toEqual(['preload']);
   });
 
   it('ignores any other lane value', async () => {

@@ -16,7 +16,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { DOWN_COLOR, UP_COLOR, type ChartPort, type Point, type SeriesPort } from './paneEngine';
+import { DOWN_COLOR, UP_COLOR, type ChartPort, type MarkShape, type Point, type SeriesPort } from './paneEngine';
 
 // The only file that touches lightweight-charts. Everything about what is drawn is decided in
 // paneEngine and tested there; this maps those decisions onto the library.
@@ -60,6 +60,8 @@ const toLwc = (p: Point): any => {
 class LwcSeries implements SeriesPort {
   /** Kept for the band fill, which draws between two series. */
   points: Point[] = [];
+  /** Created on the first `setMarks` for this series. */
+  marks: MarksPrimitive | null = null;
   constructor(
     private readonly chart: IChartApi,
     readonly api: ISeriesApi<SeriesType>,
@@ -80,6 +82,36 @@ class LwcSeries implements SeriesPort {
   remove(): void {
     this.chart.removeSeries(this.api);
   }
+}
+
+/**
+ * Shows the crosshair of a synced pane on its candle series at bar `tSec`, or clears it. The
+ * library throws ("Value is null") when the pane's price scale has nothing visible to measure from,
+ * so the crosshair is only placed when the series has a bar at that time and can place the price.
+ */
+export function syncCrosshair(
+  chart: Pick<IChartApi, 'setCrosshairPosition' | 'clearCrosshairPosition'>,
+  candles: { api: { priceToCoordinate(price: number): number | null }; points: Point[] } | null,
+  tSec: number | null,
+  price: number | null,
+): void {
+  const placeable = tSec != null && price != null && candles !== null && hasBarAt(candles.points, tSec) && candles.api.priceToCoordinate(price) !== null;
+  if (placeable) chart.setCrosshairPosition(price, tSec as UTCTimestamp, candles.api as ISeriesApi<SeriesType>);
+  else chart.clearCrosshairPosition();
+}
+
+/** Points are in time order. */
+function hasBarAt(points: Point[], t: number): boolean {
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const time = points[mid]!.time;
+    if (time === t) return true;
+    if (time < t) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
 }
 
 /** Shades the area between two line series (Bollinger Bands, regression channel). */
@@ -121,6 +153,161 @@ class BandFill implements ISeriesPrimitive<Time> {
               context.closePath();
               context.fillStyle = this.color;
               context.fill();
+            });
+          },
+        }),
+      },
+    ];
+  }
+}
+
+/**
+ * Which marks to create or replace and which to delete. A mark is left as it is only when both its
+ * id and its values are unchanged: an id names two bar times, not a coin or an oscillator value.
+ */
+export function markDiff(previous: MarkShape[], next: MarkShape[]): { add: MarkShape[]; remove: string[] } {
+  const before = new Map(previous.map((m) => [m.id, JSON.stringify(m)]));
+  const after = new Set(next.map((m) => m.id));
+  return {
+    add: next.filter((m) => before.get(m.id) !== JSON.stringify(m)),
+    remove: previous.filter((m) => !after.has(m.id)).map((m) => m.id),
+  };
+}
+
+const MARK_FONT = '11px system-ui, sans-serif';
+/** Height of a label line in MARK_FONT, px: how far a label is kept from the pane's top and bottom. */
+const LABEL_LINE = 13;
+/** Gap between a mark's end point and its label, px. */
+const LABEL_GAP = 6;
+
+export interface LabelAt {
+  /** Bar time of the label: labels on the same bar and side are merged. */
+  time: number;
+  x: number;
+  /** The mark's end point, px from the pane top. */
+  y: number;
+  /** Bullish labels sit below their point, bearish ones above. */
+  below: boolean;
+  color: string;
+  text: string;
+  source?: string;
+  kind?: string;
+}
+
+export interface PlacedLabel {
+  x: number;
+  /** Text top when `below`, text bottom otherwise. */
+  y: number;
+  below: boolean;
+  color: string;
+  text: string;
+}
+
+/**
+ * Where divergence labels are written. Labels on the same bar and side (RSI and Stoch RSI marks
+ * confirmed together) become one, "RSI+Stoch Bear", at the outermost of their points; each is kept
+ * a line's height inside the pane so it is not cut off at the pane's top or bottom.
+ */
+export function placeLabels(labels: LabelAt[], paneHeight: number, lineHeight = LABEL_LINE): PlacedLabel[] {
+  const groups = new Map<string, LabelAt[]>();
+  for (const label of labels) {
+    const key = `${label.time}|${label.below}`;
+    groups.set(key, [...(groups.get(key) ?? []), label]);
+  }
+  return [...groups.values()].map((group) => {
+    const first = group[0]!;
+    const y = first.below ? Math.max(...group.map((l) => l.y)) + LABEL_GAP : Math.min(...group.map((l) => l.y)) - LABEL_GAP;
+    return {
+      x: first.x,
+      y: first.below ? Math.min(y, paneHeight - lineHeight) : Math.max(y, lineHeight),
+      below: first.below,
+      color: first.color,
+      text: group.length === 1 ? first.text : mergedText(group),
+    };
+  });
+}
+
+/** "RSI+Stoch Bear"; kinds that differ are listed apart: "RSI Bear · Stoch H Bear". */
+function mergedText(group: LabelAt[]): string {
+  const byKind = new Map<string, string[]>();
+  for (const label of group) {
+    const kind = label.kind ?? label.text;
+    const sources = byKind.get(kind) ?? [];
+    if (label.source && !sources.includes(label.source)) sources.push(label.source);
+    byKind.set(kind, sources);
+  }
+  return [...byKind].map(([kind, sources]) => (sources.length > 0 ? `${sources.join('+')} ${kind}` : kind)).join(' · ');
+}
+
+/**
+ * Divergence lines on one series. A primitive, not extra series: it takes no part in auto-scale,
+ * has no last-value label, price line or crosshair marker, and goes when its series is removed.
+ */
+class MarksPrimitive implements ISeriesPrimitive<Time> {
+  /** Marks per owner (indicator instance), by id. */
+  readonly owners = new Map<string, Map<string, MarkShape>>();
+  private requestUpdate: (() => void) | null = null;
+  constructor(
+    private readonly chart: IChartApi,
+    private readonly series: LwcSeries,
+  ) {}
+  attached({ requestUpdate }: { requestUpdate: () => void }) {
+    this.requestUpdate = requestUpdate;
+  }
+  detached() {
+    this.requestUpdate = null;
+  }
+  set(owner: string, marks: MarkShape[]): void {
+    const current = this.owners.get(owner) ?? new Map<string, MarkShape>();
+    const { add, remove } = markDiff([...current.values()], marks);
+    if (add.length === 0 && remove.length === 0) return;
+    for (const id of remove) current.delete(id);
+    for (const mark of add) current.set(mark.id, mark);
+    if (current.size === 0) this.owners.delete(owner);
+    else this.owners.set(owner, current);
+    this.requestUpdate?.();
+  }
+  paneViews() {
+    return [
+      {
+        zOrder: () => 'top' as const,
+        renderer: () => ({
+          draw: (target: any) => {
+            target.useMediaCoordinateSpace(({ context, mediaSize }: { context: CanvasRenderingContext2D; mediaSize: { height: number } }) => {
+              const timeScale = this.chart.timeScale();
+              const api = this.series.api;
+              const labels: LabelAt[] = [];
+              const x = (t: number) => timeScale.timeToCoordinate(t as UTCTimestamp);
+              context.save();
+              context.lineWidth = 1;
+              context.font = MARK_FONT;
+              context.textAlign = 'center';
+              for (const marks of this.owners.values()) {
+                for (const mark of marks.values()) {
+                  const x1 = x(mark.from.time);
+                  const x2 = x(mark.to.time);
+                  const y1 = api.priceToCoordinate(mark.from.value);
+                  const y2 = api.priceToCoordinate(mark.to.value);
+                  if (x1 === null || x2 === null || y1 === null || y2 === null) continue;
+                  context.strokeStyle = mark.color;
+                  context.setLineDash(mark.dashed ? [4, 3] : []);
+                  context.beginPath();
+                  context.moveTo(x1, y1);
+                  context.lineTo(x2, y2);
+                  context.stroke();
+                  if (!mark.label) continue;
+                  const lx = x(mark.label.time);
+                  if (lx === null) continue;
+                  const { time, text, source, kind } = mark.label;
+                  labels.push({ time, x: lx, y: y2, below: mark.color === UP_COLOR, color: mark.color, text, ...(source ? { source } : {}), ...(kind ? { kind } : {}) });
+                }
+              }
+              for (const label of placeLabels(labels, mediaSize.height)) {
+                context.fillStyle = label.color;
+                context.textBaseline = label.below ? 'top' : 'bottom';
+                context.fillText(label.text, label.x, label.y);
+              }
+              context.restore();
             });
           },
         }),
@@ -232,6 +419,15 @@ export function createLwcPort(container: HTMLElement) {
     showLatestBars(total, count) {
       chart.timeScale().setVisibleLogicalRange({ from: total - count, to: total - 1 + RIGHT_OFFSET });
     },
+    setMarks(series, owner, marks) {
+      const s = series as LwcSeries;
+      if (!s.marks) {
+        if (marks.length === 0) return;
+        s.marks = new MarksPrimitive(chart, s);
+        s.api.attachPrimitive(s.marks);
+      }
+      s.marks.set(owner, marks);
+    },
   };
 
   return {
@@ -241,8 +437,7 @@ export function createLwcPort(container: HTMLElement) {
     priceToY: (price: number): number | null => candles?.api.priceToCoordinate(price) ?? null,
     /** Shows the crosshair on a bar from outside (crosshair sync), or clears it. */
     setCrosshair(tSec: number | null, price: number | null): void {
-      if (tSec == null || price == null || !candles) chart.clearCrosshairPosition();
-      else chart.setCrosshairPosition(price, tSec as UTCTimestamp, candles.api);
+      syncCrosshair(chart, candles, tSec, price);
     },
     /** Calls back with the hovered bar time while the pointer is over this chart, and null when it leaves. */
     onPointerMove(listener: (tSec: number | null) => void): void {

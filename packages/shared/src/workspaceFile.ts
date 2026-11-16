@@ -1,3 +1,4 @@
+import type { ChecklistRow } from './checklist/types';
 import type { Params } from './indicators/types';
 import { FUTURES_LIST_ID, SIGNALS_LIST_ID, type SymbolList } from './lists';
 import { isTimeframeId } from './timeframes';
@@ -7,6 +8,7 @@ import {
   clonePanes,
   defaultWorkspace,
   templatePane,
+  withDivDefault,
   type IndicatorInstance,
   type MarketFilter,
   type Pane,
@@ -61,6 +63,8 @@ export interface WorkspaceFile {
  * limit, whatever its rev, so an accepted file can always be saved.
  */
 export const WORKSPACE_MAX_BYTES = 1_000_000;
+/** Rows a saved checklist keeps; more are cut. */
+export const CHECKLIST_MAX_ROWS = 30;
 export const FILE_LIMITS = { layouts: 40, referencePanels: 3, lists: 100, listSymbols: 2000, nameLength: 40 };
 /** Panels of which a layout has at most one. Reference panels are 'ref-<id>'. */
 export const PANEL_IDS = { coinTabs: 'coinTabs', lists: 'lists', marketOverview: 'marketOverview', news: 'news' } as const;
@@ -97,7 +101,7 @@ function defaultLayoutState(ws: Workspace, newId: NewId): LayoutState {
 /** The workspace of a 2a browser, carried into the default file. */
 export function fromV1(ws: Workspace, newId: NewId): WorkspaceFile {
   const layout: Layout = { id: newId(), name: 'Default', state: defaultLayoutState(ws, newId) };
-  return {
+  return fillDivergenceDefaults({
     version: 2,
     rev: 0,
     layouts: [layout],
@@ -105,7 +109,41 @@ export function fromV1(ws: Workspace, newId: NewId): WorkspaceFile {
     lists: [{ id: SIGNALS_LIST_ID, name: 'Signals', symbols: [] }],
     activeListId: FUTURES_LIST_ID,
     settings: ws.settings,
-  };
+  });
+}
+
+const sameIfUnchanged = <T>(before: T[], after: T[]): T[] => (after.every((v, i) => v === before[i]) ? before : after);
+
+/**
+ * Files saved before divergence marks have no `div` on their RSI and Stoch RSI instances: each gets
+ * it from its pane's timeframe (tabs, reference panels, the saved template). Values already set are
+ * kept. Returns the same file when nothing changes.
+ */
+export function fillDivergenceDefaults(file: WorkspaceFile): WorkspaceFile {
+  const layouts = sameIfUnchanged(
+    file.layouts,
+    file.layouts.map((layout) => {
+      const { state } = layout;
+      const tabs = sameIfUnchanged(
+        state.tabs,
+        state.tabs.map((tab) => {
+          const panes = sameIfUnchanged(tab.panes, tab.panes.map(withDivDefault));
+          return panes === tab.panes ? tab : { ...tab, panes };
+        }),
+      );
+      const reference = sameIfUnchanged(
+        state.reference,
+        state.reference.map((r) => {
+          const pane = withDivDefault(r.pane);
+          return pane === r.pane ? r : { ...r, pane };
+        }),
+      );
+      return tabs === state.tabs && reference === state.reference ? layout : { ...layout, state: { ...state, tabs, reference } };
+    }),
+  );
+  const template = file.settings.template && sameIfUnchanged(file.settings.template, file.settings.template.map(withDivDefault));
+  if (layouts === file.layouts && template === file.settings.template) return file;
+  return { ...file, layouts, settings: { ...file.settings, template } };
 }
 
 export function defaultWorkspaceFile(newId: NewId): WorkspaceFile {
@@ -245,6 +283,17 @@ export function setTemplate(file: WorkspaceFile, panes: Pane[] | null, newId: Ne
   return { ...file, settings: { ...file.settings, template: panes === null ? null : clonePanes(panes, newId) } };
 }
 
+/** The checklist's rows; null removes them, back to the default rows. */
+export function setChecklist(file: WorkspaceFile, rows: ChecklistRow[] | null): WorkspaceFile {
+  if (rows === null) {
+    if (!('checklist' in file.settings)) return file;
+    const { checklist: _removed, ...settings } = file.settings;
+    return { ...file, settings };
+  }
+  const checklist = rows.slice(0, CHECKLIST_MAX_ROWS).map((r) => ({ id: r.id, defId: r.defId, params: { ...r.params } }));
+  return { ...file, settings: { ...file.settings, checklist } };
+}
+
 // ---- validation ----------------------------------------------------------------------------
 
 class Invalid extends Error {}
@@ -364,11 +413,37 @@ function symbolList(value: unknown, path: string): SymbolList {
   return { id, name: name(raw.name, `${path}.name`), symbols };
 }
 
+/**
+ * Lenient, unlike the rest of the file: the checklist is a convenience, so a bad one never rejects
+ * the file. Not a list → absent; bad or repeated rows are dropped; params keep primitive values
+ * only and are cleaned when the row is evaluated; unknown row ids are kept.
+ */
+function checklist(value: unknown): ChecklistRow[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const rows: ChecklistRow[] = [];
+  for (const v of value) {
+    if (rows.length >= CHECKLIST_MAX_ROWS) break;
+    if (!isRecord(v) || !isRecord(v.params)) continue;
+    const { id, defId } = v;
+    if (typeof id !== 'string' || id.length === 0 || id.length > ID_LENGTH || seen.has(id)) continue;
+    if (typeof defId !== 'string' || defId.length === 0 || defId.length > ID_LENGTH) continue;
+    seen.add(id);
+    const params: Params = {};
+    for (const [key, p] of Object.entries(v.params)) {
+      if (typeof p === 'number' ? Number.isFinite(p) : typeof p === 'string' || typeof p === 'boolean') params[key] = p as Params[string];
+    }
+    rows.push({ id, defId, params });
+  }
+  return rows;
+}
+
 function settings(value: unknown): Settings {
   const raw = record(value, 'settings');
   if (!MARKET_FILTERS.includes(raw.marketFilter as MarketFilter)) fail('settings.marketFilter', 'not crypto, tradfi or all');
   const template = raw.template === null || raw.template === undefined ? null : panes(raw.template, 'settings.template', new Set(), 0);
-  return { marketFilter: raw.marketFilter as MarketFilter, template: template && template.length > 0 ? template : null };
+  const rows = checklist(raw.checklist);
+  return { marketFilter: raw.marketFilter as MarketFilter, template: template && template.length > 0 ? template : null, ...(rows ? { checklist: rows } : {}) };
 }
 
 /**
@@ -399,7 +474,7 @@ export function validateWorkspaceFile(raw: unknown): { ok: true; file: Workspace
     if (typeof top.activeListId !== 'string' || (top.activeListId !== FUTURES_LIST_ID && !listIds.has(top.activeListId))) fail('activeListId', 'neither futures nor a list of this file');
     return {
       ok: true,
-      file: { version: 2, rev: top.rev as number, layouts, activeLayoutId: top.activeLayoutId as string, lists, activeListId: top.activeListId as string, settings: settings(top.settings) },
+      file: fillDivergenceDefaults({ version: 2, rev: top.rev as number, layouts, activeLayoutId: top.activeLayoutId as string, lists, activeListId: top.activeListId as string, settings: settings(top.settings) }),
     };
   } catch (error) {
     if (error instanceof Invalid) return { ok: false, error: error.message };

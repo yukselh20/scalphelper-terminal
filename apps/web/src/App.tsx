@@ -1,5 +1,6 @@
 import { activeLayout, activeTab, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { ChecklistPanel } from './components/ChecklistPanel';
 import { CoinTabPanel } from './components/CoinTabPanel';
 import { DockFrame } from './components/DockFrame';
 import { ListsPanel } from './components/ListsPanel';
@@ -205,7 +206,7 @@ function Trading() {
         case 'reference':
           return <ReferencePanel store={tabsStore} panelId={panel.id} epoch={epoch} crosshair={crosshair} />;
         case 'marketOverview':
-          return <PlaceholderPanel text="Market Overview arrives in Milestone 3" />;
+          return <ChecklistPanel />;
         case 'news':
           return <PlaceholderPanel text="News arrives in a later milestone" />;
       }

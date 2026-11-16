@@ -357,6 +357,30 @@ describe('CandleCache: OI history', () => {
     expect(out.data).toEqual([{ t: t - 120, oi: 100 }, { t: t - 60, oi: 110 }, { t, oi: 110 }]);
   });
 
+  it('raw: gives each bar only the point at its own close, without carrying a value forward', async () => {
+    const { cache, state } = setup();
+    state.candleStep = 300;
+    await cache.candles('BTCUSDT_PERP', '5m', 3, 'active');
+    const out = await cache.oiHistory('BTCUSDT_PERP', '5m', 'active', { raw: true });
+    const t = T0 / 1000;
+    // Bar t-600 closes at T0-300 s, bar t-300 at T0; the forming bar t has no point yet.
+    expect(out.data).toEqual([{ t: t - 600, oi: 100 }, { t: t - 300, oi: 110 }]);
+  });
+
+  it('raw: a fresh series without the point of the bar that just closed is stale and is refreshed', async () => {
+    const { cache, state } = setup();
+    state.candleStep = 300;
+    state.oiPoints = [{ tMs: T0 - 300_000, oi: 100 }]; // Binance has not published T0's point yet
+    await cache.oiHistory('BTCUSDT_PERP', '5m', 'active', { raw: true });
+    state.oiPoints = [{ tMs: T0 - 300_000, oi: 100 }, { tMs: T0, oi: 110 }];
+    vi.setSystemTime(T0 + 30_000);
+    expect((await cache.oiHistory('BTCUSDT_PERP', '5m', 'preload', { raw: true })).cache).toBe('stale');
+    await flush();
+    expect(state.oiCalls).toHaveLength(2);
+    const out = await cache.oiHistory('BTCUSDT_PERP', '5m', 'preload', { raw: true });
+    expect(out.data.at(-1)).toEqual({ t: T0 / 1000 - 300, oi: 110 });
+  });
+
   it('loads the candles itself when they are not cached yet', async () => {
     const { cache, state } = setup();
     const out = await cache.oiHistory('BTCUSDT_PERP', '1h', 'active');

@@ -1,3 +1,4 @@
+import type { ChecklistRow } from './checklist/types';
 import { defaultParams, getIndicator } from './indicators/registry';
 import type { Params } from './indicators/types';
 import { TIMEFRAMES, isTimeframeId, type TimeframeId } from './timeframes';
@@ -30,6 +31,8 @@ export interface Settings {
   marketFilter: MarketFilter;
   /** Panes for new tabs; null = the built-in template. */
   template: Pane[] | null;
+  /** The scalp checklist's rows; absent = the default rows. */
+  checklist?: ChecklistRow[];
 }
 
 export const LIMITS = { tabs: 40, panes: 16, indicators: 20 };
@@ -50,14 +53,40 @@ type NewId = () => string;
 const TEMPLATE_TFS: TimeframeId[] = ['1m', '5m', '4h', '1d'];
 const TEMPLATE_INDICATORS = ['bb', 'volume', 'oi', 'rsi', 'stochrsi'];
 
-function instance(defId: string, newId: NewId): IndicatorInstance {
+/** Indicators whose divergence marks are switched by the pane's timeframe when they are created. */
+const DIV_INDICATORS = new Set(['rsi', 'stochrsi']);
+const DIV_OFF_TFS = new Set<TimeframeId>(['1m', '5m', '15m', '30m', '1h']);
+
+/** Divergence marks are off below 4h and on from 4h up. */
+export function divDefaultFor(tf: TimeframeId): boolean {
+  return !DIV_OFF_TFS.has(tf);
+}
+
+function instance(defId: string, newId: NewId, tf: TimeframeId): IndicatorInstance {
   const def = getIndicator(defId);
-  return { id: newId(), defId, params: def ? defaultParams(def) : {}, visible: true };
+  const params = def ? defaultParams(def) : {};
+  if (DIV_INDICATORS.has(defId)) params.div = divDefaultFor(tf);
+  return { id: newId(), defId, params, visible: true };
+}
+
+/**
+ * Sets `div` by the pane's timeframe on RSI and Stoch RSI instances that have no true / false
+ * value for it (saved before divergence marks existed). An existing value is never changed.
+ * Returns the same pane when nothing changes.
+ */
+export function withDivDefault(pane: Pane): Pane {
+  let changed = false;
+  const indicators = pane.indicators.map((i) => {
+    if (!DIV_INDICATORS.has(i.defId) || typeof i.params.div === 'boolean') return i;
+    changed = true;
+    return { ...i, params: { ...i.params, div: divDefaultFor(pane.tf) } };
+  });
+  return changed ? { ...pane, indicators } : pane;
 }
 
 /** One pane with the template indicators (BB, Volume, OI, RSI, Stoch RSI). */
 export function templatePane(tf: TimeframeId, newId: NewId): Pane {
-  return { id: newId(), tf, indicators: TEMPLATE_INDICATORS.map((defId) => instance(defId, newId)) };
+  return { id: newId(), tf, indicators: TEMPLATE_INDICATORS.map((defId) => instance(defId, newId, tf)) };
 }
 
 export function builtinTemplate(newId: NewId): Pane[] {
@@ -167,7 +196,7 @@ export const paneOps = {
   },
   addIndicator(pane: Pane, defId: string, newId: NewId): Pane {
     if (!getIndicator(defId) || pane.indicators.length >= LIMITS.indicators) return pane;
-    return { ...pane, indicators: [...pane.indicators, instance(defId, newId)] };
+    return { ...pane, indicators: [...pane.indicators, instance(defId, newId, pane.tf)] };
   },
   removeIndicator(pane: Pane, instanceId: string): Pane {
     const indicators = pane.indicators.filter((i) => i.id !== instanceId);

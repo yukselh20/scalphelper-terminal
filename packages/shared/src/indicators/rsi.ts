@@ -1,4 +1,5 @@
 import { rma, source, type Series, type Source } from './math';
+import { divergenceInputs, divergenceMarks } from './divergence';
 import type { IndicatorDef } from './types';
 
 /** Wilder's RSI of a series; null for the first `length` values. */
@@ -30,11 +31,13 @@ export const rsi: IndicatorDef = {
   inputs: [
     { key: 'length', label: 'Length', type: 'int', default: 14, min: 1, max: 500 },
     { key: 'source', label: 'Source', type: 'source', default: 'close' },
+    ...divergenceInputs(30, 70),
   ],
   plots: [{ key: 'rsi', label: 'RSI', kind: 'line', color: '#b28cff' }],
   guides: [{ value: 70 }, { value: 30 }],
   format: 'number',
   compute({ candles }, params) {
-    return { values: { rsi: rsiOf(source(candles, params.source as Source), params.length as number) } };
+    const values = rsiOf(source(candles, params.source as Source), params.length as number);
+    return { values: { rsi: values }, marks: divergenceMarks(candles, values, 'rsi', 'RSI', params) };
   },
 };

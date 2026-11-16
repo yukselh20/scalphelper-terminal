@@ -290,7 +290,7 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
         />
       )}
       {editing && editingDef && (
-        <IndicatorSettings def={editingDef} params={editing.params} onApply={(params) => store.updateIndicator(paneId, editing.id, { params })} onClose={() => setSettingsFor(null)} />
+        <IndicatorSettings def={editingDef} params={editing.params} tf={tf} onApply={(params) => store.updateIndicator(paneId, editing.id, { params })} onClose={() => setSettingsFor(null)} />
       )}
     </section>
   );

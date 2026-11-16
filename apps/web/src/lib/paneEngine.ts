@@ -11,6 +11,7 @@ import {
   type CoinFormat,
   type IndicatorDef,
   type IndicatorInstance,
+  type Mark,
   type OiPoint,
 } from '@scalphelper/shared';
 
@@ -23,6 +24,17 @@ export interface Point {
   low?: number;
   close?: number;
   color?: string;
+}
+
+/** A line between two points, in chart times, as the port draws it. */
+export interface MarkShape {
+  id: string;
+  from: { time: number; value: number };
+  to: { time: number; value: number };
+  /** UP_COLOR or DOWN_COLOR. */
+  color: string;
+  dashed: boolean;
+  label?: { time: number; text: string; source?: string; kind?: string };
 }
 
 export interface SeriesPort {
@@ -48,6 +60,11 @@ export interface ChartPort {
   resetAutoScale(paneCount: number): void;
   /** Shows the latest `count` of `total` bars. */
   showLatestBars(total: number, count: number): void;
+  /**
+   * Replaces what `owner` (an indicator instance id) drew on `series`; [] clears it. Removing the
+   * series removes its marks too.
+   */
+  setMarks(series: SeriesPort, owner: string, marks: MarkShape[]): void;
 }
 
 export interface LegendRow {
@@ -75,6 +92,8 @@ interface Drawn {
   fills: { remove(): void }[];
   /** Latest computed values per plot, for the legend. */
   values: Record<string, (number | null)[]>;
+  /** The marks last sent per series, ids and values, so unchanged marks are not sent again. */
+  markKeys: Map<SeriesPort, string>;
 }
 
 const candlePoint = (c: Candle): Point => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c });
@@ -116,7 +135,11 @@ export class PaneEngine {
       this.structure = structure;
       this.rebuild();
     } else {
-      for (const drawn of this.drawn) drawn.instance = instances.find((i) => i.id === drawn.instance.id) ?? drawn.instance;
+      for (const drawn of this.drawn) {
+        const next = instances.find((i) => i.id === drawn.instance.id) ?? drawn.instance;
+        if (JSON.stringify(next.params) !== JSON.stringify(drawn.instance.params)) this.clearMarks(drawn);
+        drawn.instance = next;
+      }
     }
     this.recompute('all');
   }
@@ -133,6 +156,7 @@ export class PaneEngine {
     if (opts.resetView) {
       this.oi = new Map();
       this.liveOiTime = null;
+      for (const drawn of this.drawn) this.clearMarks(drawn);
     }
     this.candleSeries.setData(this.candles.map(candlePoint));
     this.recompute('all');
@@ -240,6 +264,9 @@ export class PaneEngine {
 
   /** Removes every indicator series and creates them again in order. The candle series is never touched. */
   private rebuild(): void {
+    for (const drawn of this.drawn) {
+      this.clearMarks(drawn);
+    }
     for (const drawn of [...this.drawn].reverse()) {
       for (const fill of drawn.fills) fill.remove();
       for (const series of [...drawn.series.values()].reverse()) series.remove();
@@ -265,7 +292,7 @@ export class PaneEngine {
         const lower = series.get(fill.to);
         return upper && lower ? [this.port.addFill(upper, lower, fill.color)] : [];
       });
-      this.drawn.push({ instance, def, series, paneIndex, fills, values: {} });
+      this.drawn.push({ instance, def, series, paneIndex, fills, values: {}, markKeys: new Map() });
     }
     this.paneCount = nextPane;
     this.port.setPaneWeights([3, ...new Array<number>(nextPane - 1).fill(1)]);
@@ -303,6 +330,49 @@ export class PaneEngine {
         if (whole || drawn.def.repaints) series.setData(this.candles.map((_, i) => point(i)));
         else if (this.candles.length > 0) series.update(point(this.candles.length - 1));
       }
+      this.applyMarks(drawn, result.marks ?? []);
     }
+  }
+
+  /**
+   * Sends an indicator's marks to the series they are drawn on. Marks are computed on every pass,
+   * but a series is sent its marks only when their ids or values changed, which happens when a bar
+   * closes or the history is replaced.
+   */
+  private applyMarks(drawn: Drawn, marks: Mark[]): void {
+    const byTarget = new Map<SeriesPort, MarkShape[]>();
+    for (const target of drawn.markKeys.keys()) byTarget.set(target, []);
+    const time = (i: number) => this.candles[i]?.t;
+    for (const mark of marks) {
+      const target = mark.on === 'price' ? this.candleSeries : drawn.series.get(mark.on);
+      const from = time(mark.from.i);
+      const to = time(mark.to.i);
+      if (!target || from === undefined || to === undefined) continue; // names no series of this pane
+      const label = mark.label;
+      const labelTime = label ? time(label.i) : undefined;
+      const shape: MarkShape = {
+        id: mark.id,
+        from: { time: from, value: mark.from.value },
+        to: { time: to, value: mark.to.value },
+        color: mark.tone === 'up' ? UP_COLOR : DOWN_COLOR,
+        dashed: mark.dashed === true,
+        ...(label && labelTime !== undefined
+          ? { label: { time: labelTime, text: label.text, ...(label.source ? { source: label.source } : {}), ...(label.kind ? { kind: label.kind } : {}) } }
+          : {}),
+      };
+      byTarget.set(target, [...(byTarget.get(target) ?? []), shape]);
+    }
+    for (const [target, shapes] of byTarget) {
+      const key = shapes.length === 0 ? '' : JSON.stringify(shapes);
+      if (key === (drawn.markKeys.get(target) ?? '')) continue;
+      drawn.markKeys.set(target, key);
+      this.port.setMarks(target, drawn.instance.id, shapes);
+    }
+  }
+
+  /** Removes everything an indicator drew. Used when the coin, timeframe or its parameters change. */
+  private clearMarks(drawn: Drawn): void {
+    for (const [series, key] of drawn.markKeys) if (key !== '') this.port.setMarks(series, drawn.instance.id, []);
+    drawn.markKeys.clear();
   }
 }

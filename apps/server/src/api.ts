@@ -236,9 +236,12 @@ export function buildApp(deps: ApiDeps): App {
   app.get('/api/v1/oi-history', async (request, reply) => {
     const chart = parseChartQuery(request.query, reply);
     if (!chart) return reply;
+    const query = request.query as any;
+    // `lane=preload`: the checklist's background read. It never waits for older OI pages, and at the
+    // lane's OI-history ceiling it gets the 503 below like any other read.
+    const lane: Lane = query.lane === 'reference' ? 'reference' : query.lane === 'preload' ? 'preload' : 'active';
     // `bg=1`: the read after a deepening, which may wait for older OI pages. A switch never does.
-    const afterDeepen = (request.query as any).bg === '1';
-    const lane: Lane = (request.query as any).lane === 'reference' ? 'reference' : 'active';
+    const afterDeepen = query.bg === '1' && lane !== 'preload';
     try {
       const result = await deps.cache.oiHistory(chart.symbol, chart.interval, lane, { afterDeepen });
       timing(reply, result);

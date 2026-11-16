@@ -6,7 +6,9 @@ import { trend } from './rows/trend';
 import { volume } from './rows/volume';
 import { needKey, type CheckData, type CheckDef, type CheckResult, type ChecklistRow, type Need } from './types';
 
-export { missing } from './missing';
+import { missing } from './missing';
+
+export { missing };
 
 const DEFS: CheckDef[] = [volume, funding, priceOi, trend, rsiDiv, stochDiv];
 const byId = new Map(DEFS.map((def) => [def.id, def]));
@@ -112,6 +114,9 @@ export function evaluateChecklist(rows: ChecklistRow[], data: CheckData): { rows
     } catch {
       result = { lean: 'na', text: 'n/a · error' };
     }
+    // Data that is held but whose last refresh failed: the row read earlier bars, so it says so.
+    const failed = def.needs(params).find((need) => missing(data, need) === null && data.reasons[needKey(need)] !== undefined);
+    if (failed && result.lean !== 'na') result = { ...result, text: `${result.text} · not updated (${data.reasons[needKey(failed)]})` };
     const voteGroup = def.voteGroup?.(params);
     return { id: row.id, defId: row.defId, label: def.label(params), role: def.role, ...(voteGroup !== undefined ? { voteGroup } : {}), unavailable: false, result };
   });

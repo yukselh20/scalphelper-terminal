@@ -194,6 +194,12 @@ describe('divergence rows', () => {
     expect(evaluate('rsiDiv', at4h(closes), { tf: '4h' })).toEqual({ lean: 'neutral', text: 'bullish cancelled · a close below its pivot' });
   });
 
+  it('a row whose data is held but whose last refresh failed says so', () => {
+    const data = { ...at4h(BULL), reasons: { 'candles:4h': 'no data' } };
+    const { rows } = evaluateChecklist([{ id: 'a', defId: 'rsiDiv', params: { tf: '4h' } }], data);
+    expect(rows[0]!.result).toEqual({ lean: 'long', text: 'bullish · confirmed 3 bars ago · not updated (no data)' });
+  });
+
   it('rsiDiv: hidden divergences never count', () => {
     // Seed 34: a hidden bullish divergence confirmed 2 bars ago, still standing; the newest regular one is 65 bars old.
     const candles = randomWalk(120, 34);

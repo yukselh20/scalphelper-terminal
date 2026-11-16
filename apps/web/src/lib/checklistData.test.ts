@@ -258,6 +258,22 @@ describe('checklistData', () => {
     expect(t.feeds.at(-1)!.oi['4h']).toEqual([{ t: 0, oi: 5 }, { t: H4, oi: 6 }]);
   });
 
+  it('delivers a reply that was in flight when the rows changed, and keeps refreshing that need', async () => {
+    const t = setup(Date.UTC(2026, 10, 16, 3, 59, 0));
+    t.data.show('AUSDT_PERP', [C4H]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    const first = t.call('interval=4h');
+    t.data.show('AUSDT_PERP', [{ kind: 'candles', tf: '4h' }, C1D]); // new need objects, same 4h key
+    expect(first.signal.aborted).toBe(false);
+    first.resolve(bars(3));
+    t.call('interval=1d').resolve(bars(2));
+    await t.flush();
+    expect(t.feeds.at(-1)).toMatchObject({ symbolId: 'AUSDT_PERP', stale: false, candles: { '4h': bars(3), '1d': bars(2) } });
+    const before = t.calls.filter((c) => c.path.includes('interval=4h')).length;
+    await t.advance(Date.UTC(2026, 10, 16, 4, 0, 2) - t.now());
+    expect(t.calls.filter((c) => c.path.includes('interval=4h'))).toHaveLength(before + 1);
+  });
+
   it('fetches only what is new when the needs change for the same coin', async () => {
     const t = setup();
     t.data.show('AUSDT_PERP', [C4H]);

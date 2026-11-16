@@ -216,6 +216,8 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
       const added = [...wanted.entries()].filter(([key]) => !needs.has(key));
       const removed = [...needs.keys()].filter((key) => !wanted.has(key));
       if (added.length === 0 && removed.length === 0) return;
+      // An unchanged need keeps its object: a request in flight for it checks that identity.
+      for (const key of wanted.keys()) if (needs.has(key)) wanted.set(key, needs.get(key)!);
       needs = wanted;
       for (const key of removed) {
         cancel(key);

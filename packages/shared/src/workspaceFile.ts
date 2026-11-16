@@ -7,6 +7,7 @@ import {
   clonePanes,
   defaultWorkspace,
   templatePane,
+  withDivDefault,
   type IndicatorInstance,
   type MarketFilter,
   type Pane,
@@ -97,7 +98,7 @@ function defaultLayoutState(ws: Workspace, newId: NewId): LayoutState {
 /** The workspace of a 2a browser, carried into the default file. */
 export function fromV1(ws: Workspace, newId: NewId): WorkspaceFile {
   const layout: Layout = { id: newId(), name: 'Default', state: defaultLayoutState(ws, newId) };
-  return {
+  return fillDivergenceDefaults({
     version: 2,
     rev: 0,
     layouts: [layout],
@@ -105,7 +106,41 @@ export function fromV1(ws: Workspace, newId: NewId): WorkspaceFile {
     lists: [{ id: SIGNALS_LIST_ID, name: 'Signals', symbols: [] }],
     activeListId: FUTURES_LIST_ID,
     settings: ws.settings,
-  };
+  });
+}
+
+const sameIfUnchanged = <T>(before: T[], after: T[]): T[] => (after.every((v, i) => v === before[i]) ? before : after);
+
+/**
+ * Files saved before divergence marks have no `div` on their RSI and Stoch RSI instances: each gets
+ * it from its pane's timeframe (tabs, reference panels, the saved template). Values already set are
+ * kept. Returns the same file when nothing changes.
+ */
+export function fillDivergenceDefaults(file: WorkspaceFile): WorkspaceFile {
+  const layouts = sameIfUnchanged(
+    file.layouts,
+    file.layouts.map((layout) => {
+      const { state } = layout;
+      const tabs = sameIfUnchanged(
+        state.tabs,
+        state.tabs.map((tab) => {
+          const panes = sameIfUnchanged(tab.panes, tab.panes.map(withDivDefault));
+          return panes === tab.panes ? tab : { ...tab, panes };
+        }),
+      );
+      const reference = sameIfUnchanged(
+        state.reference,
+        state.reference.map((r) => {
+          const pane = withDivDefault(r.pane);
+          return pane === r.pane ? r : { ...r, pane };
+        }),
+      );
+      return tabs === state.tabs && reference === state.reference ? layout : { ...layout, state: { ...state, tabs, reference } };
+    }),
+  );
+  const template = file.settings.template && sameIfUnchanged(file.settings.template, file.settings.template.map(withDivDefault));
+  if (layouts === file.layouts && template === file.settings.template) return file;
+  return { ...file, layouts, settings: { ...file.settings, template } };
 }
 
 export function defaultWorkspaceFile(newId: NewId): WorkspaceFile {
@@ -399,7 +434,7 @@ export function validateWorkspaceFile(raw: unknown): { ok: true; file: Workspace
     if (typeof top.activeListId !== 'string' || (top.activeListId !== FUTURES_LIST_ID && !listIds.has(top.activeListId))) fail('activeListId', 'neither futures nor a list of this file');
     return {
       ok: true,
-      file: { version: 2, rev: top.rev as number, layouts, activeLayoutId: top.activeLayoutId as string, lists, activeListId: top.activeListId as string, settings: settings(top.settings) },
+      file: fillDivergenceDefaults({ version: 2, rev: top.rev as number, layouts, activeLayoutId: top.activeLayoutId as string, lists, activeListId: top.activeListId as string, settings: settings(top.settings) }),
     };
   } catch (error) {
     if (error instanceof Invalid) return { ok: false, error: error.message };

@@ -10,6 +10,7 @@ import {
   closePanel,
   defaultWorkspaceFile,
   deleteLayout,
+  fillDivergenceDefaults,
   fromV1,
   mapReferencePane,
   renameLayout,
@@ -477,5 +478,71 @@ describe('setTemplate', () => {
     expect(template[0]!.indicators.map((i) => i.defId)).toEqual(panes[0]!.indicators.map((i) => i.defId));
     expect(setTemplate(set, null, newId).settings.template).toBeNull();
     expect(setTemplate(file, null, newId)).toBe(file);
+  });
+});
+
+describe('divergence defaults in saved files', () => {
+  type P = { tf: string; indicators: { defId: string; params: Record<string, unknown> }[] };
+  const stripDiv = (pane: P) => pane.indicators.forEach((i) => delete i.params.div);
+  /** A file as saved before this milestone: no div keys anywhere, with a saved template of a 1m and a 4h pane. */
+  const oldFile = () => {
+    const { file } = fresh();
+    const old = clone(file) as any;
+    old.settings.template = clone(activeLayout(file).state.tabs[0]!.panes.filter((p) => p.tf === '1m' || p.tf === '4h'));
+    for (const layout of old.layouts) {
+      for (const tab of layout.state.tabs) tab.panes.forEach(stripDiv);
+      for (const ref of layout.state.reference) stripDiv(ref.pane);
+    }
+    old.settings.template.forEach(stripDiv);
+    return old;
+  };
+  const divs = (pane: P) => pane.indicators.filter((i) => i.defId === 'rsi' || i.defId === 'stochrsi').map((i) => i.params.div);
+
+  it('fills div on a file saved before this milestone', () => {
+    const result = validateWorkspaceFile(oldFile());
+    if (!result.ok) throw new Error(result.error);
+    const state = activeLayout(result.file).state;
+    expect(state.tabs[0]!.panes.map(divs)).toEqual([[false, false], [false, false], [true, true], [true, true]]);
+    expect(divs(state.reference[0]!.pane)).toEqual([true, true]);
+    expect(result.file.settings.template!.map(divs)).toEqual([[false, false], [true, true]]);
+  });
+
+  it('never overwrites an existing div value', () => {
+    const old = oldFile();
+    const panes = old.layouts[0].state.tabs[0].panes;
+    panes[0].indicators.find((i: any) => i.defId === 'rsi').params.div = true; // 1m
+    panes[2].indicators.find((i: any) => i.defId === 'rsi').params.div = false; // 4h
+    const result = validateWorkspaceFile(old);
+    if (!result.ok) throw new Error(result.error);
+    const filled = activeLayout(result.file).state.tabs[0]!.panes;
+    expect(divs(filled[0]!)).toEqual([true, false]);
+    expect(divs(filled[2]!)).toEqual([false, true]);
+  });
+
+  it('leaves other indicators and unknown ids alone', () => {
+    const old = oldFile();
+    old.layouts[0].state.tabs[0].panes[2].indicators.push({ id: 'zz', defId: 'from-the-future', params: { x: 1 }, visible: true });
+    const result = validateWorkspaceFile(old);
+    if (!result.ok) throw new Error(result.error);
+    const pane = activeLayout(result.file).state.tabs[0]!.panes[2]!;
+    expect(pane.indicators.find((i) => i.id === 'zz')).toEqual({ id: 'zz', defId: 'from-the-future', params: { x: 1 }, visible: true });
+    expect(pane.indicators.find((i) => i.defId === 'bb')!.params).not.toHaveProperty('div');
+  });
+
+  it('validateWorkspaceFile returns the filled file and is idempotent', () => {
+    const first = validateWorkspaceFile(oldFile());
+    if (!first.ok) throw new Error(first.error);
+    const second = validateWorkspaceFile(clone(first.file));
+    if (!second.ok) throw new Error(second.error);
+    expect(second.file).toEqual(first.file);
+    expect(fillDivergenceDefaults(first.file)).toBe(first.file);
+  });
+
+  it('fromV1 fills div on a 2a workspace', () => {
+    const newId = ids();
+    const ws = clone(defaultWorkspace(newId));
+    ws.tabs[0]!.panes.forEach((p) => stripDiv(p as P));
+    const file = fromV1(ws, newId);
+    expect(activeLayout(file).state.tabs[0]!.panes.map(divs)).toEqual([[false, false], [false, false], [true, true], [true, true]]);
   });
 });

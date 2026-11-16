@@ -19,8 +19,12 @@ import {
   setMarketFilter,
   setPaneTf,
   updateIndicator,
+  divDefaultFor,
+  withDivDefault,
+  type Pane,
   type Workspace,
 } from './workspace';
+import { TIMEFRAMES } from './timeframes';
 
 function ids() {
   let n = 0;
@@ -270,5 +274,51 @@ describe('paneOps and templatePane', () => {
     expect(paneOps.updateIndicator(pane, pane.indicators[1]!.id, { visible: false }).indicators[1]!.visible).toBe(false);
     expect(paneOps.moveIndicator(pane, pane.indicators[0]!.id, 1)).toBe(pane); // an overlay does not move
     expect(paneOps.moveIndicator(pane, pane.indicators[1]!.id, 1).indicators.map((i) => i.defId)).toEqual(['bb', 'oi', 'volume', 'rsi', 'stochrsi']);
+  });
+});
+
+describe('divergence defaults per pane', () => {
+  const div = (pane: { indicators: { defId: string; params: Record<string, unknown> }[] }, defId: string) => pane.indicators.find((i) => i.defId === defId)!.params.div;
+
+  it('divDefaultFor: off below 4h, on from 4h up', () => {
+    expect(TIMEFRAMES.map((t) => [t.id, divDefaultFor(t.id)])).toEqual([
+      ['1m', false], ['5m', false], ['15m', false], ['30m', false], ['1h', false], ['4h', true], ['1d', true], ['1w', true], ['1mo', true],
+    ]);
+  });
+
+  it('built-in template: marks off on the 1m and 5m panes, on for 4h and D', () => {
+    const panes = builtinTemplate(ids());
+    expect(panes.map((p) => div(p, 'rsi'))).toEqual([false, false, true, true]);
+    expect(panes.map((p) => div(p, 'stochrsi'))).toEqual([false, false, true, true]);
+    expect(panes[0]!.indicators.find((i) => i.defId === 'bb')!.params).not.toHaveProperty('div');
+  });
+
+  it('adding RSI from the menu follows the pane timeframe', () => {
+    const newId = ids();
+    expect(div(paneOps.addIndicator({ id: 'p', tf: '15m', indicators: [] }, 'rsi', newId), 'rsi')).toBe(false);
+    expect(div(paneOps.addIndicator({ id: 'p', tf: '1w', indicators: [] }, 'stochrsi', newId), 'stochrsi')).toBe(true);
+  });
+
+  it('changing a pane timeframe does not change div', () => {
+    let { ws } = fresh();
+    const pane = active(ws).panes[0]!;
+    ws = setPaneTf(ws, pane.id, '1d');
+    expect(div(active(ws).panes[0]!, 'rsi')).toBe(false);
+  });
+
+  it('withDivDefault fills only rsi and stochrsi without a boolean div, and keeps the same pane otherwise', () => {
+    const pane: Pane = {
+      id: 'p',
+      tf: '4h',
+      indicators: [
+        { id: 'a', defId: 'rsi', params: { length: 14 }, visible: true },
+        { id: 'b', defId: 'stochrsi', params: { div: false }, visible: true },
+        { id: 'c', defId: 'ema', params: { length: 50 }, visible: true },
+        { id: 'd', defId: 'future-thing', params: {}, visible: true },
+      ],
+    };
+    const filled = withDivDefault(pane);
+    expect(filled.indicators.map((i) => i.params.div)).toEqual([true, false, undefined, undefined]);
+    expect(withDivDefault(filled)).toBe(filled);
   });
 });

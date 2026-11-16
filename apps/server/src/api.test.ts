@@ -1,4 +1,4 @@
-import { WORKSPACE_MAX_BYTES, defaultWorkspaceFile, validateWorkspaceFile, type BinanceStatus, type DepthReading, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
+import { WORKSPACE_MAX_BYTES, defaultWorkspaceFile, validateWorkspaceFile, type BinanceStatus, type DepthReading, type Fundamentals, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { OVERVIEW_CAP, VIEW_CAPS, buildApp, type ApiDeps } from './api';
@@ -34,6 +34,9 @@ function setup() {
     depthCoins: [] as string[][],
     depthCb: (_id: string, _r: DepthReading) => {},
     spotCoins: [] as string[][],
+    wanted: [] as string[],
+    recordCb: (_r: Fundamentals) => {},
+    table: [] as Fundamentals[],
     spotCb: (_id: string, _price: number | null) => {},
   };
   const deps: ApiDeps = {
@@ -101,6 +104,11 @@ function setup() {
     spot: {
       setCoins: (ids) => state.spotCoins.push(ids),
       onPrice: (cb) => (state.spotCb = cb),
+    },
+    fundamentals: {
+      table: () => state.table,
+      want: (id) => state.wanted.push(id),
+      onRecord: (cb) => (state.recordCb = cb),
     },
     funding: { samples: (id) => (id === 'BTCUSDT_PERP' ? [{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }] : []) },
     flushMs: 0,
@@ -756,5 +764,49 @@ describe('overview coin', () => {
     client.close();
     await waitFor(() => state.depthCoins.at(-1)?.length === 0);
     expect(state.depthCoins.at(-1)).toEqual([]);
+  });
+});
+
+describe('fundamentals', () => {
+  const KEY = 'SECRET123';
+  const rec = (base: string): Fundamentals => ({
+    base,
+    id: base.toLowerCase(),
+    name: base,
+    category: null,
+    website: 'https://example.test/',
+    marketCap: 1,
+    marketCapChgPct: null,
+    volume24h: 2,
+    circulating: null,
+    total: null,
+    max: null,
+    fdv: null,
+    updatedAt: 5,
+  });
+
+  it('serves the table', async () => {
+    const { app, state } = setup();
+    state.table = [rec('BTC'), rec('ETH')];
+    const res = await app.inject('/api/v1/fundamentals');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([rec('BTC'), rec('ETH')]);
+    expect(res.body).not.toContain(KEY);
+    expect((await app.inject('/api/v1/health')).body).not.toContain(KEY);
+  });
+
+  it('asks for the website of each overview coin, and sends a new record to every window', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    a.client.send(JSON.stringify({ type: 'view', charts: [], fast: [], preload: [], overview: 'ETHUSDT_PERP' }));
+    await a.waitFor(() => state.wanted.includes('ETHUSDT_PERP'));
+    state.recordCb(rec('ETH'));
+    await a.waitFor(() => a.messages.some((m) => m.type === 'fundamentals'));
+    await b.waitFor(() => b.messages.some((m) => m.type === 'fundamentals'));
+    const message = b.messages.find((m) => m.type === 'fundamentals')!;
+    expect(message).toEqual({ type: 'fundamentals', record: rec('ETH') });
+    expect(JSON.stringify(message)).not.toContain(KEY);
   });
 });

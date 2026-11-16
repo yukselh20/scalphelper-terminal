@@ -47,6 +47,7 @@ function setup(webDir: string | undefined) {
     funding: { samples: () => [] },
     depth: { setCoins: () => {}, onReading: () => {} },
     spot: { setCoins: () => {}, onPrice: () => {} },
+    fundamentals: { table: () => [], want: () => {}, onRecord: () => {} },
     health: () => ({ ok: true, binance: { rest: true, ws: true }, proxy: false, symbols: 0, oiWindowMin: 15, weight: { used: 0, limit: 2400 }, oiHist: { used: 0, limit: 1000 }, sweep: { targetSec: 30, actualSec: 30 } }),
     flushMs: 0,
     allowedOrigins: ['http://127.0.0.1:5173', ...ownOrigins(8787)],

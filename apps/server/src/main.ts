@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toBinanceSymbol } from '@scalphelper/shared';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -10,10 +10,12 @@ import { ALL_MARKET_STREAMS, BinanceStream } from './binanceStream';
 import { Budget } from './budget';
 import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
+import { createCoinGecko, type CgUsage } from './coingecko';
 import { loadConfig, redactUrl } from './config';
 import type { DepthSnapshot } from './depthBook';
 import { DepthFeed } from './depthFeed';
 import { loadEnvFile } from './env';
+import { FundamentalsService } from './fundamentals';
 import { FundingSampler } from './fundingSampler';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
@@ -105,6 +107,59 @@ const spot = new SpotPrices({
   futuresPrice: (id) => store.price(id),
   log,
 });
+// CoinGecko fundamentals: one file holds the monthly call count and the table, so a restart costs
+// no call. The key is only ever handed to the client, which sends it as a header.
+const cgFile = join(config.dataDir, 'coingecko.json');
+const readJson = (path: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const cgSaved = readJson(cgFile) as { usage?: CgUsage } | null;
+let cgUsage: CgUsage =
+  cgSaved && typeof cgSaved.usage?.month === 'string' && Number.isFinite(cgSaved.usage.used) ? cgSaved.usage : { month: new Date().toISOString().slice(0, 7), used: 0 };
+let cgTable: unknown = cgSaved;
+const writeCgFile = () => {
+  try {
+    mkdirSync(config.dataDir, { recursive: true });
+    writeFileSync(`${cgFile}.tmp`, JSON.stringify({ ...(cgTable as object), usage: cgUsage }));
+    renameSync(`${cgFile}.tmp`, cgFile);
+  } catch (err) {
+    log(`Could not write ${cgFile}: ${(err as Error).message}`);
+  }
+};
+const coingecko = createCoinGecko({
+  fetch: makeProxyFetch(config.httpsProxy),
+  apiKey: config.coingeckoApiKey,
+  monthlyCap: config.coingeckoMonthlyCap,
+  usage: cgUsage,
+  onUsage: (usage) => {
+    cgUsage = usage;
+    writeCgFile();
+  },
+  log,
+});
+const cgOverrides = readJson(join(config.dataDir, 'coingecko-map.json'));
+const cgSymbolsFixture = readJson(fileURLToPath(new URL('../../../fixtures/coingecko.symbols.json', import.meta.url))) as { supported?: unknown } | null;
+const fundamentals = new FundamentalsService({
+  cg: coingecko,
+  symbols,
+  futuresPrice: (id) => store.price(id),
+  load: () => cgSaved,
+  save: (data) => {
+    cgTable = data;
+    writeCgFile();
+  },
+  overrides:
+    cgOverrides && typeof cgOverrides === 'object' && !Array.isArray(cgOverrides)
+      ? Object.fromEntries(Object.entries(cgOverrides).filter(([, v]) => typeof v === 'string' || v === null))
+      : {},
+  symbolsLookup: cgSymbolsFixture?.supported === true,
+  log,
+});
+log(config.coingeckoApiKey ? 'CoinGecko: key set' : 'CoinGecko: no key, keyless');
 // Per-minute funding samples for the Funding trend row, from the mark-price stream. No REST.
 const fundingSampler = new FundingSampler({ store, symbols });
 // The saved workspace: read before the server answers anything, so the first GET is the real one.
@@ -127,6 +182,7 @@ const app = buildApp({
   funding: fundingSampler,
   depth,
   spot,
+  fundamentals,
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -166,6 +222,7 @@ await loadSymbolsWithRetry();
 symbols.startRefreshing((err) => log(`Symbol refresh failed: ${(err as Error).message}`));
 poller.start();
 fundingSampler.start();
+fundamentals.start();
 cache.start();
 const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
@@ -176,6 +233,7 @@ const shutdown = () => {
   fundingSampler.stop();
   depth.stop();
   spot.stop();
+  fundamentals.stop();
   cache.stop();
   symbols.stop();
   stream.stop();

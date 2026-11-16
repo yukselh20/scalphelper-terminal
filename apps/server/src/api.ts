@@ -6,6 +6,7 @@ import {
   type ChartPair,
   type DepthReading,
   type FundingSample,
+  type Fundamentals,
   type Health,
   type OiPoint,
   type RatioKind,
@@ -48,6 +49,8 @@ export interface ApiDeps {
   depth: { setCoins(ids: string[]): void; onReading(cb: (id: string, reading: DepthReading) => void): void };
   /** Spot prices for the overview coins (spotPrices.ts). */
   spot: { setCoins(ids: string[]): void; onPrice(cb: (id: string, price: number | null) => void): void };
+  /** The CoinGecko table (fundamentals.ts). */
+  fundamentals: { table(): Fundamentals[]; want(symbolId: string): void; onRecord(cb: (record: Fundamentals) => void): void };
   /** Per-minute funding samples (fundingSampler.ts). */
   funding: { samples(id: string): FundingSample[] };
   /** The saved workspace (workspaceStore). */
@@ -158,6 +161,7 @@ export function buildApp(deps: ApiDeps): App {
     const overview = [...new Set(views.map((v) => v.overview).filter((id): id is string => id !== null))].slice(0, OVERVIEW_CAP);
     deps.depth.setCoins(overview);
     deps.spot.setCoins(overview);
+    for (const id of overview) deps.fundamentals.want(id);
   };
 
   /** Reads a `view` message. Unknown symbols and intervals are dropped and named; the rest applies. */
@@ -203,6 +207,7 @@ export function buildApp(deps: ApiDeps): App {
   deps.poller.onFastOi((id, t, oi) => broadcast({ type: 'oi', symbol: id, t, oi }, (v) => v?.fast.has(id) ?? false));
   deps.depth.onReading((id, reading) => broadcast({ type: 'depth', symbol: id, ...reading }, (v) => v?.overview === id));
   deps.spot.onPrice((id, price) => broadcast({ type: 'spot', symbol: id, price }, (v) => v?.overview === id));
+  deps.fundamentals.onRecord((record) => broadcast({ type: 'fundamentals', record }));
 
   const flush = () => {
     const removed = deps.store.takeRemoved();
@@ -242,6 +247,7 @@ export function buildApp(deps: ApiDeps): App {
 
   app.get('/api/v1/health', async () => deps.health());
   app.get('/api/v1/symbols', async () => deps.symbols.all());
+  app.get('/api/v1/fundamentals', async () => deps.fundamentals.table());
 
   app.get('/api/v1/candles', async (request, reply) => {
     const query = request.query as any;

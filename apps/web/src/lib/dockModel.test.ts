@@ -1,0 +1,56 @@
+import type { PanelRecord } from '@scalphelper/shared';
+import { describe, expect, it } from 'vitest';
+import { arrangementMatches, defaultPlacements, panelTitle } from './dockModel';
+
+const panel = (id: string, kind: PanelRecord['kind']): PanelRecord => ({ id, kind, linkGroup: kind === 'coinTabs' || kind === 'lists' ? 'main' : null });
+const DEFAULT: PanelRecord[] = [panel('coinTabs', 'coinTabs'), panel('lists', 'lists'), panel('marketOverview', 'marketOverview'), panel('news', 'news'), panel('ref-a', 'reference')];
+
+describe('panelTitle', () => {
+  it('names each kind', () => {
+    expect(DEFAULT.map(panelTitle)).toEqual(['Charts', 'Lists', 'Market Overview', 'News', 'Reference']);
+  });
+});
+
+describe('defaultPlacements', () => {
+  it('lays out the default panels as in the reference image', () => {
+    expect(defaultPlacements(DEFAULT)).toEqual([
+      { id: 'coinTabs' },
+      { id: 'lists', beside: { panel: 'coinTabs', direction: 'right' }, widthPx: 700 },
+      { id: 'ref-a', beside: { panel: 'coinTabs', direction: 'below' }, heightRatio: 0.28 },
+      { id: 'marketOverview', beside: { panel: 'lists', direction: 'below' } },
+      { id: 'news', beside: { panel: 'marketOverview', direction: 'below' } },
+    ]);
+  });
+
+  it('stacks further reference panels with the first one', () => {
+    const panels = [...DEFAULT, panel('ref-b', 'reference'), panel('ref-c', 'reference')];
+    const placements = defaultPlacements(panels);
+    expect(placements.find((p) => p.id === 'ref-b')).toEqual({ id: 'ref-b', beside: { panel: 'ref-a', direction: 'within' } });
+    expect(placements.find((p) => p.id === 'ref-c')).toEqual({ id: 'ref-c', beside: { panel: 'ref-a', direction: 'within' } });
+    expect(placements.map((p) => p.id).indexOf('ref-b')).toBeGreaterThan(placements.map((p) => p.id).indexOf('ref-a'));
+  });
+
+  it('works without reference panels and without News', () => {
+    const panels = [panel('coinTabs', 'coinTabs'), panel('lists', 'lists'), panel('marketOverview', 'marketOverview')];
+    expect(defaultPlacements(panels)).toEqual([
+      { id: 'coinTabs' },
+      { id: 'lists', beside: { panel: 'coinTabs', direction: 'right' }, widthPx: 700 },
+      { id: 'marketOverview', beside: { panel: 'lists', direction: 'below' } },
+    ]);
+  });
+
+  it('puts News below the lists when Market Overview is closed', () => {
+    const panels = [panel('coinTabs', 'coinTabs'), panel('lists', 'lists'), panel('news', 'news')];
+    expect(defaultPlacements(panels).at(-1)).toEqual({ id: 'news', beside: { panel: 'lists', direction: 'below' } });
+  });
+});
+
+describe('arrangementMatches', () => {
+  it('is true for the same set of panel ids in any order', () => {
+    expect(arrangementMatches(DEFAULT, ['news', 'ref-a', 'coinTabs', 'lists', 'marketOverview'])).toBe(true);
+  });
+  it('is false when a panel is missing or extra', () => {
+    expect(arrangementMatches(DEFAULT, ['news', 'coinTabs', 'lists', 'marketOverview'])).toBe(false);
+    expect(arrangementMatches(DEFAULT, ['news', 'ref-a', 'coinTabs', 'lists', 'marketOverview', 'ref-gone'])).toBe(false);
+  });
+});

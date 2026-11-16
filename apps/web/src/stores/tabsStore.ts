@@ -36,6 +36,12 @@ export interface TabsState {
   setRev(rev: number): void;
   /** Import: the whole file is replaced, keeping the current rev, and saved. */
   replaceFile(file: WorkspaceFile): void;
+  /** The dock library's arrangement of the active layout. */
+  setDock(dock: unknown): void;
+  addReferencePanel(): void;
+  /** Not the coin tabs nor the lists. */
+  closePanel(panelId: string): void;
+  restorePanel(kind: 'marketOverview' | 'news'): void;
 }
 
 export const newId = (): string =>
@@ -125,6 +131,10 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
         if (get().file.rev !== rev) set({ file: { ...get().file, rev } });
       },
       replaceFile: (imported) => applyFile((current) => ({ ...imported, rev: current.rev })),
+      setDock: (dock) => applyFile((f) => model.setDock(f, dock)),
+      addReferencePanel: () => applyFile((f) => model.addReferencePanel(f, newId)),
+      closePanel: (panelId) => applyFile((f) => model.closePanel(f, panelId)),
+      restorePanel: (kind) => applyFile((f) => model.restorePanel(f, kind)),
     };
   });
 }

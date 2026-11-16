@@ -1,7 +1,10 @@
-import { activeTab, type Health, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
-import { useEffect, useMemo, useRef } from 'react';
+import { activeTab, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CoinTabPanel } from './components/CoinTabPanel';
+import { DockFrame } from './components/DockFrame';
+import { PlaceholderPanel } from './components/PlaceholderPanel';
 import { StatusBar } from './components/StatusBar';
+import { TopBar } from './components/TopBar';
 import { Watchlist } from './components/Watchlist';
 import { api, apiSend } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
@@ -185,11 +188,29 @@ function Trading() {
     };
   }, [stepping]);
 
+  const renderPanel = useCallback(
+    (panel: PanelRecord) => {
+      switch (panel.kind) {
+        case 'coinTabs':
+          return <CoinTabPanel store={tabsStore} epoch={epoch} crosshair={crosshair} />;
+        case 'lists':
+          return <Watchlist selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />;
+        case 'reference':
+          return <PlaceholderPanel text="Reference chart" />;
+        case 'marketOverview':
+          return <PlaceholderPanel text="Market Overview arrives in Milestone 3" />;
+        case 'news':
+          return <PlaceholderPanel text="News arrives in a later milestone" />;
+      }
+    },
+    [epoch, crosshair, coin, stepping, workspace.settings.marketFilter],
+  );
+
   return (
     <div className={offline ? 'app offline' : 'app'}>
+      <TopBar store={tabsStore} />
       <main className="workspace">
-        <CoinTabPanel store={tabsStore} epoch={epoch} crosshair={crosshair} />
-        <Watchlist selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />
+        <DockFrame store={tabsStore} renderPanel={renderPanel} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
     </div>

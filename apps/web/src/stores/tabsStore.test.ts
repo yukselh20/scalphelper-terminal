@@ -187,6 +187,45 @@ describe('tabsStore', () => {
   });
 });
 
+describe('tabsStore panels', () => {
+  const hydrated = () => {
+    const made = make();
+    let n = 0;
+    made.get().hydrate(defaultWorkspaceFile(() => `p${++n}`));
+    made.onChange.mockClear();
+    return made;
+  };
+  const layoutState = (get: ReturnType<typeof make>['get']) => get().file.layouts[0]!.state;
+
+  it('stores the dock arrangement without touching the workspace view', () => {
+    const { get, onChange } = hydrated();
+    const ws = get().workspace;
+    get().setDock({ grid: 1 });
+    expect(layoutState(get).dock).toEqual({ grid: 1 });
+    expect(get().workspace).toBe(ws);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to close the coin tabs and the lists', () => {
+    const { get, onChange } = hydrated();
+    get().closePanel('coinTabs');
+    get().closePanel('lists');
+    expect(layoutState(get).panels.map((p) => p.kind)).toContain('coinTabs');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('adds a reference panel, closes and restores a placeholder', () => {
+    const { get, onChange } = hydrated();
+    get().addReferencePanel();
+    expect(layoutState(get).reference).toHaveLength(2);
+    get().closePanel('news');
+    expect(layoutState(get).panels.some((p) => p.kind === 'news')).toBe(false);
+    get().restorePanel('news');
+    expect(layoutState(get).panels.some((p) => p.kind === 'news')).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('2a workspace in localStorage', () => {
   it('is read once for the import', () => {
     const ws = defaultWorkspace(() => `v${Math.random()}`);

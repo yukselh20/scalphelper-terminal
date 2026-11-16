@@ -15,6 +15,8 @@ export interface ViewInput {
   /** The symbols of the visible list rows (used from the lists panel on). */
   listWindow: string[];
   recentTabIds: string[];
+  /** The coin the Market Overview panel shows, once it has stayed 300 ms; null or absent: none. */
+  overview?: string | null;
 }
 
 /**
@@ -29,7 +31,7 @@ export function listWindow(order: string[], activeId: string, size = LIST_WARM_C
   return order.slice(at + 1, at + 1 + size);
 }
 
-export function buildView({ workspace: ws, reference, preloadTarget, listWindow: windowIds, recentTabIds }: ViewInput): ClientMsg {
+export function buildView({ workspace: ws, reference, preloadTarget, listWindow: windowIds, recentTabIds, overview }: ViewInput): ClientMsg {
   const active = activeTab(ws);
   const charts: ChartPair[] = [];
   const seen = new Set<string>();
@@ -55,5 +57,5 @@ export function buildView({ workspace: ws, reference, preloadTarget, listWindow:
     for (const pane of tab.panes) add(preload, tab.symbolId, pane.tf);
   }
   const referenceOnly = [...new Set(reference.map((r) => r.symbolId))].filter((id) => id !== active.symbolId);
-  return { type: 'view', charts, fast, preload: preload.slice(0, PRELOAD_CAP), reference: referenceOnly };
+  return { type: 'view', charts, fast, preload: preload.slice(0, PRELOAD_CAP), reference: referenceOnly, ...(overview ? { overview } : {}) };
 }

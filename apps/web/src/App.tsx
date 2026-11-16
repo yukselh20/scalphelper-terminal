@@ -1,4 +1,4 @@
-import { activeLayout, activeTab, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ChecklistPanel } from './components/ChecklistPanel';
 import { CoinTabPanel } from './components/CoinTabPanel';
@@ -17,11 +17,15 @@ import { buildCoinPath } from './lib/route';
 import { buildView, listWindow } from './lib/view';
 import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
+import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
 import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
 import { selectListOrder, unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
 
 const HEALTH_POLL_MS = 5000;
+/** The CoinGecko table is read again this often; the server refreshes it on the same schedule. */
+const FUNDAMENTALS_POLL_MS = 30 * 60_000;
+const FUNDAMENTALS_RETRY_MS = 60_000;
 let lastSymbolRefresh = 0;
 
 /** A row for a symbol we have no details for is a new listing: fetch the list again, at most every 15 s. */
@@ -47,11 +51,21 @@ function handleMessage(message: ServerMsg): void {
     case 'oi':
       chartFeed.emit(message);
       break;
+    case 'depth':
+    case 'spot':
+    case 'fundamentals':
+      useOverviewStore.getState().onMessage(message);
+      break;
     case 'error':
       console.warn('Backend rejected a message:', message.message);
       break;
   }
 }
+
+/** Names the Market Overview coin 300 ms after a switch, like the checklist; one per page. */
+const overviewGate = createOverviewGate({ setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) }, (id) =>
+  useOverviewStore.getState().setOverview(id),
+);
 
 function applyHealth(health: Health): void {
   useStatusStore.getState().setHealth(health);
@@ -151,6 +165,7 @@ function Trading() {
   const viewedList = useTabsStore((s) => s.file.lists.find((l) => l.id === s.file.activeListId));
   const windowKey = useWatchlistStore((s) => (viewedList ? listWindow(selectListOrder(s, viewedList), coin).join(',') : ''));
   const windowIds = useMemo(() => (windowKey ? windowKey.split(',') : []), [windowKey]);
+  const overview = useOverviewStore((s) => s.overviewId);
 
   useEffect(() => {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -167,15 +182,39 @@ function Trading() {
     });
     backendRef.current = backend;
     const { workspace: ws, recentTabIds: recent, file } = tabsStore.getState();
-    backend.view(buildView({ workspace: ws, reference: activeLayout(file).state.reference, preloadTarget: useWatchlistStore.getState().preloadTarget, listWindow: [], recentTabIds: recent }));
+    backend.view(
+      buildView({
+        workspace: ws,
+        reference: activeLayout(file).state.reference,
+        preloadTarget: useWatchlistStore.getState().preloadTarget,
+        listWindow: [],
+        recentTabIds: recent,
+        overview: useOverviewStore.getState().overviewId,
+      }),
+    );
 
     const onPopState = () => tabsStore.getState().syncFromLocation();
     window.addEventListener('popstate', onPopState);
     const healthTimer = setInterval(() => {
       if (useStatusStore.getState().backendUp) api<Health>('/api/v1/health').then(applyHealth, () => {});
     }, HEALTH_POLL_MS);
+    // The CoinGecko table: at start, then every 30 minutes; a failed read is tried again after 60 s.
+    let fundamentalsTimer: ReturnType<typeof setTimeout> | null = null;
+    const readFundamentals = () => {
+      api<Fundamentals[]>('/api/v1/fundamentals').then(
+        (list) => {
+          useOverviewStore.getState().setTable(list, Date.now());
+          fundamentalsTimer = setTimeout(readFundamentals, FUNDAMENTALS_POLL_MS);
+        },
+        () => {
+          fundamentalsTimer = setTimeout(readFundamentals, FUNDAMENTALS_RETRY_MS);
+        },
+      );
+    };
+    readFundamentals();
     return () => {
       clearInterval(healthTimer);
+      if (fundamentalsTimer) clearTimeout(fundamentalsTimer);
       window.removeEventListener('popstate', onPopState);
       backend.close();
       backendRef.current = null;
@@ -184,8 +223,13 @@ function Trading() {
 
   // The server is told what is on screen and what to keep warm whenever either changes.
   useEffect(() => {
-    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: windowIds, recentTabIds }));
-  }, [workspace, reference, recentTabIds, preloadTarget, windowIds]);
+    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: windowIds, recentTabIds, overview }));
+  }, [workspace, reference, recentTabIds, preloadTarget, windowIds, overview]);
+
+  // The overview coin follows the active tab's coin, 300 ms after it last changed.
+  useEffect(() => {
+    overviewGate.show(coin);
+  }, [coin]);
 
   // Up / Down step through the watchlist from anywhere in the app.
   useEffect(() => {

@@ -12,6 +12,13 @@ function workspace(coins: string[]): Workspace {
 const pairs = (list: { symbol: string; interval: string }[]) => list.map((p) => `${p.symbol.replace('USDT_PERP', '')}/${p.interval}`);
 
 describe('buildView', () => {
+  it('names the overview coin when one is set, and leaves the key out otherwise', () => {
+    const input = { workspace: workspace(['BTCUSDT_PERP']), reference: [], preloadTarget: null, listWindow: [], recentTabIds: [] };
+    expect(buildView({ ...input, overview: 'ETHUSDT_PERP' }).overview).toBe('ETHUSDT_PERP');
+    expect(buildView({ ...input, overview: null })).not.toHaveProperty('overview');
+    expect(buildView(input)).not.toHaveProperty('overview');
+  });
+
   it('shows the active tab: its panes as charts and its coin as the fast OI symbol', () => {
     const view = buildView({ workspace: workspace(['BTCUSDT_PERP']), reference: [], preloadTarget: null, listWindow: [], recentTabIds: [] });
     expect(view.type).toBe('view');

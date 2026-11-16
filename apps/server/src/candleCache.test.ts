@@ -397,6 +397,21 @@ describe('CandleCache: OI history', () => {
     expect(state.oiCalls).toEqual([['BTCUSDT_PERP', '5m', 'active']]);
   });
 
+  it('refreshes the series of a chart that only reference panels show in the reference lane', async () => {
+    const { cache, state } = setup();
+    cache.setPinned([pair('BTCUSDT_PERP', '5m'), pair('ETHUSDT_PERP', '5m')], [], ['ETHUSDT_PERP']);
+    await flush();
+    await cache.oiHistory('BTCUSDT_PERP', '5m', 'active');
+    await cache.oiHistory('ETHUSDT_PERP', '5m', 'reference');
+    state.oiCalls.length = 0;
+    vi.setSystemTime(T0 + 301_000);
+    await cache.refreshCharts();
+    expect(state.oiCalls.sort()).toEqual([
+      ['BTCUSDT_PERP', '5m', 'active'],
+      ['ETHUSDT_PERP', '5m', 'reference'],
+    ]);
+  });
+
   it('answers with OiLimitError when nothing is cached and the lane has no room', async () => {
     const { cache, state } = setup();
     await cache.candles('BTCUSDT_PERP', '1m', 3, 'active');

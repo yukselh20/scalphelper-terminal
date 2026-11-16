@@ -27,9 +27,10 @@ export interface ApiDeps {
   cache: {
     candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>>;
     oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen: boolean }): Promise<Timed<OiPoint[]>>;
-    setPinned(charts: ChartPair[], preload: ChartPair[]): void;
+    /** `reference`: symbols only reference panels show; their OI refreshes in the reference lane. */
+    setPinned(charts: ChartPair[], preload: ChartPair[], reference?: string[]): void;
   };
-  poller: { setFast(ids: string[]): void; onFastOi(cb: (id: string, tMs: number, oi: number) => void): void };
+  poller: { setFast(ids: string[], reference?: string[]): void; onFastOi(cb: (id: string, tMs: number, oi: number) => void): void };
   stream: {
     onKline(cb: (update: KlineUpdate) => void): void;
     onStatus(cb: (status: BinanceStatus) => void): void;
@@ -65,6 +66,8 @@ interface View {
   chartKeys: Set<string>;
   fast: Set<string>;
   preload: ChartPair[];
+  /** Symbols this window shows only in reference panels. */
+  reference: Set<string>;
 }
 
 const pairKey = (symbol: string, interval: string) => `${symbol}|${interval}`;
@@ -111,10 +114,16 @@ export function buildApp(deps: ApiDeps): App {
     const views = [...clients.values()].filter((v): v is View => v !== null);
     const charts = new Map<string, ChartPair>();
     const fast = new Set<string>();
+    // A symbol is in the reference lane only when no window uses it for anything else.
+    const reference = new Set<string>();
+    const otherwise = new Set<string>();
     for (const view of views) {
       for (const pair of view.charts) charts.set(pairKey(pair.symbol, pair.interval), pair);
       for (const id of view.fast) fast.add(id);
+      for (const id of view.reference) reference.add(id);
+      for (const id of [...view.fast, ...view.charts.map((p) => p.symbol)]) if (!view.reference.has(id)) otherwise.add(id);
     }
+    const referenceOnly = [...reference].filter((id) => !otherwise.has(id));
     // Each client's preload list is ordered by importance; take them in turns so that when the
     // cache has to cut from the end, every window loses its least important pairs first.
     const preload: ChartPair[] = [];
@@ -125,8 +134,8 @@ export function buildApp(deps: ApiDeps): App {
         if (pair) preload.push(pair);
       }
     }
-    deps.cache.setPinned([...charts.values()], preload);
-    deps.poller.setFast([...fast]);
+    deps.cache.setPinned([...charts.values()], preload, referenceOnly);
+    deps.poller.setFast([...fast], referenceOnly);
   };
 
   /** Reads a `view` message. Unknown symbols and intervals are dropped and named; the rest applies. */
@@ -157,7 +166,9 @@ export function buildApp(deps: ApiDeps): App {
       if (typeof id !== 'string' || !deps.symbols.has(id)) dropped.push(`fast ${String(id).slice(0, 40)}`);
       else if (fast.size < VIEW_CAPS.fast) fast.add(id);
     }
-    return { view: { charts, chartKeys: new Set(charts.map((p) => pairKey(p.symbol, p.interval))), fast, preload }, dropped };
+    // Optional; unknown entries are ignored silently, since they only choose a lane.
+    const reference = new Set<string>(Array.isArray(message.reference) ? message.reference.filter((id: unknown) => typeof id === 'string' && deps.symbols.has(id)).slice(0, VIEW_CAPS.charts) : []);
+    return { view: { charts, chartKeys: new Set(charts.map((p) => pairKey(p.symbol, p.interval))), fast, preload, reference }, dropped };
   };
 
   deps.stream.onKline((update) => {

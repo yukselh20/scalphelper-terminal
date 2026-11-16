@@ -83,4 +83,9 @@ export type ClientMsg = {
   fast: string[];
   /** Kept warm on the server, most important first; nothing is pushed for these. */
   preload: ChartPair[];
+  /**
+   * Symbols of `fast` and `charts` shown only by reference panels (not the active coin): their OI
+   * is polled and refreshed in the reference lane. Missing = none.
+   */
+  reference?: string[];
 };

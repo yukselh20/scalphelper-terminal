@@ -54,5 +54,6 @@ export function buildView({ workspace: ws, reference, preloadTarget, listWindow:
   for (const tab of [...inactive].sort((a, b) => rank(a.id) - rank(b.id))) {
     for (const pane of tab.panes) add(preload, tab.symbolId, pane.tf);
   }
-  return { type: 'view', charts, fast, preload: preload.slice(0, PRELOAD_CAP) };
+  const referenceOnly = [...new Set(reference.map((r) => r.symbolId))].filter((id) => id !== active.symbolId);
+  return { type: 'view', charts, fast, preload: preload.slice(0, PRELOAD_CAP), reference: referenceOnly };
 }

@@ -20,6 +20,7 @@ function setup() {
     oiCalls: [] as any[],
     pinned: [] as { charts: ChartPair[]; preload: ChartPair[] }[],
     fast: [] as string[][],
+    reference: [] as { pinned?: string[]; fast?: string[] }[],
     failCandles: false,
     oiLimit: false,
     cache: 'miss' as 'hit' | 'miss' | 'stale',
@@ -43,9 +44,18 @@ function setup() {
         if (state.oiLimit) throw new OiLimitError(42_000);
         return { data: [{ t: 0, oi: 5 }], cache: state.cache, upstreamMs: 0 };
       },
-      setPinned: (charts, preload) => state.pinned.push({ charts, preload }),
+      setPinned: (charts, preload, reference) => {
+        state.pinned.push({ charts, preload });
+        state.reference.push({ pinned: reference });
+      },
     },
-    poller: { setFast: (ids) => state.fast.push(ids), onFastOi: (cb) => (state.oiCb = cb) },
+    poller: {
+      setFast: (ids, reference) => {
+        state.fast.push(ids);
+        state.reference.push({ fast: reference });
+      },
+      onFastOi: (cb) => (state.oiCb = cb),
+    },
     stream: {
       onKline: (cb) => (state.klineCb = cb),
       onStatus: (cb) => (state.statusCb = cb),
@@ -406,6 +416,22 @@ describe('view message', () => {
       { type: 'kline', symbol: 'ETHUSDT_PERP', interval: '5m', bar: candle(4) },
       { type: 'oi', symbol: 'ETHUSDT_PERP', t: 222, oi: 7 },
     ]);
+  });
+
+  it('names the symbols that only reference panels show, across windows', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    const send = (client: typeof a, active: string, reference: string[]) =>
+      client.client.send(JSON.stringify({ type: 'view', charts: [P(active, '5m'), ...reference.map((r) => P(r, '1d'))], fast: [active, ...reference], preload: [], reference }));
+    send(a, 'ETHUSDT_PERP', ['BTCUSDT_PERP', 'SOLUSDT_PERP']);
+    await a.waitFor(() => state.pinned.length === 1);
+    expect(state.reference.slice(-2)).toEqual([{ pinned: ['BTCUSDT_PERP', 'SOLUSDT_PERP'] }, { fast: ['BTCUSDT_PERP', 'SOLUSDT_PERP'] }]);
+    // Window B is stepping through SOL: SOL is an active coin again.
+    send(b, 'SOLUSDT_PERP', []);
+    await b.waitFor(() => state.pinned.length === 2);
+    expect(state.reference.slice(-2)).toEqual([{ pinned: ['BTCUSDT_PERP'] }, { fast: ['BTCUSDT_PERP'] }]);
   });
 
   it('replaces the previous view of the same client', async () => {

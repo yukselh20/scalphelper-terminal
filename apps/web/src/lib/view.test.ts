@@ -76,6 +76,11 @@ describe('buildView', () => {
       expect(v.fast).toEqual(['BTCUSDT_PERP']);
     });
 
+    it('names the reference symbols that are not the active coin', () => {
+      expect(view(workspace(['ETHUSDT_PERP']), [ref('BTCUSDT_PERP'), ref('BTCUSDT_PERP', '4h'), ref('SOLUSDT_PERP')]).reference).toEqual(['BTCUSDT_PERP', 'SOLUSDT_PERP']);
+      expect(view(workspace(['BTCUSDT_PERP']), [ref('BTCUSDT_PERP')]).reference).toEqual([]);
+    });
+
     it('keeps at most four fast symbols', () => {
       const v = view(workspace(['ETHUSDT_PERP']), [ref('BTCUSDT_PERP'), ref('SOLUSDT_PERP'), ref('XRPUSDT_PERP'), ref('DOGEUSDT_PERP')]);
       expect(v.fast).toEqual(['ETHUSDT_PERP', 'BTCUSDT_PERP', 'SOLUSDT_PERP', 'XRPUSDT_PERP']);

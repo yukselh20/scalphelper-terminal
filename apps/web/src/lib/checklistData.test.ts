@@ -14,7 +14,11 @@ const C4H: Need = { kind: 'candles', tf: '4h' };
 const C1D: Need = { kind: 'candles', tf: '1d' };
 const OI4H: Need = { kind: 'oi', tf: '4h' };
 const ROW: Need = { kind: 'row' };
-const bars = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ t: from + i, o: 1, h: 1, l: 1, c: 1, v: 1 }));
+const H4 = 14_400;
+/** 00:00 UTC on 2026-11-16: the 4h bar forming at the default setup time. */
+const DAY = Date.UTC(2026, 10, 16) / 1000;
+/** `n` 4h bars, the last one opening at `last` (seconds). */
+const bars = (n: number, last = DAY) => Array.from({ length: n }, (_, i) => ({ t: last - (n - 1 - i) * H4, o: 1, h: 1, l: 1, c: 1, v: 1 }));
 
 function setup(startMs = Date.UTC(2026, 10, 16, 3, 59, 0)) {
   let now = startMs;
@@ -46,18 +50,23 @@ function setup(startMs = Date.UTC(2026, 10, 16, 3, 59, 0)) {
       const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
       if (!due) break;
       timers.delete(due[0]);
-      now = due[1].at;
+      now = Math.max(now, due[1].at);
       due[1].fn();
       await flush();
     }
     now = end;
+  };
+  /** The computer sleeps: the clock jumps and the timers that fell due run late, all at once. */
+  const sleep = async (ms: number) => {
+    now += ms;
+    await advance(0);
   };
   const flush = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
   };
   const pending = () => calls.filter((c) => !c.signal.aborted);
   const call = (part: string) => calls.filter((c) => c.path.includes(part)).at(-1)!;
-  return { data, calls, feeds, advance, flush, pending, call, timers: () => [...timers.values()].map((t) => t.at), now: () => now };
+  return { data, calls, feeds, advance, sleep, flush, pending, call, timers: () => [...timers.values()].map((t) => t.at), now: () => now };
 }
 
 describe('checklistData', () => {
@@ -210,20 +219,70 @@ describe('checklistData', () => {
     await t.advance(1);
     expect(t.calls).toHaveLength(2);
     expect(t.calls[1]!.path).toBe('/api/v1/candles?symbol=AUSDT_PERP&interval=4h&limit=499&bg=1');
-    t.calls[1]!.resolve(bars(4));
+    t.calls[1]!.resolve(bars(4, DAY + H4));
     await t.flush();
-    expect(t.feeds.at(-1)).toMatchObject({ stale: false, candles: { '4h': bars(4) } });
+    expect(t.feeds.at(-1)).toMatchObject({ stale: false, candles: { '4h': bars(4, DAY + H4) } });
+    expect(Math.min(...t.timers())).toBe(Date.UTC(2026, 10, 16, 8, 0, 2));
+  });
+
+  it('takes the next weekly close from the last bar (Binance weeks open on Monday), not from the epoch', async () => {
+    const W1: Need = { kind: 'candles', tf: '1w' };
+    const monday = Date.UTC(2026, 10, 16) / 1000; // 2026-11-16 is a Monday
+    const t = setup(Date.UTC(2026, 10, 19, 12, 0, 0)); // Thursday
+    t.data.show('AUSDT_PERP', [W1]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('interval=1w').resolve([{ t: monday - 7 * 86_400, o: 1, h: 1, l: 1, c: 1, v: 1 }, { t: monday, o: 1, h: 1, l: 1, c: 1, v: 1 }]);
+    await t.flush();
+    expect(Math.min(...t.timers())).toBe(Date.UTC(2026, 10, 23, 0, 0, 2));
+  });
+
+  it('takes the next monthly close as the first of the next UTC month', async () => {
+    const MO: Need = { kind: 'candles', tf: '1mo' };
+    const t = setup(Date.UTC(2026, 10, 20, 12, 0, 0));
+    t.data.show('AUSDT_PERP', [MO]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('interval=1mo').resolve([{ t: Date.UTC(2026, 9, 1) / 1000, o: 1, h: 1, l: 1, c: 1, v: 1 }, { t: Date.UTC(2026, 10, 1) / 1000, o: 1, h: 1, l: 1, c: 1, v: 1 }]);
+    await t.flush();
+    expect(Math.min(...t.timers())).toBe(Date.UTC(2026, 11, 1, 0, 0, 2));
+  });
+
+  it('after a sleep, refetches every timeframe whose close has passed, not only the one the timer was set for', async () => {
+    const H1: Need = { kind: 'candles', tf: '1h' };
+    const t = setup(Date.UTC(2026, 10, 16, 2, 30, 0));
+    t.data.show('AUSDT_PERP', [H1, C4H]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    const hourly = Array.from({ length: 3 }, (_, i) => ({ t: DAY + i * 3600, o: 1, h: 1, l: 1, c: 1, v: 1 })); // last opens 02:00
+    t.call('interval=1h').resolve(hourly);
+    t.call('interval=4h').resolve(bars(3));
+    await t.flush();
+    const before = t.calls.length;
+    await t.sleep(2 * 3_600_000); // wakes at 04:30: the 03:00 timer runs now, after the 4h close too
+    expect(t.calls.slice(before).map((c) => c.path.match(/interval=(\w+)/)![1]).sort()).toEqual(['1h', '4h']);
+  });
+
+  it('asks again after 5 s when the refetch after a close still ends with the same bar', async () => {
+    const t = setup(Date.UTC(2026, 10, 16, 3, 59, 0));
+    t.data.show('AUSDT_PERP', [C4H]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('/candles').resolve(bars(3));
+    await t.flush();
+    await t.advance(Date.UTC(2026, 10, 16, 4, 0, 2) - t.now());
+    t.calls.at(-1)!.resolve(bars(3)); // the server does not have the new bar yet
+    await t.flush();
+    expect(Math.min(...t.timers())).toBe(Date.UTC(2026, 10, 16, 4, 0, 7));
+    await t.advance(5000);
+    expect(t.calls).toHaveLength(3);
+    t.calls.at(-1)!.resolve(bars(4, DAY + H4));
+    await t.flush();
     expect(Math.min(...t.timers())).toBe(Date.UTC(2026, 10, 16, 8, 0, 2));
   });
 
   it('refetches OI after 10 s, 20 s and 40 s while the bar that just closed has no OI point, then gives up with a reason', async () => {
-    const H4 = 14_400;
     const t = setup(Date.UTC(2026, 10, 16, 4, 0, 0));
     t.data.show('AUSDT_PERP', [C4H, OI4H]);
     await t.advance(CHECKLIST_START_DELAY_MS);
-    const candles = [0, 1, 2].map((i) => ({ t: i * H4, o: 1, h: 1, l: 1, c: 1, v: 1 })); // bar 1 just closed
-    t.call('/candles').resolve(candles);
-    t.call('/oi-history').resolve([{ t: 0, oi: 5 }]);
+    t.call('/candles').resolve(bars(3, DAY + H4)); // the bar at DAY just closed
+    t.call('/oi-history').resolve([{ t: DAY - H4, oi: 5 }]);
     await t.flush();
     const oiCalls = () => t.calls.filter((c) => c.path.includes('/oi-history'));
     expect(t.feeds.at(-1)!.reasons).toEqual({});
@@ -234,7 +293,7 @@ describe('checklistData', () => {
       await t.advance(1);
       expect(oiCalls()).toHaveLength(before + 1);
       expect(oiCalls().at(-1)!.path).toContain('lane=preload');
-      oiCalls().at(-1)!.resolve([{ t: 0, oi: 5 }]);
+      oiCalls().at(-1)!.resolve([{ t: DAY - H4, oi: 5 }]);
       await t.flush();
     }
     await t.advance(120_000);
@@ -243,19 +302,18 @@ describe('checklistData', () => {
   });
 
   it('stops refetching OI once the point of the bar that just closed arrives', async () => {
-    const H4 = 14_400;
     const t = setup(Date.UTC(2026, 10, 16, 4, 0, 0));
     t.data.show('AUSDT_PERP', [C4H, OI4H]);
     await t.advance(CHECKLIST_START_DELAY_MS);
-    t.call('/candles').resolve([0, 1, 2].map((i) => ({ t: i * H4, o: 1, h: 1, l: 1, c: 1, v: 1 })));
-    t.call('/oi-history').resolve([{ t: 0, oi: 5 }]);
+    t.call('/candles').resolve(bars(3, DAY + H4));
+    t.call('/oi-history').resolve([{ t: DAY - H4, oi: 5 }]);
     await t.flush();
     await t.advance(10_000);
-    t.call('/oi-history').resolve([{ t: 0, oi: 5 }, { t: H4, oi: 6 }]);
+    t.call('/oi-history').resolve([{ t: DAY - H4, oi: 5 }, { t: DAY, oi: 6 }]);
     await t.flush();
     await t.advance(120_000);
     expect(t.calls.filter((c) => c.path.includes('/oi-history'))).toHaveLength(2);
-    expect(t.feeds.at(-1)!.oi['4h']).toEqual([{ t: 0, oi: 5 }, { t: H4, oi: 6 }]);
+    expect(t.feeds.at(-1)!.oi['4h']).toEqual([{ t: DAY - H4, oi: 5 }, { t: DAY, oi: 6 }]);
   });
 
   it('delivers a reply that was in flight when the rows changed, and keeps refreshing that need', async () => {

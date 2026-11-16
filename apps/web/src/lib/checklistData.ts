@@ -26,6 +26,8 @@ interface Deps {
 export const CHECKLIST_START_DELAY_MS = 300;
 /** Bars are fetched again this long after they close, when the server has the closed bar. */
 const AFTER_CLOSE_MS = 2000;
+/** Wait before asking again when the refetch after a close still ends with the bar that closed. */
+const SAME_BAR_RETRY_MS = 5000;
 const RETRY_MS = 3000;
 const RETRY_MAX_MS = 30_000;
 /** Least wait after the server says the OI-history limit leaves no room. */
@@ -42,8 +44,15 @@ const pathOf = (symbolId: string, need: FetchNeed) =>
     ? `/api/v1/candles?symbol=${encodeURIComponent(symbolId)}&interval=${need.tf}&limit=${FIRST_LOAD_BARS}&bg=1`
     : `/api/v1/oi-history?symbol=${encodeURIComponent(symbolId)}&interval=${need.tf}&lane=preload&raw=1`;
 
-/** Start of the next bar of `tf` after `now`. Bars are aligned to multiples of their length (UTC). */
+/** Start of the next bar of `tf` after `now`, for a timeframe with no bars yet: multiples of its length (UTC). */
 const nextClose = (tf: TimeframeId, now: number) => (Math.floor(now / timeframeMs(tf)) + 1) * timeframeMs(tf);
+
+/** Close of the bar that opened at `openSec`, ms. Binance months start on the 1st (UTC), weeks on Monday. */
+const closeOf = (tf: TimeframeId, openSec: number) => {
+  if (tf !== '1mo') return openSec * 1000 + timeframeMs(tf);
+  const open = new Date(openSec * 1000);
+  return Date.UTC(open.getUTCFullYear(), open.getUTCMonth() + 1, 1);
+};
 
 export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) => void): { show(symbolId: string, needs: Need[]): void; dispose(): void } {
   let feed: ChecklistFeed = { symbolId: null, stale: false, candles: {}, oi: {}, reasons: {} };
@@ -114,6 +123,8 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
         checkOi(need.tf);
         settled.add(key);
         maybeReady();
+        // The last bar decides the next close.
+        if (need.kind === 'candles' && startTimer === null) scheduleRefresh();
       },
       (err: unknown) => {
         if (!current()) return;
@@ -158,21 +169,35 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
     later(key, OI_WAIT_MS * 2 ** tries);
   };
 
-  /** One timer for the earliest bar close among the needed timeframes. */
+  /** When the bar of `tf` that is forming now closes: from the last fetched bar, else from the clock. */
+  const closeAt = (tf: TimeframeId) => {
+    const last = candles[tf]?.at(-1);
+    return last ? closeOf(tf, last.t) : nextClose(tf, deps.now());
+  };
+
+  /**
+   * One timer for the earliest bar close among the needed timeframes. A need whose last request
+   * failed is left to its own retry. When the close has passed but the bars do not show it yet,
+   * asks again after SAME_BAR_RETRY_MS.
+   */
   const scheduleRefresh = () => {
     if (refreshTimer !== null) deps.clearTimer(refreshTimer);
     refreshTimer = null;
-    const tfs = [...new Set([...needs.values()].map((n) => n.tf))];
-    if (tfs.length === 0) return;
-    const now = deps.now();
-    const due = Math.min(...tfs.map((tf) => nextClose(tf, now)));
+    const due = (key: string, need: FetchNeed) => !failures.has(key) && !retries.has(key) && closeAt(need.tf) + AFTER_CLOSE_MS;
+    const times = [...needs].map(([key, need]) => due(key, need)).filter((t): t is number => t !== false);
+    if (times.length === 0) return;
+    const wait = Math.min(...times) - deps.now();
     refreshTimer = deps.setTimer(
       () => {
         refreshTimer = null;
-        for (const [key, need] of needs) if (nextClose(need.tf, now) === due && !inFlight.has(key)) load(key, need);
+        const firedAt = deps.now();
+        for (const [key, need] of needs) {
+          const at = due(key, need);
+          if (at !== false && at <= firedAt && !inFlight.has(key)) load(key, need);
+        }
         scheduleRefresh();
       },
-      due + AFTER_CLOSE_MS - now,
+      wait > 0 ? wait : SAME_BAR_RETRY_MS,
     );
   };
 

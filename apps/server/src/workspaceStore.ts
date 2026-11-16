@@ -2,13 +2,17 @@ import { defaultWorkspaceFile, validateWorkspaceFile, type WorkspaceFile } from 
 import * as nodeFs from 'node:fs';
 import { join } from 'node:path';
 
-type Fs = Pick<typeof nodeFs, 'readFileSync' | 'writeFileSync' | 'renameSync' | 'copyFileSync' | 'mkdirSync' | 'existsSync'>;
+type Fs = Pick<
+  typeof nodeFs,
+  'readFileSync' | 'renameSync' | 'copyFileSync' | 'linkSync' | 'unlinkSync' | 'mkdirSync' | 'existsSync' | 'openSync' | 'writeSync' | 'fsyncSync' | 'closeSync'
+>;
 
 export type PutResult = { status: 200; rev: number } | { status: 400; error: string } | { status: 409; file: WorkspaceFile } | { status: 500; error: string };
 
 const FILE = 'workspace.json';
 const BACKUP = 'workspace.bak.json';
 const TEMP = 'workspace.tmp.json';
+const BACKUP_TEMP = 'workspace.bak.tmp.json';
 /** On Windows a virus scanner or the search indexer can hold the file open for a moment. */
 const RENAME_RETRIES = 3;
 const RENAME_RETRY_MS = 50;
@@ -24,7 +28,14 @@ const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 
 /**
  * The workspace file in DATA_DIR. Every accepted PUT is on disk before it is answered: written to a
- * temp file, the previous version copied to the backup, then the temp file renamed over the file.
+ * temp file and flushed (fsync), the previous file kept as the backup, the temp file renamed over
+ * the file, then the folder flushed so the rename itself is on disk. Windows does not let a program
+ * flush a folder; there NTFS journals the rename, and the flushed data is what matters.
+ *
+ * The backup is the previous file itself (a hard link to it), whose data was flushed when it was
+ * written, so a power cut right after a save cannot leave both files half-written. It is made only
+ * from a file this store loaded or wrote, never from one that did not load.
+ *
  * A PUT based on an older `rev` than the stored one is refused, so of two windows the first to
  * save wins and the other reloads.
  */
@@ -32,6 +43,8 @@ export class WorkspaceStore {
   private readonly fs: Fs;
   private readonly now: () => number;
   private current: WorkspaceFile;
+  /** workspace.json on disk is a file that loaded, or that this store wrote. */
+  private diskGood = false;
 
   constructor(private readonly opts: { dir: string; log(message: string): void; newId(): string; now?(): number; fs?: Fs }) {
     this.fs = opts.fs ?? nodeFs;
@@ -69,6 +82,7 @@ export class WorkspaceStore {
     const main = this.read(FILE);
     if (main && 'file' in main) {
       this.current = main.file;
+      this.diskGood = true;
       return;
     }
     const backup = this.read(BACKUP);
@@ -97,23 +111,67 @@ export class WorkspaceStore {
       return { status: 500, error: 'The workspace could not be written to disk. It will be saved on the next try.' };
     }
     this.current = next;
+    this.diskGood = true;
     return { status: 200, rev: next.rev };
   }
 
-  private write(file: WorkspaceFile): void {
-    this.fs.mkdirSync(this.opts.dir, { recursive: true });
-    const temp = this.path(TEMP);
-    const target = this.path(FILE);
-    this.fs.writeFileSync(temp, JSON.stringify(file));
-    if (this.fs.existsSync(target)) this.fs.copyFileSync(target, this.path(BACKUP));
+  /** Writes and flushes a file. */
+  private writeFlushed(path: string, data: string | Uint8Array): void {
+    const fd = this.fs.openSync(path, 'w');
+    try {
+      this.fs.writeSync(fd, data);
+      this.fs.fsyncSync(fd);
+    } finally {
+      this.fs.closeSync(fd);
+    }
+  }
+
+  private rename(from: string, to: string): void {
     for (let attempt = 0; ; attempt++) {
       try {
-        this.fs.renameSync(temp, target);
+        this.fs.renameSync(from, to);
         return;
       } catch (err) {
         if (attempt >= RENAME_RETRIES) throw err;
         pause(RENAME_RETRY_MS);
       }
     }
+  }
+
+  /** The current workspace.json becomes the backup: the same file on disk where links work. */
+  private backUp(target: string): void {
+    const temp = this.path(BACKUP_TEMP);
+    if (this.fs.existsSync(temp)) this.fs.unlinkSync(temp);
+    try {
+      this.fs.linkSync(target, temp);
+    } catch {
+      // No hard links on this file system (FAT, some network drives): a flushed copy.
+      this.writeFlushed(temp, this.fs.readFileSync(target));
+    }
+    this.rename(temp, this.path(BACKUP));
+  }
+
+  /** Flushes the folder, so a rename in it is on disk. Not possible on Windows (EPERM). */
+  private flushDir(): void {
+    try {
+      const fd = this.fs.openSync(this.opts.dir, 'r');
+      try {
+        this.fs.fsyncSync(fd);
+      } finally {
+        this.fs.closeSync(fd);
+      }
+    } catch {
+      // see above
+    }
+  }
+
+  private write(file: WorkspaceFile): void {
+    this.fs.mkdirSync(this.opts.dir, { recursive: true });
+    const temp = this.path(TEMP);
+    const target = this.path(FILE);
+    this.writeFlushed(temp, JSON.stringify(file));
+    if (this.diskGood && this.fs.existsSync(target)) this.backUp(target);
+    this.rename(temp, target);
+    this.flushDir();
   }
 }

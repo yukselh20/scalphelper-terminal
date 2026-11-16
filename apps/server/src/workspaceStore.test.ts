@@ -1,8 +1,8 @@
 import { defaultWorkspaceFile, type WorkspaceFile } from '@scalphelper/shared';
 import * as realFs from 'node:fs';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceStore } from './workspaceStore';
 
@@ -162,5 +162,97 @@ describe('WorkspaceStore', () => {
     expect(store.get()).toEqual(current);
     expect(readFileSync(path('workspace.json'), 'utf8')).toBe(before);
     expect(logs.join('\n')).toMatch(/EPERM/);
+  });
+});
+
+describe('WorkspaceStore against a power cut', () => {
+  /** The real file system, recording what is flushed and renamed, by file name. */
+  function recordingFs(overrides: Partial<typeof realFs> = {}) {
+    const events: string[] = [];
+    const names = new Map<number, string>();
+    const fs = {
+      ...realFs,
+      openSync: ((path: realFs.PathLike, ...rest: unknown[]) => {
+        const fd = (realFs.openSync as (...a: unknown[]) => number)(path, ...rest);
+        names.set(fd, basename(String(path)));
+        return fd;
+      }) as typeof realFs.openSync,
+      fsyncSync: (fd: number) => {
+        events.push(`fsync ${names.get(fd)}`);
+        realFs.fsyncSync(fd);
+      },
+      renameSync: (from: realFs.PathLike, to: realFs.PathLike) => {
+        events.push(`rename ${basename(String(from))} -> ${basename(String(to))}`);
+        realFs.renameSync(from, to);
+      },
+      ...overrides,
+    };
+    return { fs, events };
+  }
+
+  it('flushes the temp file before renaming it, and the folder after', () => {
+    const { fs, events } = recordingFs();
+    const { make, dir } = setup({ fs });
+    const store = make();
+    store.load();
+    expect(store.put(json(edited(0, 'A_PERP')))).toEqual({ status: 200, rev: 1 });
+    const flushTemp = events.indexOf('fsync workspace.tmp.json');
+    const rename = events.indexOf('rename workspace.tmp.json -> workspace.json');
+    const flushDir = events.lastIndexOf(`fsync ${basename(dir)}`);
+    expect(flushTemp).toBeGreaterThanOrEqual(0);
+    expect(rename).toBeGreaterThan(flushTemp);
+    expect(flushDir).toBeGreaterThan(rename);
+  });
+
+  it('keeps the previous file itself as the backup, not a copy made in the same moment', () => {
+    const { make, path } = setup();
+    const store = make();
+    store.load();
+    store.put(json(edited(0, 'A_PERP')));
+    const previous = statSync(path('workspace.json'), { bigint: true }).ino;
+    store.put(json(edited(1, 'B_PERP')));
+    expect(statSync(path('workspace.bak.json'), { bigint: true }).ino).toBe(previous);
+    expect(readJson(path('workspace.bak.json'))).toMatchObject({ rev: 1, lists: [{ symbols: ['A_PERP'] }] });
+  });
+
+  it('copies and flushes the backup where the file system has no hard links', () => {
+    const { fs, events } = recordingFs({
+      linkSync: () => {
+        throw Object.assign(new Error('EPERM: operation not permitted, link'), { code: 'EPERM' });
+      },
+    });
+    const { make, path } = setup({ fs });
+    const store = make();
+    store.load();
+    store.put(json(edited(0, 'A_PERP')));
+    events.length = 0;
+    expect(store.put(json(edited(1, 'B_PERP')))).toEqual({ status: 200, rev: 2 });
+    expect(readJson(path('workspace.bak.json'))).toMatchObject({ rev: 1, lists: [{ symbols: ['A_PERP'] }] });
+    expect(events.some((e) => /^fsync workspace\.bak/.test(e))).toBe(true);
+  });
+
+  it('does not back up a workspace.json that did not load', () => {
+    const { make, path } = setup();
+    const first = make();
+    first.load();
+    first.put(json(edited(0, 'A_PERP')));
+    first.put(json(edited(1, 'B_PERP')));
+    // workspace.json is now broken and cannot be moved aside at load (held open by a scanner).
+    writeFileSync(path('workspace.json'), '{ broken');
+    let loading = true;
+    const fs = {
+      ...realFs,
+      renameSync: (from: realFs.PathLike, to: realFs.PathLike) => {
+        if (loading) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+        realFs.renameSync(from, to);
+      },
+    };
+    const store = new WorkspaceStore({ dir: path(''), log: () => {}, newId: ids(), fs });
+    store.load();
+    loading = false;
+    expect(store.get().lists[0]!.symbols).toEqual(['A_PERP']);
+    expect(store.put(json(edited(1, 'C_PERP')))).toEqual({ status: 200, rev: 2 });
+    expect(readJson(path('workspace.bak.json'))).toMatchObject({ rev: 1, lists: [{ symbols: ['A_PERP'] }] });
+    expect(readJson(path('workspace.json'))).toMatchObject({ rev: 2, lists: [{ symbols: ['C_PERP'] }] });
   });
 });

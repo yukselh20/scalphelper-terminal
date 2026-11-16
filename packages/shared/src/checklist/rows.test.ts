@@ -191,7 +191,7 @@ describe('divergence rows', () => {
   it('rsiDiv: a close below the second pivot cancels a bullish divergence', () => {
     const closes = [...BULL];
     closes[69] = 70; // below the pivot low of bar 65
-    expect(evaluate('rsiDiv', at4h(closes), { tf: '4h' })).toEqual({ lean: 'neutral', text: 'none in the last 12 bars' });
+    expect(evaluate('rsiDiv', at4h(closes), { tf: '4h' })).toEqual({ lean: 'neutral', text: 'bullish cancelled · a close below its pivot' });
   });
 
   it('rsiDiv: hidden divergences never count', () => {

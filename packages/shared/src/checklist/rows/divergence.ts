@@ -70,6 +70,7 @@ function divergenceRow(id: string, name: string, short: string, low: number, hig
         const after = candles.slice(newest.b.i + 1, lastClosed + 1);
         const broken = after.some((c) => (bull ? c.c < newest.b.price : c.c > newest.b.price));
         if (age < fresh && !broken) return { lean: bull ? 'long' : 'short', text: `${bull ? 'bullish' : 'bearish'} · confirmed ${ago(age)}${suffix}` };
+        if (age < fresh) return { lean: 'neutral', text: `${bull ? 'bullish' : 'bearish'} cancelled · a close ${bull ? 'below' : 'above'} its pivot${suffix}` };
       }
       return { lean: 'neutral', text: `none in the last ${fresh} bars${suffix}` };
     },

@@ -215,6 +215,50 @@ describe('workspaceSync: saving', () => {
     expect(h.puts()).toHaveLength(2);
   });
 
+  it.each([
+    [403, { error: 'Origin not allowed' }, 'Workspace could not be saved: Origin not allowed'],
+    [413, { error: 'Request body is too large' }, 'Workspace could not be saved: Request body is too large'],
+    [415, null, 'Workspace could not be saved: the server refused it (HTTP 415)'],
+  ])('on %i says why and does not try again until the next change', async (status, body, note) => {
+    const h = harness();
+    await h.sync.start();
+    h.script.push(() => ({ status, body }));
+    h.change('A_PERP');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(h.notes).toEqual([note]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(h.puts()).toHaveLength(1);
+    h.change('B_PERP');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(h.puts()).toHaveLength(2);
+    expect(h.notes.at(-1)).toBeNull();
+  });
+
+  it('on a server error says so and tries again after 2, 4, 8 … s, at most 60 s apart, until it saves', async () => {
+    const h = harness();
+    await h.sync.start();
+    for (let i = 0; i < 7; i++) h.script.push(() => ({ status: 500, body: { error: 'Could not write the workspace file' } }));
+    h.change('A_PERP');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(h.puts()).toHaveLength(1);
+    expect(h.notes).toEqual(['Workspace could not be saved: Could not write the workspace file. Trying again.']);
+    const gaps = [2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000];
+    for (const [i, gap] of gaps.entries()) {
+      await vi.advanceTimersByTimeAsync(gap - 1);
+      expect(h.puts()).toHaveLength(i + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.puts()).toHaveLength(i + 2);
+    }
+    expect(markerOf(h.server())).toBe('A_PERP');
+    expect(h.notes.at(-1)).toBeNull();
+    // Saved: the next failure starts at 2 s again.
+    h.script.push(() => ({ status: 503, body: null }));
+    h.change('B_PERP');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS + 2000);
+    expect(h.puts()).toHaveLength(10);
+    expect(h.notes.at(-2)).toBe('Workspace could not be saved: the server refused it (HTTP 503). Trying again.');
+  });
+
   it('keeps an unsaved change while the backend is unreachable: retries every 2 s and at once on online()', async () => {
     const h = harness();
     await h.sync.start();

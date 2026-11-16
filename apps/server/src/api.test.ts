@@ -1,4 +1,4 @@
-import { defaultWorkspaceFile, type BinanceStatus, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
+import { WORKSPACE_MAX_BYTES, defaultWorkspaceFile, validateWorkspaceFile, type BinanceStatus, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { VIEW_CAPS, buildApp, type ApiDeps } from './api';
@@ -254,6 +254,19 @@ describe('workspace routes', () => {
     expect((await put(app, body, { origin: 'https://evil.example' })).statusCode).toBe(403);
     expect((await put(app, body, { origin: ORIGIN, host: 'evil.example:8787' })).statusCode).toBe(403);
     expect(state.puts).toEqual([]);
+  });
+
+  it('lets the largest file the validator accepts through the body limit, with any rev', async () => {
+    const { app, state } = setup();
+    const file = JSON.parse(JSON.stringify(state.workspace)) as WorkspaceFile;
+    const largest = { ...file, rev: Number.MAX_SAFE_INTEGER, layouts: file.layouts.map((l) => ({ ...l, state: { ...l.state, dock: { pad: '' } } })) };
+    const body = () => JSON.stringify(largest);
+    (largest.layouts[0]!.state.dock as { pad: string }).pad = 'x'.repeat(WORKSPACE_MAX_BYTES - Buffer.byteLength(body()));
+    expect(Buffer.byteLength(body())).toBe(WORKSPACE_MAX_BYTES);
+    expect(validateWorkspaceFile(largest).ok).toBe(true);
+    const res = await put(app, body());
+    expect(res.statusCode).not.toBe(413);
+    expect(state.puts).toHaveLength(1);
   });
 
   it('refuses a body over 1 MB, and one that is not JSON, without calling the store', async () => {

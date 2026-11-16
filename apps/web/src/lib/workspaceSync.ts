@@ -30,6 +30,8 @@ interface Pending {
 }
 
 const CONFLICT = 'Workspace was changed in another window; showing the saved one.';
+/** After a server error the next try waits twice as long as the last, up to this. */
+export const MAX_RETRY_MS = 60_000;
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -53,6 +55,8 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps) {
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let errorShown = false;
+  /** Server errors (5xx) since the last successful save. */
+  let serverErrors = 0;
 
   const local = {
     get: (key: string) => {
@@ -84,15 +88,24 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps) {
     saveTimer = null;
     retryTimer = null;
   };
-  const retryLater = () => {
+  const retryLater = (ms = retryMs) => {
     if (disposed || retryTimer) return;
     retryTimer = setTimeout(() => {
       retryTimer = null;
       save();
-    }, retryMs);
+    }, ms);
+  };
+  const reason = (reply: Reply) => {
+    const error = (reply.body as { error?: unknown } | null)?.error;
+    return typeof error === 'string' ? error : `the server refused it (HTTP ${reply.status})`;
+  };
+  const showError = (message: string) => {
+    errorShown = true;
+    deps.notify(`Workspace could not be saved: ${message}`);
   };
 
   const saved = (rev: number) => {
+    serverErrors = 0;
     if (rev > deps.getFile().rev) deps.setRev(rev);
     if (!dirty && inFlight === 0) local.remove(PENDING_KEY);
     if (importingV1) {
@@ -127,15 +140,17 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps) {
             retryLater();
           }
           return;
-        } else if (reply.status === 400) {
-          // Sending the same file again would get the same answer; the next change tries again.
-          const error = (reply.body as { error?: unknown } | null)?.error;
-          errorShown = true;
-          deps.notify(`Workspace could not be saved: ${typeof error === 'string' ? error : 'the server refused it'}`);
+        } else if (reply.status >= 400 && reply.status < 500) {
+          // 400, 403, 413, 415: sending the same file again would get the same answer; the next
+          // change tries again.
+          showError(reason(reply));
           return;
         } else {
+          // A server error (disk full, folder not writable) may pass: try again, less and less often.
           dirty = true;
-          retryLater();
+          serverErrors++;
+          showError(`${reason(reply)}. Trying again.`);
+          retryLater(Math.min(retryMs * 2 ** (serverErrors - 1), MAX_RETRY_MS));
           return;
         }
         if (dirty) save();

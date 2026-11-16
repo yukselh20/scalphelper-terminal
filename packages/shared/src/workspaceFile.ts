@@ -55,6 +55,12 @@ export interface WorkspaceFile {
   settings: Settings;
 }
 
+/**
+ * Largest file as compact UTF-8 JSON. The count limits alone allow files of many megabytes; this
+ * keeps every file the validator accepts (an import too) well under the server's 1 MiB body
+ * limit, whatever its rev, so an accepted file can always be saved.
+ */
+export const WORKSPACE_MAX_BYTES = 1_000_000;
 export const FILE_LIMITS = { layouts: 40, referencePanels: 3, lists: 100, listSymbols: 2000, nameLength: 40 };
 /** Panels of which a layout has at most one. Reference panels are 'ref-<id>'. */
 export const PANEL_IDS = { coinTabs: 'coinTabs', lists: 'lists', marketOverview: 'marketOverview', news: 'news' } as const;
@@ -372,6 +378,7 @@ function settings(value: unknown): Settings {
 export function validateWorkspaceFile(raw: unknown): { ok: true; file: WorkspaceFile } | { ok: false; error: string } {
   try {
     const top = record(raw, 'file');
+    if (new TextEncoder().encode(JSON.stringify(top)).length > WORKSPACE_MAX_BYTES) fail('file', `larger than ${WORKSPACE_MAX_BYTES.toLocaleString('en-US')} bytes`);
     if (top.version !== 2) fail('version', 'not 2');
     if (typeof top.rev !== 'number' || !Number.isInteger(top.rev) || top.rev < 0) fail('rev', 'not a whole number of 0 or more');
     const layoutIds = new Set<string>();

@@ -19,6 +19,7 @@ import {
   setReferenceSymbol,
   setTemplate,
   validateWorkspaceFile,
+  WORKSPACE_MAX_BYTES,
   withWorkspace,
   workspaceOf,
   type WorkspaceFile,
@@ -142,6 +143,22 @@ describe('validateWorkspaceFile', () => {
   it('rejects anything that is not a version 2 file', () => {
     expect(errorOf(null)).toMatch(/file/);
     expect(errorOf({ ...base(), version: 1 })).toMatch(/^version/);
+  });
+  it('rejects a file larger than WORKSPACE_MAX_BYTES, which the count limits alone allow', () => {
+    const raw = base();
+    raw.lists = [raw.lists[0], ...Array.from({ length: 99 }, (_, i) => ({ id: `l${i}`, name: `L${i}`, symbols: Array.from({ length: 2000 }, (_, j) => `S${j}USDT_PERP`) }))];
+    expect(errorOf(raw)).toMatch(/^file: larger than/);
+  });
+  it('accepts a file of exactly WORKSPACE_MAX_BYTES (UTF-8, compact JSON)', () => {
+    const raw = base();
+    const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+    layout0(raw).dock = { pad: '' };
+    layout0(raw).dock.pad = 'é'.repeat(Math.floor((WORKSPACE_MAX_BYTES - size(raw)) / 2));
+    if (size(raw) < WORKSPACE_MAX_BYTES) layout0(raw).dock.pad += 'x';
+    expect(size(raw)).toBe(WORKSPACE_MAX_BYTES);
+    expect(validateWorkspaceFile(raw).ok).toBe(true);
+    layout0(raw).dock.pad += 'x';
+    expect(errorOf(raw)).toMatch(/^file: larger than/);
   });
   it('rejects a rev that is not a non-negative integer', () => {
     expect(errorOf({ ...base(), rev: -1 })).toMatch(/^rev/);

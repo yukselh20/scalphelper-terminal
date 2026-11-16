@@ -26,13 +26,24 @@ function icon(row: EvaluatedRow): { glyph: string; className: string } | null {
   return { glyph: '–', className: 'check-neutral' };
 }
 
-/** The coin's rank by 24h USD volume within the market filter, as 'position/of'; '' when it is not there. */
+/**
+ * The coin's rank by 24h USD volume within the market filter, as 'position/of'; '' when it is not
+ * there. The selector runs on every render, so the sort is kept until the rows or the coin change:
+ * a coin switch re-renders the panel without sorting the watchlist again.
+ */
 function useRank(symbolId: string | null, marketFilter: TabsState['file']['settings']['marketFilter']): CheckData['rank'] {
+  const cache = useRef<{ rows: unknown; symbols: unknown; symbolId: string | null; marketFilter: unknown; key: string } | null>(null);
   const key = useWatchlistStore((state) => {
-    if (!symbolId) return '';
-    const rows = selectVisibleRows({ rows: state.rows, symbols: state.symbols, sort: { key: 'volUsd', dir: 'desc' }, search: '', marketFilter });
-    const index = rows.findIndex((r) => r.id === symbolId);
-    return index === -1 ? '' : `${index + 1}/${rows.length}`;
+    const last = cache.current;
+    if (last && last.rows === state.rows && last.symbols === state.symbols && last.symbolId === symbolId && last.marketFilter === marketFilter) return last.key;
+    let key = '';
+    if (symbolId) {
+      const rows = selectVisibleRows({ rows: state.rows, symbols: state.symbols, sort: { key: 'volUsd', dir: 'desc' }, search: '', marketFilter });
+      const index = rows.findIndex((r) => r.id === symbolId);
+      key = index === -1 ? '' : `${index + 1}/${rows.length}`;
+    }
+    cache.current = { rows: state.rows, symbols: state.symbols, symbolId, marketFilter, key };
+    return key;
   });
   return useMemo(() => {
     if (!key) return null;
@@ -78,10 +89,9 @@ export function ChecklistPanel({ store = tabsStore, createData = createChecklist
   const symbol = useWatchlistStore((s) => s.symbols[shownId] ?? null);
   const rank = useRank(shownId, settings.marketFilter);
 
-  const evaluated = useMemo(() => {
-    const checkData: CheckData = { candles: feed.candles, oi: feed.oi, row, symbol, rank, reasons: feed.reasons };
-    return evaluateChecklist(rows, checkData);
-  }, [rows, feed, row, symbol, rank]);
+  // On a coin switch the feed only turns stale, with the same data: nothing is evaluated again.
+  const { candles, oi, reasons } = feed;
+  const evaluated = useMemo(() => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons }), [rows, candles, oi, reasons, row, symbol, rank]);
 
   const unlisted = symbolsLoaded && !activeListed;
   const name = toBinanceSymbol(unlisted ? activeId : shownId);

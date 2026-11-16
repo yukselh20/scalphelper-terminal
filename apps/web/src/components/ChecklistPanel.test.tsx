@@ -8,6 +8,17 @@ import { createTabsStore } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
 import { ChecklistPanel } from './ChecklistPanel';
 
+// Spies on the panel's two costly steps, to show a coin switch does neither before the chart paints.
+const work = vi.hoisted(() => ({ evaluate: 0, rank: 0 }));
+vi.mock('@scalphelper/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@scalphelper/shared')>();
+  return { ...actual, evaluateChecklist: (...args: Parameters<typeof actual.evaluateChecklist>) => (work.evaluate++, actual.evaluateChecklist(...args)) };
+});
+vi.mock('../stores/watchlistStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../stores/watchlistStore')>();
+  return { ...actual, selectVisibleRows: (...args: Parameters<typeof actual.selectVisibleRows>) => (work.rank++, actual.selectVisibleRows(...args)) };
+});
+
 afterEach(() => {
   cleanup();
   useWatchlistStore.getState().reset();
@@ -134,6 +145,19 @@ describe('ChecklistPanel', () => {
     expect(panel.querySelector('.checklist-stale')).toBeNull();
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('BUSDT');
     expect(rowsShown()[0]).toContain('$900M 24h · #1 of 3');
+  });
+
+  it('does no work on a coin switch until data for the new coin is in', () => {
+    const { store, data } = setup();
+    const shown = feedFor(A);
+    data.emit(shown);
+    work.evaluate = 0;
+    work.rank = 0;
+    // What checklistData does on a switch: the same data, now marked stale.
+    act(() => store.getState().loadCoin(B));
+    data.emit({ ...shown, stale: true });
+    expect(screen.getByRole('region', { name: 'Scalp checklist' }).querySelector('.checklist-stale')).not.toBeNull();
+    expect(work).toEqual({ evaluate: 0, rank: 0 });
   });
 
   it('asks checklistData for the active coin and again when the active tab changes coin', () => {

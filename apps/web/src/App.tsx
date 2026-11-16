@@ -1,8 +1,9 @@
-import { activeTab, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { activeLayout, activeTab, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CoinTabPanel } from './components/CoinTabPanel';
 import { DockFrame } from './components/DockFrame';
 import { PlaceholderPanel } from './components/PlaceholderPanel';
+import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
 import { TopBar } from './components/TopBar';
 import { Watchlist } from './components/Watchlist';
@@ -136,6 +137,7 @@ export function App() {
 function Trading() {
   const workspace = useTabsStore((s) => s.workspace);
   const recentTabIds = useTabsStore((s) => s.recentTabIds);
+  const reference = useTabsStore((s) => activeLayout(s.file).state.reference);
   const preloadTarget = useWatchlistStore((s) => s.preloadTarget);
   const epoch = useStatusStore((s) => s.epoch);
   const offline = useStatusStore((s) => s.backendUp === false);
@@ -158,8 +160,8 @@ function Trading() {
       },
     });
     backendRef.current = backend;
-    const { workspace: ws, recentTabIds: recent } = tabsStore.getState();
-    backend.view(buildView(ws, useWatchlistStore.getState().preloadTarget, recent));
+    const { workspace: ws, recentTabIds: recent, file } = tabsStore.getState();
+    backend.view(buildView({ workspace: ws, reference: activeLayout(file).state.reference, preloadTarget: useWatchlistStore.getState().preloadTarget, listWindow: [], recentTabIds: recent }));
 
     const onPopState = () => tabsStore.getState().syncFromLocation();
     window.addEventListener('popstate', onPopState);
@@ -176,8 +178,8 @@ function Trading() {
 
   // The server is told what is on screen and what to keep warm whenever either changes.
   useEffect(() => {
-    backendRef.current?.view(buildView(workspace, preloadTarget, recentTabIds));
-  }, [workspace, recentTabIds, preloadTarget]);
+    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: [], recentTabIds }));
+  }, [workspace, reference, recentTabIds, preloadTarget]);
 
   // Up / Down step through the watchlist from anywhere in the app.
   useEffect(() => {
@@ -196,7 +198,7 @@ function Trading() {
         case 'lists':
           return <Watchlist selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />;
         case 'reference':
-          return <PlaceholderPanel text="Reference chart" />;
+          return <ReferencePanel store={tabsStore} panelId={panel.id} epoch={epoch} crosshair={crosshair} />;
         case 'marketOverview':
           return <PlaceholderPanel text="Market Overview arrives in Milestone 3" />;
         case 'news':

@@ -226,6 +226,51 @@ describe('tabsStore panels', () => {
   });
 });
 
+describe('tabsStore reference panels', () => {
+  const hydrated = () => {
+    const made = make();
+    let n = 0;
+    made.get().hydrate(defaultWorkspaceFile(() => `p${++n}`));
+    made.onChange.mockClear();
+    return made;
+  };
+  const refOf = (get: ReturnType<typeof make>['get']) => get().file.layouts[0]!.state.reference[0]!;
+
+  it('changes the timeframe and indicators of a reference pane, leaving the coin tabs alone', () => {
+    const { get, onChange } = hydrated();
+    const ws = get().workspace;
+    const paneId = refOf(get).pane.id;
+    get().setPaneTf(paneId, '4h');
+    expect(refOf(get).pane.tf).toBe('4h');
+    const before = refOf(get).pane.indicators.length;
+    get().addIndicator(paneId, 'rsi');
+    expect(refOf(get).pane.indicators).toHaveLength(before + 1);
+    const added = refOf(get).pane.indicators.at(-1)!.id;
+    get().updateIndicator(paneId, added, { visible: false });
+    expect(refOf(get).pane.indicators.at(-1)!.visible).toBe(false);
+    get().moveIndicator(paneId, added, -1);
+    get().removeIndicator(paneId, added);
+    expect(refOf(get).pane.indicators).toHaveLength(before);
+    expect(get().workspace).toBe(ws);
+    expect(onChange).toHaveBeenCalledTimes(5);
+  });
+
+  it('sets the reference symbol', () => {
+    const { get, onChange } = hydrated();
+    get().setReferenceSymbol(refOf(get).panelId, 'ETHUSDT_PERP');
+    expect(refOf(get).symbolId).toBe('ETHUSDT_PERP');
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not move the reference chart when a coin is loaded or a tab opened', () => {
+    const { get } = hydrated();
+    const ref = refOf(get);
+    get().loadCoin('SOLUSDT_PERP');
+    get().openTab('XRPUSDT_PERP');
+    expect(refOf(get)).toBe(ref);
+  });
+});
+
 describe('2a workspace in localStorage', () => {
   it('is read once for the import', () => {
     const ws = defaultWorkspace(() => `v${Math.random()}`);

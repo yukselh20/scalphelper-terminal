@@ -30,6 +30,8 @@ interface Deps {
   feed: { subscribe(listener: (message: ChartMsg) => void): () => void };
   /** True when the last health poll showed the Binance weight budget nearly used up. */
   throttled: () => boolean;
+  /** 'reference': the reference panel, which the server serves after the coin being stepped through. */
+  lane?: 'active' | 'reference';
 }
 
 const RETRY_MS = 3000;
@@ -41,7 +43,6 @@ const OI_RETRY_MAX_MS = 30_000;
 const OI_LIMIT_NOTE = 'OI history waiting for Binance limit';
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
-const query = (pair: ShownPair) => `symbol=${encodeURIComponent(pair.symbolId)}&interval=${pair.tf}`;
 
 /**
  * Feeds one chart pane: loads candles and OI history for a pair, passes live messages on, deepens
@@ -49,6 +50,8 @@ const query = (pair: ShownPair) => `symbol=${encodeURIComponent(pair.symbolId)}&
  * another pair (or is gone) nothing from the old one reaches the chart.
  */
 export function createPaneData(deps: Deps, sink: PaneSink) {
+  const laneParam = deps.lane === 'reference' ? '&lane=reference' : '';
+  const query = (pair: ShownPair) => `symbol=${encodeURIComponent(pair.symbolId)}&interval=${pair.tf}${laneParam}`;
   let wanted: ShownPair | null = null;
   let shown: ShownPair | null = null;
   /** Bars held for the shown pair. */

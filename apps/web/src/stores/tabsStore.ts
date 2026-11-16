@@ -1,5 +1,5 @@
 import * as model from '@scalphelper/shared';
-import type { MarketFilter, Params, Tab, TimeframeId, Workspace, WorkspaceFile } from '@scalphelper/shared';
+import type { MarketFilter, Pane, Params, Tab, TimeframeId, Workspace, WorkspaceFile } from '@scalphelper/shared';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
@@ -42,6 +42,8 @@ export interface TabsState {
   /** Not the coin tabs nor the lists. */
   closePanel(panelId: string): void;
   restorePanel(kind: 'marketOverview' | 'news'): void;
+  /** Only from the reference panel's own header: lists, clicks and stepping never change it. */
+  setReferenceSymbol(panelId: string, symbolId: string): void;
 }
 
 export const newId = (): string =>
@@ -95,6 +97,12 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       opts.onChange();
     };
     const apply = (fn: (ws: Workspace) => Workspace, history: 'push' | 'replace' = 'push') => applyFile((file) => model.withWorkspace(file, fn), history);
+    /** A pane action: on a reference panel's pane when `paneId` is one, else on the coin tabs. */
+    const onPane = (paneId: string, fn: (pane: Pane) => Pane, onTabs: (ws: Workspace) => Workspace) => {
+      const isReference = model.activeLayout(get().file).state.reference.some((r) => r.pane.id === paneId);
+      if (isReference) applyFile((f) => model.mapReferencePane(f, paneId, fn));
+      else apply(onTabs);
+    };
 
     const file = withUrlCoin(model.defaultWorkspaceFile(newId));
     const workspace = model.workspaceOf(file);
@@ -112,11 +120,12 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       activateTab: (tabId) => apply((ws) => model.activateTab(ws, tabId), 'replace'),
       addPane: () => apply((ws) => model.addPane(ws, newId)),
       removePane: (paneId) => apply((ws) => model.removePane(ws, paneId)),
-      setPaneTf: (paneId, tf) => apply((ws) => model.setPaneTf(ws, paneId, tf)),
-      addIndicator: (paneId, defId) => apply((ws) => model.addIndicator(ws, paneId, defId, newId)),
-      removeIndicator: (paneId, instanceId) => apply((ws) => model.removeIndicator(ws, paneId, instanceId)),
-      updateIndicator: (paneId, instanceId, patch) => apply((ws) => model.updateIndicator(ws, paneId, instanceId, patch)),
-      moveIndicator: (paneId, instanceId, dir) => apply((ws) => model.moveIndicator(ws, paneId, instanceId, dir)),
+      setPaneTf: (paneId, tf) => onPane(paneId, (p) => model.paneOps.setTf(p, tf), (ws) => model.setPaneTf(ws, paneId, tf)),
+      addIndicator: (paneId, defId) => onPane(paneId, (p) => model.paneOps.addIndicator(p, defId, newId), (ws) => model.addIndicator(ws, paneId, defId, newId)),
+      removeIndicator: (paneId, instanceId) => onPane(paneId, (p) => model.paneOps.removeIndicator(p, instanceId), (ws) => model.removeIndicator(ws, paneId, instanceId)),
+      updateIndicator: (paneId, instanceId, patch) =>
+        onPane(paneId, (p) => model.paneOps.updateIndicator(p, instanceId, patch), (ws) => model.updateIndicator(ws, paneId, instanceId, patch)),
+      moveIndicator: (paneId, instanceId, dir) => onPane(paneId, (p) => model.paneOps.moveIndicator(p, instanceId, dir), (ws) => model.moveIndicator(ws, paneId, instanceId, dir)),
       setMarketFilter: (filter) => apply((ws) => model.setMarketFilter(ws, filter)),
       syncFromLocation: () => {
         const parsed = parseCoinPath(window.location.pathname);
@@ -135,6 +144,7 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       addReferencePanel: () => applyFile((f) => model.addReferencePanel(f, newId)),
       closePanel: (panelId) => applyFile((f) => model.closePanel(f, panelId)),
       restorePanel: (kind) => applyFile((f) => model.restorePanel(f, kind)),
+      setReferenceSymbol: (panelId, symbolId) => applyFile((f) => model.setReferenceSymbol(f, panelId, symbolId)),
     };
   });
 }

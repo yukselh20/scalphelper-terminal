@@ -1,4 +1,5 @@
 import { sma, source, type Series } from './math';
+import type { Candle } from '../types';
 import { rsiOf } from './rsi';
 import { divergenceInputs, divergenceMarks } from './divergence';
 import type { IndicatorDef } from './types';
@@ -17,6 +18,11 @@ function stochastic(values: Series, length: number): Series {
     }
     return high === low ? 0 : ((value - low) / (high - low)) * 100;
   });
+}
+
+/** Stoch RSI %K of the closes: RSI, its stochastic over `stochLength`, smoothed over `k`. */
+export function stochK(candles: Candle[], rsiLength: number, stochLength: number, k: number): Series {
+  return sma(stochastic(rsiOf(source(candles, 'close'), rsiLength), stochLength), k);
 }
 
 export const stochrsi: IndicatorDef = {
@@ -38,8 +44,7 @@ export const stochrsi: IndicatorDef = {
   guides: [{ value: 80 }, { value: 20 }],
   format: 'number',
   compute({ candles }, params) {
-    const rsi = rsiOf(source(candles, 'close'), params.rsiLength as number);
-    const k = sma(stochastic(rsi, params.stochLength as number), params.k as number);
+    const k = stochK(candles, params.rsiLength as number, params.stochLength as number, params.k as number);
     return { values: { k, d: sma(k, params.d as number) }, marks: divergenceMarks(candles, k, 'k', 'Stoch RSI', params) };
   },
 };

@@ -1,12 +1,14 @@
 import { cleanParams } from '../indicators/registry';
+import { rsiDiv, stochDiv } from './rows/divergence';
 import { funding } from './rows/funding';
+import { priceOi } from './rows/priceOi';
 import { trend } from './rows/trend';
 import { volume } from './rows/volume';
 import { needKey, type CheckData, type CheckDef, type CheckResult, type ChecklistRow, type Need } from './types';
 
 export { missing } from './missing';
 
-const DEFS: CheckDef[] = [volume, funding, trend];
+const DEFS: CheckDef[] = [volume, funding, priceOi, trend, rsiDiv, stochDiv];
 const byId = new Map(DEFS.map((def) => [def.id, def]));
 
 export function getCheck(defId: string): CheckDef | undefined {

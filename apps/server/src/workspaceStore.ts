@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 type Fs = Pick<
   typeof nodeFs,
-  'readFileSync' | 'renameSync' | 'copyFileSync' | 'linkSync' | 'unlinkSync' | 'mkdirSync' | 'existsSync' | 'openSync' | 'writeSync' | 'fsyncSync' | 'closeSync'
+  'readFileSync' | 'writeFileSync' | 'renameSync' | 'linkSync' | 'unlinkSync' | 'mkdirSync' | 'existsSync' | 'openSync' | 'fsyncSync' | 'closeSync'
 >;
 
 export type PutResult = { status: 200; rev: number } | { status: 400; error: string } | { status: 409; file: WorkspaceFile } | { status: 500; error: string };
@@ -119,7 +119,7 @@ export class WorkspaceStore {
   private writeFlushed(path: string, data: string | Uint8Array): void {
     const fd = this.fs.openSync(path, 'w');
     try {
-      this.fs.writeSync(fd, data);
+      this.fs.writeFileSync(fd, data);
       this.fs.fsyncSync(fd);
     } finally {
       this.fs.closeSync(fd);

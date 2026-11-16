@@ -16,7 +16,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { DOWN_COLOR, UP_COLOR, type ChartPort, type Point, type SeriesPort } from './paneEngine';
+import { DOWN_COLOR, UP_COLOR, type ChartPort, type MarkShape, type Point, type SeriesPort } from './paneEngine';
 
 // The only file that touches lightweight-charts. Everything about what is drawn is decided in
 // paneEngine and tested there; this maps those decisions onto the library.
@@ -60,6 +60,8 @@ const toLwc = (p: Point): any => {
 class LwcSeries implements SeriesPort {
   /** Kept for the band fill, which draws between two series. */
   points: Point[] = [];
+  /** Created on the first `setMarks` for this series. */
+  marks: MarksPrimitive | null = null;
   constructor(
     private readonly chart: IChartApi,
     readonly api: ISeriesApi<SeriesType>,
@@ -121,6 +123,91 @@ class BandFill implements ISeriesPrimitive<Time> {
               context.closePath();
               context.fillStyle = this.color;
               context.fill();
+            });
+          },
+        }),
+      },
+    ];
+  }
+}
+
+/** Which marks to create and which to delete, so marks whose id is unchanged are left as they are. */
+export function markDiff(previousIds: string[], next: MarkShape[]): { add: MarkShape[]; remove: string[] } {
+  const before = new Set(previousIds);
+  const after = new Set(next.map((m) => m.id));
+  return { add: next.filter((m) => !before.has(m.id)), remove: previousIds.filter((id) => !after.has(id)) };
+}
+
+const MARK_FONT = '11px system-ui, sans-serif';
+/** Gap between a mark's end point and its label, px. */
+const LABEL_GAP = 6;
+
+/**
+ * Divergence lines on one series. A primitive, not extra series: it takes no part in auto-scale,
+ * has no last-value label, price line or crosshair marker, and goes when its series is removed.
+ */
+class MarksPrimitive implements ISeriesPrimitive<Time> {
+  /** Marks per owner (indicator instance), by id. */
+  readonly owners = new Map<string, Map<string, MarkShape>>();
+  private requestUpdate: (() => void) | null = null;
+  constructor(
+    private readonly chart: IChartApi,
+    private readonly series: LwcSeries,
+  ) {}
+  attached({ requestUpdate }: { requestUpdate: () => void }) {
+    this.requestUpdate = requestUpdate;
+  }
+  detached() {
+    this.requestUpdate = null;
+  }
+  set(owner: string, marks: MarkShape[]): void {
+    const current = this.owners.get(owner) ?? new Map<string, MarkShape>();
+    const { add, remove } = markDiff([...current.keys()], marks);
+    if (add.length === 0 && remove.length === 0) return;
+    for (const id of remove) current.delete(id);
+    for (const mark of add) current.set(mark.id, mark);
+    if (current.size === 0) this.owners.delete(owner);
+    else this.owners.set(owner, current);
+    this.requestUpdate?.();
+  }
+  paneViews() {
+    return [
+      {
+        zOrder: () => 'top' as const,
+        renderer: () => ({
+          draw: (target: any) => {
+            target.useMediaCoordinateSpace(({ context }: { context: CanvasRenderingContext2D }) => {
+              const timeScale = this.chart.timeScale();
+              const api = this.series.api;
+              const x = (t: number) => timeScale.timeToCoordinate(t as UTCTimestamp);
+              context.save();
+              context.lineWidth = 1;
+              context.font = MARK_FONT;
+              context.textAlign = 'center';
+              for (const marks of this.owners.values()) {
+                for (const mark of marks.values()) {
+                  const x1 = x(mark.from.time);
+                  const x2 = x(mark.to.time);
+                  const y1 = api.priceToCoordinate(mark.from.value);
+                  const y2 = api.priceToCoordinate(mark.to.value);
+                  if (x1 === null || x2 === null || y1 === null || y2 === null) continue;
+                  context.strokeStyle = mark.color;
+                  context.setLineDash(mark.dashed ? [4, 3] : []);
+                  context.beginPath();
+                  context.moveTo(x1, y1);
+                  context.lineTo(x2, y2);
+                  context.stroke();
+                  if (!mark.label) continue;
+                  const lx = x(mark.label.time);
+                  if (lx === null) continue;
+                  // Below the line for bullish marks, above it for bearish ones.
+                  const below = mark.color === UP_COLOR;
+                  context.fillStyle = mark.color;
+                  context.textBaseline = below ? 'top' : 'bottom';
+                  context.fillText(mark.label.text, lx, below ? y2 + LABEL_GAP : y2 - LABEL_GAP);
+                }
+              }
+              context.restore();
             });
           },
         }),
@@ -232,8 +319,14 @@ export function createLwcPort(container: HTMLElement) {
     showLatestBars(total, count) {
       chart.timeScale().setVisibleLogicalRange({ from: total - count, to: total - 1 + RIGHT_OFFSET });
     },
-    setMarks() {
-      // Drawn in Task 6.
+    setMarks(series, owner, marks) {
+      const s = series as LwcSeries;
+      if (!s.marks) {
+        if (marks.length === 0) return;
+        s.marks = new MarksPrimitive(chart, s);
+        s.api.attachPrimitive(s.marks);
+      }
+      s.marks.set(owner, marks);
     },
   };
 

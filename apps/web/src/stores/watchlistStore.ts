@@ -19,6 +19,11 @@ interface WatchlistState {
   highlightId: string | null;
   /** Coin the server is asked to keep warm: the likely next one. */
   preloadTarget: string | null;
+  /**
+   * The active coin, removed from the viewed list, with the stepping order it was removed from:
+   * the next arrow press goes on from where it was rather than from the top.
+   */
+  removedActive: { id: string; order: string[] } | null;
   /** Applies one server message in a single state update (the server sends about one per second). */
   applyBatch(snapshot: boolean, rows: WatchRow[]): void;
   setSymbols(list: SymbolInfo[]): void;
@@ -31,6 +36,7 @@ interface WatchlistState {
   releaseOrder(): void;
   setHighlight(id: string | null): void;
   setPreloadTarget(id: string | null): void;
+  setRemovedActive(removed: { id: string; order: string[] } | null): void;
   reset(): void;
 }
 
@@ -44,6 +50,7 @@ const initial = {
   frozenOrder: null as string[] | null,
   highlightId: null as string | null,
   preloadTarget: null as string | null,
+  removedActive: null as { id: string; order: string[] } | null,
 };
 
 /** The same key flips the direction; a new key starts A→Z for the symbol, largest first otherwise. */
@@ -74,6 +81,7 @@ export const useWatchlistStore = create<WatchlistState>((set) => ({
   releaseOrder: () => set((state) => (state.frozenOrder ? { frozenOrder: null } : state)),
   setHighlight: (highlightId) => set((state) => (state.highlightId === highlightId ? state : { highlightId })),
   setPreloadTarget: (preloadTarget) => set((state) => (state.preloadTarget === preloadTarget ? state : { preloadTarget })),
+  setRemovedActive: (removedActive) => set({ removedActive }),
   reset: () => set({ ...initial }),
 }));
 

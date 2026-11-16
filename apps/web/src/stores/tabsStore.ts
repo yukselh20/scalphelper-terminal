@@ -3,7 +3,7 @@ import type { MarketFilter, Pane, Params, Tab, TimeframeId, Workspace, Workspace
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
-import { useWatchlistStore } from './watchlistStore';
+import { selectListOrder, useWatchlistStore } from './watchlistStore';
 
 export interface TabsState {
   /** Everything that is saved: layouts, lists, settings. */
@@ -205,7 +205,14 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
         const after = get().file.lists.find((l) => l.id === listId)?.symbols.length ?? 0;
         return { added: after - before, notFound };
       },
-      removeFromList: (listId, symbolId) => applyFile((f) => model.removeFromList(f, listId, symbolId)),
+      removeFromList: (listId, symbolId) => {
+        const { file } = get();
+        const list = file.lists.find((l) => l.id === listId);
+        if (list && listId === file.activeListId && symbolId === model.activeTab(get().workspace).symbolId) {
+          useWatchlistStore.getState().setRemovedActive({ id: symbolId, order: selectListOrder(useWatchlistStore.getState(), list) });
+        }
+        applyFile((f) => model.removeFromList(f, listId, symbolId));
+      },
       clearList: (listId) => applyFile((f) => model.clearList(f, listId)),
       activateLayout: (layoutId) => applyFile((f) => model.activateLayout(f, layoutId), 'replace', 'tab'),
       saveLayoutAs: (name) => {

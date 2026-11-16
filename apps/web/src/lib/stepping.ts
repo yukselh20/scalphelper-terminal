@@ -9,6 +9,11 @@ interface Deps {
   setHighlight(id: string | null): void;
   /** Loads a coin into the active tab. */
   load(id: string): void;
+  /**
+   * For a coin that is not in the order: where a step in `dir` goes, when the coin was in the list
+   * a moment ago (null: no row that way). Undefined: it was not, so the step goes to the first row.
+   */
+  stepFromMissing?(id: string, dir: 1 | -1): string | null | undefined;
   /** The coin the server should warm next; null when there is none. */
   setPreloadTarget(id: string | null): void;
   /** Freezes / releases the display order of the list. */
@@ -51,8 +56,10 @@ export function createStepper(deps: Deps) {
       keepFrozen();
       const order = deps.order(); // the frozen order from here on
       const current = deps.highlightId() ?? deps.activeId();
-      // A coin that is not in the list (filtered out, or from a URL) steps onto the first row.
-      const target = order.includes(current) ? neighbour(order, current, dir) : order[0]!;
+      // A coin that is not in the list (filtered out, or from a URL) steps onto the first row,
+      // unless it was just removed from it.
+      const missing = order.includes(current) ? undefined : deps.stepFromMissing?.(current, dir);
+      const target = order.includes(current) ? neighbour(order, current, dir) : missing === undefined ? order[0]! : missing;
       if (repeat) {
         held = dir;
         if (target) deps.setHighlight(target);

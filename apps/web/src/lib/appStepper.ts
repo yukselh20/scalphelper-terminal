@@ -37,6 +37,14 @@ export function createAppStepper(tabs: StoreApi<TabsState>) {
     setHighlight: (id) => watch().setHighlight(id),
     // Steps replace the URL: fifty steps must not be fifty presses of the back button.
     load: (id) => tabs.getState().loadCoin(id, { replace: true }),
+    stepFromMissing: (id, dir) => {
+      const removed = watch().removedActive;
+      if (!removed || removed.id !== id || !viewedList()) return undefined;
+      const now = new Set(visibleIds());
+      const at = removed.order.indexOf(id);
+      for (let i = at + dir; i >= 0 && i < removed.order.length; i += dir) if (now.has(removed.order[i]!)) return removed.order[i]!;
+      return null;
+    },
     setPreloadTarget: (id) => watch().setPreloadTarget(id),
     freeze: () => watch().freezeOrder(shownIds()),
     release: () => watch().releaseOrder(),

@@ -153,6 +153,27 @@ describe('createAppStepper in a user list', () => {
     app.stepper.dispose();
   });
 
+  it('after the active coin is removed from the list, Down loads the row that followed it and Up the one before', () => {
+    for (const [key, expected] of [['ArrowDown', 'ETHUSDT_PERP'], ['ArrowUp', 'BTCUSDT_PERP']] as const) {
+      wl().releaseOrder();
+      const { app, tabs, coin } = inSignals(['BTCUSDT_PERP', 'SOLUSDT_PERP', 'ETHUSDT_PERP', 'XAUUSDT_PERP']);
+      tabs.getState().loadCoin('SOLUSDT_PERP');
+      tabs.getState().removeFromList('signals', 'SOLUSDT_PERP');
+      app.stepper.keyDown(key, false);
+      expect(coin()).toBe(expected);
+      app.stepper.dispose();
+    }
+  });
+
+  it('a removed coin that was not the active one does not change where stepping starts', () => {
+    const { app, tabs, coin } = inSignals(['BTCUSDT_PERP', 'SOLUSDT_PERP', 'ETHUSDT_PERP']);
+    tabs.getState().loadCoin('GONEUSDT_PERP');
+    tabs.getState().removeFromList('signals', 'SOLUSDT_PERP');
+    app.stepper.keyDown('ArrowDown', false);
+    expect(coin()).toBe('BTCUSDT_PERP');
+    app.stepper.dispose();
+  });
+
   it('ignores the market filter and the search box', () => {
     const { app, coin } = inSignals(['BTCUSDT_PERP', 'XAUUSDT_PERP']);
     wl().setSearch('eth');

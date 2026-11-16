@@ -1,4 +1,4 @@
-import { defaultParams, getIndicator, type IndicatorDef } from '@scalphelper/shared';
+import { defaultParams, getIndicator, type IndicatorDef, type TimeframeId } from '@scalphelper/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,7 @@ describe('confirmDelayText', () => {
 });
 
 describe('IndicatorSettings: divergence inputs', () => {
-  const setup = (def: IndicatorDef = rsi, params = defaultParams(def), tf?: '4h' | '1d') => {
+  const setup = (def: IndicatorDef = rsi, params = defaultParams(def), tf?: TimeframeId) => {
     const onApply = vi.fn();
     render(<IndicatorSettings def={def} params={params} tf={tf} onApply={onApply} onClose={() => {}} />);
     return { onApply };
@@ -75,5 +75,13 @@ describe('IndicatorSettings: divergence inputs', () => {
     expect((screen.getByLabelText('Confirm after (bars)') as HTMLInputElement).value).toBe('2');
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(defaultParams(rsi));
+  });
+
+  it("reset to defaults uses the pane timeframe's divergence default: off on 5m", async () => {
+    const { onApply } = setup(rsi, { ...defaultParams(rsi), div: true }, '5m');
+    await userEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect((screen.getByLabelText('Mark divergences') as HTMLInputElement).checked).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onApply).toHaveBeenCalledWith({ ...defaultParams(rsi), div: false });
   });
 });

@@ -1,4 +1,4 @@
-import { SOURCES, cleanParams, defaultParams, timeframeLabel, timeframeMs, type IndicatorDef, type InputSpec, type Params, type TimeframeId } from '@scalphelper/shared';
+import { SOURCES, cleanParams, defaultParams, divDefaultFor, timeframeLabel, timeframeMs, type IndicatorDef, type InputSpec, type Params, type TimeframeId } from '@scalphelper/shared';
 import { Fragment, useEffect, useId, useState } from 'react';
 
 interface Props {
@@ -110,6 +110,13 @@ export function ParamInputs({ inputs, draft, onChange, tf }: { inputs: InputSpec
   );
 }
 
+/** The definition's defaults, with divergence marks as a new indicator on this timeframe gets them. */
+function resetParams(def: IndicatorDef, tf: TimeframeId | undefined): Params {
+  const params = { ...defaultParams(def) };
+  if (tf && 'div' in params) params.div = divDefaultFor(tf);
+  return params;
+}
+
 /** Settings of one indicator instance, generated from the definition's inputs. */
 export function IndicatorSettings({ def, params, tf, onApply, onClose }: Props) {
   const [draft, setDraft] = useState(() => toDraft(def.inputs, cleanParams(def, params)));
@@ -146,7 +153,7 @@ export function IndicatorSettings({ def, params, tf, onApply, onClose }: Props) 
         <h2>{def.name}</h2>
         <ParamInputs inputs={def.inputs} draft={draft} onChange={set} tf={tf} />
         <div className="dialog-actions">
-          <button type="button" onClick={() => setDraft(toDraft(def.inputs, defaultParams(def)))}>
+          <button type="button" onClick={() => setDraft(toDraft(def.inputs, resetParams(def, tf)))}>
             Reset to defaults
           </button>
           <span className="spacer" />

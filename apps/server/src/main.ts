@@ -13,6 +13,7 @@ import { loadConfig, redactUrl } from './config';
 import { loadEnvFile } from './env';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
+import { RatioService } from './ratios';
 import { ReconnectingSocket } from './reconnectingSocket';
 import { ownOrigins } from './staticWeb';
 import { MarketStore } from './store';
@@ -75,6 +76,11 @@ const cache = new CandleCache({
   stream,
   log,
 });
+// Positioning ratios: on demand for the coin the Market Overview shows, counted against `oiHist`.
+const ratios = new RatioService({
+  get: (path, params, lane) => budgetedGet(rest, budget, lane, path, params),
+  room: (lane) => ({ ok: budget.hasRoom(lane, { budget: 'oiHist' }), retryInMs: budget.retryInMs(lane, { budget: 'oiHist' }) }),
+});
 // The saved workspace: read before the server answers anything, so the first GET is the real one.
 const workspace = new WorkspaceStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
 workspace.load();
@@ -91,6 +97,7 @@ const app = buildApp({
   poller,
   stream,
   workspace,
+  ratios,
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,

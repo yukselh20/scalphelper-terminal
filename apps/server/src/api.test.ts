@@ -29,6 +29,8 @@ function setup() {
     oiCb: (_id: string, _t: number, _oi: number) => {},
     workspace: defaultWorkspaceFile(() => `w${Math.random()}`) as WorkspaceFile,
     puts: [] as unknown[],
+    ratioCalls: [] as any[],
+    ratioLimit: false,
   };
   const deps: ApiDeps = {
     symbols: { all: () => list, has: (id) => list.some((s) => s.id === id) },
@@ -79,6 +81,13 @@ function setup() {
         if (rev !== state.workspace.rev) return { status: 409, file: state.workspace };
         state.workspace = { ...(raw as WorkspaceFile), rev: rev + 1 };
         return { status: 200, rev: rev + 1 };
+      },
+    },
+    ratios: {
+      series: async (id, kind, period, lane) => {
+        state.ratioCalls.push([id, kind, period, lane]);
+        if (state.ratioLimit) throw new OiLimitError(42_000);
+        return { data: [{ t: 1, long: 0.6, short: 0.4 }], cache: 'miss', upstreamMs: 5 };
       },
     },
     flushMs: 0,
@@ -230,6 +239,44 @@ describe('REST API', () => {
     const res = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
     expect(res.statusCode).toBe(502);
     expect(res.json().error).toContain('binance down');
+  });
+});
+
+describe('ratio route', () => {
+  it('serves a ratio series, always in the preload lane', async () => {
+    const { app, state } = setup();
+    const res = await app.inject('/api/v1/ratio?symbol=BTCUSDT_PERP&kind=longShort&period=5m&lane=active');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([{ t: 1, long: 0.6, short: 0.4 }]);
+    await app.inject('/api/v1/ratio?symbol=ETHUSDT_PERP&kind=topTraders&period=1h');
+    await app.inject('/api/v1/ratio?symbol=ETHUSDT_PERP&kind=exposure&period=5m');
+    expect(state.ratioCalls).toEqual([
+      ['BTCUSDT_PERP', 'longShort', '5m', 'preload'],
+      ['ETHUSDT_PERP', 'topTraders', '1h', 'preload'],
+      ['ETHUSDT_PERP', 'exposure', '5m', 'preload'],
+    ]);
+  });
+
+  it.each([
+    '/api/v1/ratio?symbol=BTCUSDT_PERP&kind=foo&period=5m',
+    '/api/v1/ratio?symbol=BTCUSDT_PERP&kind=longShort&period=4h',
+    '/api/v1/ratio?symbol=BTCUSDT_PERP&kind=exposure&period=1h',
+    '/api/v1/ratio?symbol=NOPEUSDT_PERP&kind=longShort&period=5m',
+    '/api/v1/ratio?kind=longShort&period=5m',
+  ])('rejects %s with 400', async (url) => {
+    const { app, state } = setup();
+    const res = await app.inject(url);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBeTruthy();
+    expect(state.ratioCalls).toHaveLength(0);
+  });
+
+  it('answers 503 with retryInMs at the limit', async () => {
+    const { app, state } = setup();
+    state.ratioLimit = true;
+    const res = await app.inject('/api/v1/ratio?symbol=BTCUSDT_PERP&kind=longShort&period=5m');
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'OI history waiting for Binance limit', retryInMs: 42_000 });
   });
 });
 

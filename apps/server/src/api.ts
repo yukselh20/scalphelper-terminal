@@ -6,6 +6,9 @@ import {
   type ChartPair,
   type Health,
   type OiPoint,
+  type RatioKind,
+  type RatioPeriod,
+  type RatioPoint,
   type ServerMsg,
   type SymbolInfo,
   type TimeframeId,
@@ -37,6 +40,8 @@ export interface ApiDeps {
     status(): BinanceStatus;
   };
   health: () => Health;
+  /** Positioning ratio series (ratios.ts). */
+  ratios: { series(id: string, kind: RatioKind, period: RatioPeriod, lane: Lane): Promise<Timed<RatioPoint[]>> };
   /** The saved workspace (workspaceStore). */
   workspace: { get(): WorkspaceFile; put(raw: unknown): PutResult };
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
@@ -71,6 +76,8 @@ interface View {
 }
 
 const pairKey = (symbol: string, interval: string) => `${symbol}|${interval}`;
+const RATIO_KINDS: readonly unknown[] = ['longShort', 'topTraders', 'exposure'] satisfies RatioKind[];
+const RATIO_PERIODS: readonly unknown[] = ['5m', '1h'] satisfies RatioPeriod[];
 
 export function buildApp(deps: ApiDeps): App {
   const app = Fastify({ logger: false, routerOptions: { ignoreTrailingSlash: true } });
@@ -186,9 +193,9 @@ export function buildApp(deps: ApiDeps): App {
   };
 
   const bad = (reply: FastifyReply, message: string) => reply.code(400).send({ error: message });
-  const parseChartQuery = (query: any, reply: FastifyReply): ChartPair | null => {
+  /** The `symbol` query parameter when it is a listed symbol; otherwise the reply is sent (503 or 400). */
+  const parseSymbol = (query: any, reply: FastifyReply): string | null => {
     const symbol = typeof query?.symbol === 'string' ? query.symbol : '';
-    const interval = typeof query?.interval === 'string' ? query.interval : '';
     if (deps.symbols.all().length === 0) {
       reply.code(503).send({ error: 'The backend is still loading the symbol list from Binance. Retrying shortly.' });
       return null;
@@ -197,6 +204,12 @@ export function buildApp(deps: ApiDeps): App {
       bad(reply, `Unknown symbol: ${symbol || '(missing)'}`);
       return null;
     }
+    return symbol;
+  };
+  const parseChartQuery = (query: any, reply: FastifyReply): ChartPair | null => {
+    const symbol = parseSymbol(query, reply);
+    if (symbol === null) return null;
+    const interval = typeof query?.interval === 'string' ? query.interval : '';
     if (!isTimeframeId(interval)) {
       bad(reply, `Unknown interval: ${interval || '(missing)'}`);
       return null;
@@ -246,6 +259,26 @@ export function buildApp(deps: ApiDeps): App {
     const raw = query.raw === '1';
     try {
       const result = await deps.cache.oiHistory(chart.symbol, chart.interval, lane, { afterDeepen, ...(raw ? { raw } : {}) });
+      timing(reply, result);
+      return result.data;
+    } catch (err) {
+      if (err instanceof OiLimitError) return reply.code(503).send({ error: err.message, retryInMs: err.retryInMs });
+      return upstreamFailed(reply, err);
+    }
+  });
+
+  // Positioning ratios for the Market Overview. Always background work: the preload lane.
+  app.get('/api/v1/ratio', async (request, reply) => {
+    const query = request.query as any;
+    const symbol = parseSymbol(query, reply);
+    if (symbol === null) return reply;
+    const kind = query.kind;
+    const period = query.period;
+    if (!RATIO_KINDS.includes(kind)) return bad(reply, `Unknown kind: ${String(kind ?? '(missing)').slice(0, 20)}`);
+    if (!RATIO_PERIODS.includes(period)) return bad(reply, `Unknown period: ${String(period ?? '(missing)').slice(0, 20)}`);
+    if (kind === 'exposure' && period === '1h') return bad(reply, 'exposure is served at period 5m only');
+    try {
+      const result = await deps.ratios.series(symbol, kind, period, 'preload');
       timing(reply, result);
       return result.data;
     } catch (err) {

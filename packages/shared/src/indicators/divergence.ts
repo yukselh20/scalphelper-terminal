@@ -1,4 +1,5 @@
 import type { Candle } from '../types';
+import type { InputSpec, Mark, Params } from './types';
 
 export interface DivergenceOpts {
   /** Bars before a pivot that must all be beyond it. */
@@ -102,4 +103,55 @@ export function findDivergences(candles: Candle[], osc: (number | null)[], opts:
   }
   // Pivots are visited in bar order and confirmedAt = b.i + right, so `out` is already ordered.
   return out;
+}
+
+/** The nine divergence inputs shared by RSI and Stoch RSI; `low` / `high` are the extreme-zone defaults. */
+export function divergenceInputs(low: number, high: number): InputSpec[] {
+  const common = { group: 'Divergence', inLabel: false } as const;
+  return [
+    { key: 'div', label: 'Mark divergences', type: 'bool', default: true, ...common },
+    { key: 'divRight', label: 'Confirm after (bars)', type: 'int', default: 2, min: 1, max: 10, ...common },
+    { key: 'divLeft', label: 'Bars before pivot', type: 'int', default: 5, min: 1, max: 50, ...common },
+    { key: 'divMin', label: 'Min bars between pivots', type: 'int', default: 5, min: 1, max: 200, ...common },
+    { key: 'divMax', label: 'Max bars between pivots', type: 'int', default: 60, min: 2, max: 500, ...common },
+    { key: 'divHidden', label: 'Hidden divergences', type: 'bool', default: false, ...common },
+    { key: 'divZone', label: 'Only from extreme zone', type: 'bool', default: false, ...common },
+    { key: 'divLow', label: 'Oversold below', type: 'float', default: low, min: 0, max: 100, ...common },
+    { key: 'divHigh', label: 'Overbought above', type: 'float', default: high, min: 0, max: 100, ...common },
+  ];
+}
+
+/** Detection options from cleaned params; null when marking is off. */
+export function divergenceOptsFrom(params: Params): DivergenceOpts | null {
+  if (params.div === false) return null;
+  return {
+    left: params.divLeft as number,
+    right: params.divRight as number,
+    minBars: params.divMin as number,
+    maxBars: params.divMax as number,
+    hidden: params.divHidden === true,
+    ...(params.divZone === true ? { zone: { low: params.divLow as number, high: params.divHigh as number } } : {}),
+  };
+}
+
+const LABELS: Record<DivergenceKind, string> = { bull: 'Bull', bear: 'Bear', hiddenBull: 'H Bull', hiddenBear: 'H Bear' };
+
+/**
+ * Two marks per divergence: one between the price pivots (label prefixed with `short`) and one
+ * between the oscillator values on `plotKey`. Labels sit at the confirmation bar.
+ */
+export function divergenceMarks(candles: Candle[], osc: (number | null)[], plotKey: string, short: string, params: Params): Mark[] {
+  const opts = divergenceOptsFrom(params);
+  if (!opts) return [];
+  const marks: Mark[] = [];
+  for (const d of findDivergences(candles, osc, opts)) {
+    const text = LABELS[d.kind];
+    const tone = d.kind === 'bull' || d.kind === 'hiddenBull' ? 'up' : 'down';
+    const dashed = d.kind === 'hiddenBull' || d.kind === 'hiddenBear';
+    const key = `${d.kind}:${candles[d.a.i]!.t}:${candles[d.b.i]!.t}`;
+    const label = (t: string) => ({ i: d.confirmedAt, text: t });
+    marks.push({ id: `${key}:price`, on: 'price', from: { i: d.a.i, value: d.a.price }, to: { i: d.b.i, value: d.b.price }, tone, dashed, label: label(`${short} ${text}`) });
+    marks.push({ id: `${key}:${plotKey}`, on: plotKey, from: { i: d.a.i, value: d.a.osc }, to: { i: d.b.i, value: d.b.osc }, tone, dashed, label: label(text) });
+  }
+  return marks;
 }

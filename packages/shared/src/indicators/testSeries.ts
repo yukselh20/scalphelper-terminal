@@ -48,9 +48,9 @@ export function randomWalk(n: number, seed = 1): Candle[] {
 }
 
 /**
- * Candles whose closes rise and fall in a way that gives RSI 14 a bullish divergence near the end:
- * a sell-off to a low, a bounce, then a slower drift to a slightly lower low. Each candle's low is
- * its close minus a small wick, so the price pivots are the closes' turning points.
+ * Closes that give RSI 14 and Stoch RSI %K a bullish divergence: a long sell-off to a low (both
+ * oscillators bottom out), a bounce, a second drop with a one-bar pause just before it makes a
+ * slightly lower low (so both oscillators are higher there), and a recovery that confirms it.
  */
 export function bullishCloses(): number[] {
   const out: number[] = [];
@@ -58,7 +58,9 @@ export function bullishCloses(): number[] {
   for (let i = 0; i < 30; i++) out.push((p += Math.sin(i) * 0.5));
   for (let i = 0; i < 10; i++) out.push((p -= 2.5)); // hard drop
   for (let i = 0; i < 8; i++) out.push((p += 1.6)); // bounce
-  for (let i = 0; i < 14; i++) out.push((p -= 1.05)); // slow drift to a lower low
+  for (let i = 0; i < 6; i++) out.push((p -= 2.4)); // second drop
+  out.push((p += 0.6)); // pause
+  out.push((p -= 0.7)); // the lower low
   for (let i = 0; i < 8; i++) out.push((p += 1.2)); // recovery confirms the pivot
   return out;
 }

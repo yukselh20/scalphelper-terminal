@@ -41,7 +41,7 @@ describe('template and default workspace', () => {
       expect(pane.indicators.map((i) => [i.defId, i.visible])).toEqual([['bb', true], ['volume', true], ['oi', true], ['rsi', true], ['stochrsi', true]]);
     }
     expect(panes[0]!.indicators[0]!.params).toEqual({ length: 20, mult: 2, source: 'close' });
-    expect(panes[0]!.indicators[4]!.params).toEqual({ rsiLength: 14, stochLength: 14, k: 3, d: 3 });
+    expect(panes[0]!.indicators[4]!.params).toMatchObject({ rsiLength: 14, stochLength: 14, k: 3, d: 3 });
     const all = panes.flatMap((p) => [p.id, ...p.indicators.map((i) => i.id)]);
     expect(new Set(all).size).toBe(all.length);
   });

@@ -84,6 +84,36 @@ class LwcSeries implements SeriesPort {
   }
 }
 
+/**
+ * Shows the crosshair of a synced pane on its candle series at bar `tSec`, or clears it. The
+ * library throws ("Value is null") when the pane's price scale has nothing visible to measure from,
+ * so the crosshair is only placed when the series has a bar at that time and can place the price.
+ */
+export function syncCrosshair(
+  chart: Pick<IChartApi, 'setCrosshairPosition' | 'clearCrosshairPosition'>,
+  candles: { api: { priceToCoordinate(price: number): number | null }; points: Point[] } | null,
+  tSec: number | null,
+  price: number | null,
+): void {
+  const placeable = tSec != null && price != null && candles !== null && hasBarAt(candles.points, tSec) && candles.api.priceToCoordinate(price) !== null;
+  if (placeable) chart.setCrosshairPosition(price, tSec as UTCTimestamp, candles.api as ISeriesApi<SeriesType>);
+  else chart.clearCrosshairPosition();
+}
+
+/** Points are in time order. */
+function hasBarAt(points: Point[], t: number): boolean {
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const time = points[mid]!.time;
+    if (time === t) return true;
+    if (time < t) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
+}
+
 /** Shades the area between two line series (Bollinger Bands, regression channel). */
 class BandFill implements ISeriesPrimitive<Time> {
   constructor(
@@ -343,8 +373,7 @@ export function createLwcPort(container: HTMLElement) {
     priceToY: (price: number): number | null => candles?.api.priceToCoordinate(price) ?? null,
     /** Shows the crosshair on a bar from outside (crosshair sync), or clears it. */
     setCrosshair(tSec: number | null, price: number | null): void {
-      if (tSec == null || price == null || !candles) chart.clearCrosshairPosition();
-      else chart.setCrosshairPosition(price, tSec as UTCTimestamp, candles.api);
+      syncCrosshair(chart, candles, tSec, price);
     },
     /** Calls back with the hovered bar time while the pointer is over this chart, and null when it leaves. */
     onPointerMove(listener: (tSec: number | null) => void): void {

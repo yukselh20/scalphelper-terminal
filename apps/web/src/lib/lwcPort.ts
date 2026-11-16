@@ -44,10 +44,10 @@ function localCrosshair(t: Time): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function toPriceFormat(format: AxisFormat): PriceFormat {
-  if (format.type === 'price') return { type: 'price', precision: format.precision, minMove: format.minMove };
-  // Same function as the legend, so the axis and the legend always agree.
-  return { type: 'custom', minMove: format.type === 'volume' ? 1 / 10 ** format.precision : 0.01, formatter: (value: number) => formatValue(format, value) };
+/** Same function as the legend for every series, prices too, so the axis and the legend always agree. */
+export function toPriceFormat(format: AxisFormat): PriceFormat {
+  const minMove = format.type === 'price' ? format.minMove : format.type === 'volume' ? 1 / 10 ** format.precision : 0.01;
+  return { type: 'custom', minMove, formatter: (value: number) => formatValue(format, value) };
 }
 
 const toLwc = (p: Point): any => {

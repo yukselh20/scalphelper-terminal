@@ -58,8 +58,8 @@ describe('leanOf', () => {
 
 describe('evaluateChecklist', () => {
   it('evaluateChecklist marks an unknown row as unavailable and keeps it', () => {
-    const { rows, lean } = evaluateChecklist([{ id: 'a', defId: 'longShort', params: { x: 1 } }], checkData());
-    expect(rows).toEqual([{ id: 'a', defId: 'longShort', label: 'longShort', role: 'condition', unavailable: true, result: { lean: 'na', text: 'unavailable' } }]);
+    const { rows, lean } = evaluateChecklist([{ id: 'a', defId: 'someFutureRow', params: { x: 1 } }], checkData());
+    expect(rows).toEqual([{ id: 'a', defId: 'someFutureRow', label: 'someFutureRow', role: 'condition', unavailable: true, result: { lean: 'na', text: 'unavailable' } }]);
     expect(lean.lean).toBe('none');
   });
 

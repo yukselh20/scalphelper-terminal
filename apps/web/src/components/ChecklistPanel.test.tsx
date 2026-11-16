@@ -169,8 +169,8 @@ describe('ChecklistPanel', () => {
   });
 
   it('shows an unknown row as unavailable', () => {
-    setup([{ id: 'x', defId: 'longShort', params: {} }, { id: 'f', defId: 'funding', params: {} }]);
-    expect(rowsShown()[0]).toBe('longShort · unavailable');
+    setup([{ id: 'x', defId: 'someFutureRow', params: {} }, { id: 'f', defId: 'funding', params: {} }]);
+    expect(rowsShown()[0]).toBe('someFutureRow · unavailable');
   });
 
   it('shows the coin and no data when the symbol is not listed', () => {

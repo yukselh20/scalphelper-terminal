@@ -1,6 +1,9 @@
 import { cleanParams } from '../indicators/registry';
+import { depth } from './rows/depth';
 import { rsiDiv, stochDiv } from './rows/divergence';
+import { exposure } from './rows/exposure';
 import { funding } from './rows/funding';
+import { longShort, topTraders } from './rows/positioning';
 import { priceOi } from './rows/priceOi';
 import { trend } from './rows/trend';
 import { volume } from './rows/volume';
@@ -10,7 +13,7 @@ import { missing } from './missing';
 
 export { missing };
 
-const DEFS: CheckDef[] = [volume, funding, priceOi, trend, rsiDiv, stochDiv];
+const DEFS: CheckDef[] = [volume, funding, longShort, topTraders, priceOi, exposure, depth, trend, rsiDiv, stochDiv];
 const byId = new Map(DEFS.map((def) => [def.id, def]));
 
 export function getCheck(defId: string): CheckDef | undefined {

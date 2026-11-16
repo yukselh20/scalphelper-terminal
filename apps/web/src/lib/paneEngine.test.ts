@@ -493,6 +493,38 @@ describe('PaneEngine: divergence marks', () => {
     expect(port.markCalls).toEqual([]);
   });
 
+  it('redraws marks with the new prices when a new coin has a divergence between the same bar times', () => {
+    const { port, engine } = setup([rsiOn()], BTC, BARS);
+    const scaled = BARS.map((c) => ({ ...c, o: c.o * 3, h: c.h * 3, l: c.l * 3, c: c.c * 3 }));
+    engine.load(scaled, { resetView: true });
+    const [mark] = port.marksOn(candles(port), 'rsi1');
+    expect(mark!.from.value).toBe(scaled[39]!.l);
+    expect(mark!.to.value).toBe(scaled[55]!.l);
+  });
+
+  it('clears every mark before the recompute on load with resetView', () => {
+    const { port, engine } = setup([rsiOn()], BTC, BARS);
+    const before = port.markCalls.length;
+    engine.load(BARS, { resetView: true });
+    const calls = port.markCalls.slice(before);
+    expect(calls.filter((c) => c.marks.length === 0).map((c) => c.series)).toEqual(expect.arrayContaining([candles(port), plot(port, 1)]));
+    expect(port.marksOn(candles(port), 'rsi1')).toHaveLength(1);
+  });
+
+  it('redraws oscillator marks at the new values when the RSI length changes', () => {
+    const { port, engine } = setup([rsiOn()], BTC, BARS);
+    expect(port.marksOn(plot(port, 1), 'rsi1')).toHaveLength(1);
+    engine.setIndicators([{ ...rsiOn(), params: { div: true, length: 7 } }]);
+    const series = plot(port, 1);
+    const marks = port.marksOn(series, 'rsi1');
+    expect(marks.length).toBeGreaterThan(0);
+    const at = (t: number) => series.data.find((p) => p.time === t)?.value;
+    for (const m of marks) {
+      expect(m.from.value).toBe(at(m.from.time));
+      expect(m.to.value).toBe(at(m.to.time));
+    }
+  });
+
   it('clears and redraws marks on load with a new coin', () => {
     const { port, engine } = setup([rsiOn()], BTC, BARS);
     engine.load(PEPE_BARS.slice(0, 20), { resetView: true }); // too few bars for any divergence

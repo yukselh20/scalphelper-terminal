@@ -92,8 +92,8 @@ interface Drawn {
   fills: { remove(): void }[];
   /** Latest computed values per plot, for the legend. */
   values: Record<string, (number | null)[]>;
-  /** Joined ids of the marks last sent per series, so unchanged marks are not sent again. */
-  markIds: Map<SeriesPort, string>;
+  /** The marks last sent per series, ids and values, so unchanged marks are not sent again. */
+  markKeys: Map<SeriesPort, string>;
 }
 
 const candlePoint = (c: Candle): Point => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c });
@@ -135,7 +135,11 @@ export class PaneEngine {
       this.structure = structure;
       this.rebuild();
     } else {
-      for (const drawn of this.drawn) drawn.instance = instances.find((i) => i.id === drawn.instance.id) ?? drawn.instance;
+      for (const drawn of this.drawn) {
+        const next = instances.find((i) => i.id === drawn.instance.id) ?? drawn.instance;
+        if (JSON.stringify(next.params) !== JSON.stringify(drawn.instance.params)) this.clearMarks(drawn);
+        drawn.instance = next;
+      }
     }
     this.recompute('all');
   }
@@ -152,6 +156,7 @@ export class PaneEngine {
     if (opts.resetView) {
       this.oi = new Map();
       this.liveOiTime = null;
+      for (const drawn of this.drawn) this.clearMarks(drawn);
     }
     this.candleSeries.setData(this.candles.map(candlePoint));
     this.recompute('all');
@@ -260,7 +265,7 @@ export class PaneEngine {
   /** Removes every indicator series and creates them again in order. The candle series is never touched. */
   private rebuild(): void {
     for (const drawn of this.drawn) {
-      for (const [series, ids] of drawn.markIds) if (ids !== '') this.port.setMarks(series, drawn.instance.id, []);
+      this.clearMarks(drawn);
     }
     for (const drawn of [...this.drawn].reverse()) {
       for (const fill of drawn.fills) fill.remove();
@@ -287,7 +292,7 @@ export class PaneEngine {
         const lower = series.get(fill.to);
         return upper && lower ? [this.port.addFill(upper, lower, fill.color)] : [];
       });
-      this.drawn.push({ instance, def, series, paneIndex, fills, values: {}, markIds: new Map() });
+      this.drawn.push({ instance, def, series, paneIndex, fills, values: {}, markKeys: new Map() });
     }
     this.paneCount = nextPane;
     this.port.setPaneWeights([3, ...new Array<number>(nextPane - 1).fill(1)]);
@@ -331,11 +336,12 @@ export class PaneEngine {
 
   /**
    * Sends an indicator's marks to the series they are drawn on. Marks are computed on every pass,
-   * but a series is sent its marks only when their ids changed, which happens when a bar closes.
+   * but a series is sent its marks only when their ids or values changed, which happens when a bar
+   * closes or the history is replaced.
    */
   private applyMarks(drawn: Drawn, marks: Mark[]): void {
     const byTarget = new Map<SeriesPort, MarkShape[]>();
-    for (const target of drawn.markIds.keys()) byTarget.set(target, []);
+    for (const target of drawn.markKeys.keys()) byTarget.set(target, []);
     const time = (i: number) => this.candles[i]?.t;
     for (const mark of marks) {
       const target = mark.on === 'price' ? this.candleSeries : drawn.series.get(mark.on);
@@ -354,10 +360,16 @@ export class PaneEngine {
       byTarget.set(target, [...(byTarget.get(target) ?? []), shape]);
     }
     for (const [target, shapes] of byTarget) {
-      const ids = shapes.map((m) => m.id).join('|');
-      if (ids === (drawn.markIds.get(target) ?? '')) continue;
-      drawn.markIds.set(target, ids);
+      const key = shapes.length === 0 ? '' : JSON.stringify(shapes);
+      if (key === (drawn.markKeys.get(target) ?? '')) continue;
+      drawn.markKeys.set(target, key);
       this.port.setMarks(target, drawn.instance.id, shapes);
     }
+  }
+
+  /** Removes everything an indicator drew. Used when the coin, timeframe or its parameters change. */
+  private clearMarks(drawn: Drawn): void {
+    for (const [series, key] of drawn.markKeys) if (key !== '') this.port.setMarks(series, drawn.instance.id, []);
+    drawn.markKeys.clear();
   }
 }

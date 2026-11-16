@@ -17,12 +17,16 @@ describe('toPriceFormat', () => {
 });
 
 describe('markDiff', () => {
-  const mark = (id: string): MarkShape => ({ id, from: { time: 1, value: 1 }, to: { time: 2, value: 2 }, color: '#fff', dashed: false });
+  const mark = (id: string, value = 1): MarkShape => ({ id, from: { time: 1, value }, to: { time: 2, value: 2 }, color: '#fff', dashed: false });
 
   it('markDiff adds new ids, removes missing ids and leaves unchanged ones alone', () => {
-    expect(markDiff(['a', 'b'], [mark('b'), mark('c')])).toEqual({ add: [mark('c')], remove: ['a'] });
+    expect(markDiff([mark('a'), mark('b')], [mark('b'), mark('c')])).toEqual({ add: [mark('c')], remove: ['a'] });
     expect(markDiff([], [mark('a')])).toEqual({ add: [mark('a')], remove: [] });
-    expect(markDiff(['a'], [])).toEqual({ add: [], remove: ['a'] });
-    expect(markDiff(['a'], [mark('a')])).toEqual({ add: [], remove: [] });
+    expect(markDiff([mark('a')], [])).toEqual({ add: [], remove: ['a'] });
+    expect(markDiff([mark('a')], [mark('a')])).toEqual({ add: [], remove: [] });
+  });
+
+  it('markDiff replaces a mark whose id is unchanged but whose values changed', () => {
+    expect(markDiff([mark('a', 1)], [mark('a', 5)])).toEqual({ add: [mark('a', 5)], remove: [] });
   });
 });

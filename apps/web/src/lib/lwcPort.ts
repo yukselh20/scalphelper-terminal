@@ -131,11 +131,17 @@ class BandFill implements ISeriesPrimitive<Time> {
   }
 }
 
-/** Which marks to create and which to delete, so marks whose id is unchanged are left as they are. */
-export function markDiff(previousIds: string[], next: MarkShape[]): { add: MarkShape[]; remove: string[] } {
-  const before = new Set(previousIds);
+/**
+ * Which marks to create or replace and which to delete. A mark is left as it is only when both its
+ * id and its values are unchanged: an id names two bar times, not a coin or an oscillator value.
+ */
+export function markDiff(previous: MarkShape[], next: MarkShape[]): { add: MarkShape[]; remove: string[] } {
+  const before = new Map(previous.map((m) => [m.id, JSON.stringify(m)]));
   const after = new Set(next.map((m) => m.id));
-  return { add: next.filter((m) => !before.has(m.id)), remove: previousIds.filter((id) => !after.has(id)) };
+  return {
+    add: next.filter((m) => before.get(m.id) !== JSON.stringify(m)),
+    remove: previous.filter((m) => !after.has(m.id)).map((m) => m.id),
+  };
 }
 
 const MARK_FONT = '11px system-ui, sans-serif';
@@ -162,7 +168,7 @@ class MarksPrimitive implements ISeriesPrimitive<Time> {
   }
   set(owner: string, marks: MarkShape[]): void {
     const current = this.owners.get(owner) ?? new Map<string, MarkShape>();
-    const { add, remove } = markDiff([...current.keys()], marks);
+    const { add, remove } = markDiff([...current.values()], marks);
     if (add.length === 0 && remove.length === 0) return;
     for (const id of remove) current.delete(id);
     for (const mark of add) current.set(mark.id, mark);

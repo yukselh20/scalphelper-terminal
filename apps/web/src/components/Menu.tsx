@@ -4,7 +4,7 @@ interface Props {
   /** What the button shows. */
   label: ReactNode;
   ariaLabel: string;
-  items: { id: string; label: string }[];
+  items: { id: string; label: string; disabled?: boolean }[];
   activeId?: string;
   onPick: (id: string) => void;
   className?: string;
@@ -39,7 +39,7 @@ export function Menu({ label, ariaLabel, items, activeId, onPick, className }: P
       }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();
-      const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+      const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
       if (options.length === 0) return;
       const at = options.indexOf(document.activeElement as HTMLButtonElement);
       const next = event.key === 'ArrowDown' ? (at + 1) % options.length : (at <= 0 ? options.length : at) - 1;
@@ -65,6 +65,7 @@ export function Menu({ label, ariaLabel, items, activeId, onPick, className }: P
               key={item.id}
               type="button"
               role="menuitem"
+              disabled={item.disabled}
               aria-current={item.id === activeId ? 'true' : undefined}
               className={item.id === activeId ? 'active' : ''}
               onClick={() => {

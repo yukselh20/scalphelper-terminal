@@ -44,10 +44,10 @@ function localCrosshair(t: Time): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function toPriceFormat(format: AxisFormat): PriceFormat {
-  if (format.type === 'price') return { type: 'price', precision: format.precision, minMove: format.minMove };
-  // Same function as the legend, so the axis and the legend always agree.
-  return { type: 'custom', minMove: format.type === 'volume' ? 1 / 10 ** format.precision : 0.01, formatter: (value: number) => formatValue(format, value) };
+/** Same function as the legend for every series, prices too, so the axis and the legend always agree. */
+export function toPriceFormat(format: AxisFormat): PriceFormat {
+  const minMove = format.type === 'price' ? format.minMove : format.type === 'volume' ? 1 / 10 ** format.precision : 0.01;
+  return { type: 'custom', minMove, formatter: (value: number) => formatValue(format, value) };
 }
 
 const toLwc = (p: Point): any => {
@@ -129,13 +129,17 @@ class BandFill implements ISeriesPrimitive<Time> {
   }
 }
 
+/** Height of the line between two panes. */
+const PANE_SEPARATOR_PX = 1;
+
 /** Bars of empty space kept to the right of the last bar. */
 const RIGHT_OFFSET = 6;
 
 export function createLwcPort(container: HTMLElement) {
   const chart = createChart(container, {
     autoSize: true,
-    layout: { background: { type: ColorType.Solid, color: '#0c0f14' }, textColor: '#7c8798', fontSize: 11, panes: { separatorColor: '#222a36', separatorHoverColor: '#2c3646' } },
+    // The licence's link to tradingview.com is given in the status bar instead (THIRD-PARTY-NOTICES.md).
+    layout: { attributionLogo: false, background: { type: ColorType.Solid, color: '#0c0f14' }, textColor: '#7c8798', fontSize: 11, panes: { separatorColor: '#222a36', separatorHoverColor: '#2c3646' } },
     grid: { vertLines: { color: '#161c26' }, horzLines: { color: '#161c26' } },
     crosshair: { mode: CrosshairMode.Normal },
     rightPriceScale: { borderColor: '#222a36', minimumWidth: 64 },
@@ -143,6 +147,42 @@ export function createLwcPort(container: HTMLElement) {
     localization: { timeFormatter: localCrosshair },
   });
   let candles: LwcSeries | null = null;
+
+  // Legend placement: tell the pane when the container or any chart pane changed size or count.
+  const layoutListeners: (() => void)[] = [];
+  let layoutFrame = 0;
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => layoutChanged());
+  const observed = new Set<Element>();
+  /** Pane elements can appear a frame after their pane: each new one is watched once. */
+  const observePanes = () => {
+    if (!observer) return;
+    const current = new Set<Element>([container]);
+    for (const pane of chart.panes()) {
+      const el = pane.getHTMLElement();
+      if (el) current.add(el);
+    }
+    for (const el of observed) {
+      if (!current.has(el)) {
+        observer.unobserve(el);
+        observed.delete(el);
+      }
+    }
+    for (const el of current) {
+      if (!observed.has(el)) {
+        observer.observe(el);
+        observed.add(el);
+      }
+    }
+  };
+  const layoutChanged = () => {
+    if (layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = 0;
+      observePanes();
+      for (const listener of layoutListeners) listener();
+    });
+  };
+  observePanes();
 
   const port: ChartPort = {
     addSeries(kind, paneIndex, style) {
@@ -183,6 +223,8 @@ export function createLwcPort(container: HTMLElement) {
     },
     setPaneWeights(weights) {
       chart.panes().forEach((pane, i) => pane.setStretchFactor(weights[i] ?? 1));
+      // Sub-panes were added or removed: watch the new set, and lay the legend out again.
+      layoutChanged();
     },
     resetAutoScale(paneCount) {
       for (let i = 0; i < Math.min(paneCount, chart.panes().length); i++) chart.priceScale('right', i).applyOptions({ autoScale: true });
@@ -213,7 +255,35 @@ export function createLwcPort(container: HTMLElement) {
     onViewChange(listener: () => void): void {
       chart.timeScale().subscribeVisibleLogicalRangeChange(listener);
     },
+    /** Each pane's top and height, px from the top of the chart container. */
+    paneBoxes(): { top: number; height: number }[] {
+      const origin = container.getBoundingClientRect().top;
+      let next = 0;
+      return chart.panes().map((pane, i) => {
+        const el = pane.getHTMLElement();
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          next = rect.bottom - origin + PANE_SEPARATOR_PX;
+          return { top: rect.top - origin, height: rect.height };
+        }
+        const height = chart.paneSize(i).height;
+        const box = { top: next, height };
+        next += height + PANE_SEPARATOR_PX;
+        return box;
+      });
+    },
+    /** Width of the right price scale, px. */
+    axisWidth(): number {
+      return chart.priceScale('right').width();
+    },
+    /** The container or any pane was resized, or the number of panes changed. */
+    onLayout(listener: () => void): void {
+      layoutListeners.push(listener);
+    },
     dispose(): void {
+      observer?.disconnect();
+      cancelAnimationFrame(layoutFrame);
+      layoutListeners.length = 0;
       chart.remove();
     },
   };

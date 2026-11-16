@@ -1,19 +1,24 @@
-import { activeTab, type Health, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
-import { useEffect, useMemo, useRef } from 'react';
+import { activeLayout, activeTab, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CoinTabPanel } from './components/CoinTabPanel';
+import { DockFrame } from './components/DockFrame';
+import { ListsPanel } from './components/ListsPanel';
+import { PlaceholderPanel } from './components/PlaceholderPanel';
+import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
-import { Watchlist } from './components/Watchlist';
-import { api } from './lib/api';
+import { TopBar } from './components/TopBar';
+import { api, apiSend } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
 import { installGlobalStepping } from './lib/globalKeys';
 import { buildCoinPath } from './lib/route';
-import { buildView } from './lib/view';
+import { buildView, listWindow } from './lib/view';
+import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
 import { useStatusStore } from './stores/statusStore';
-import { tabsStore, useTabsStore } from './stores/tabsStore';
-import { unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
+import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
+import { selectListOrder, unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
 
 const HEALTH_POLL_MS = 5000;
 let lastSymbolRefresh = 0;
@@ -69,9 +74,70 @@ async function loadReferenceData(onReady: () => void): Promise<void> {
   }
 }
 
+/** localStorage, or nothing where the browser refuses it (the calls are guarded in workspaceSync). */
+const browserStorage = (): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> => {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  }
+};
+
+/** Loads the workspace from the server and saves every change back. One per page. */
+const workspaceSync = createWorkspaceSync({
+  request: async (method, body, keepalive) => {
+    // Until the workspace is loaded there is no WebSocket yet: these requests tell the loading screen
+    // whether the backend is there. Afterwards the WebSocket alone decides (it drives the reloads).
+    const loading = !tabsStore.getState().loaded;
+    try {
+      const reply = await apiSend(method, '/api/v1/workspace', body, keepalive);
+      if (loading && reply.status < 500) useStatusStore.getState().setBackendUp(true);
+      return reply;
+    } catch (err) {
+      if (loading) useStatusStore.getState().setBackendUp(false);
+      throw err;
+    }
+  },
+  local: browserStorage(),
+  getFile: () => tabsStore.getState().file,
+  hydrate: (file) => tabsStore.getState().hydrate(file),
+  setRev: (rev) => tabsStore.getState().setRev(rev),
+  notify: (message) => useStatusStore.getState().setWorkspaceNote(message),
+  newId,
+});
+onWorkspaceChange(() => workspaceSync.changed());
+let syncStarted = false;
+
+function startWorkspaceSync(): void {
+  if (syncStarted) return;
+  syncStarted = true;
+  void workspaceSync.start();
+  // Closing the window, or leaving it in the background (where a phone or the browser may discard it).
+  window.addEventListener('pagehide', () => workspaceSync.flush());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') workspaceSync.flush();
+  });
+}
+
+/** Nothing is drawn before the saved workspace has arrived, so nothing is saved over it either. */
 export function App() {
+  const loaded = useTabsStore((s) => s.loaded);
+  const offline = useStatusStore((s) => s.backendUp === false);
+  useEffect(startWorkspaceSync, []);
+  if (!loaded) {
+    return (
+      <div className="app loading" role="status">
+        {offline ? 'Backend offline. Waiting for it to load the workspace…' : 'Loading workspace…'}
+      </div>
+    );
+  }
+  return <Trading />;
+}
+
+function Trading() {
   const workspace = useTabsStore((s) => s.workspace);
   const recentTabIds = useTabsStore((s) => s.recentTabIds);
+  const reference = useTabsStore((s) => activeLayout(s.file).state.reference);
   const preloadTarget = useWatchlistStore((s) => s.preloadTarget);
   const epoch = useStatusStore((s) => s.epoch);
   const offline = useStatusStore((s) => s.backendUp === false);
@@ -79,6 +145,11 @@ export function App() {
   const crosshair = useMemo(() => createCrosshairHub(), []);
   const stepping = useMemo(() => createAppStepper(tabsStore), []);
   const coin = activeTab(workspace).symbolId;
+  // In a user list the coins after the active one are kept warm. Joined into one string so the
+  // view is sent again only when the window really moves, not on every price update.
+  const viewedList = useTabsStore((s) => s.file.lists.find((l) => l.id === s.file.activeListId));
+  const windowKey = useWatchlistStore((s) => (viewedList ? listWindow(selectListOrder(s, viewedList), coin).join(',') : ''));
+  const windowIds = useMemo(() => (windowKey ? windowKey.split(',') : []), [windowKey]);
 
   useEffect(() => {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -87,12 +158,15 @@ export function App() {
       onMessage: handleMessage,
       onConnection: (up) => {
         useStatusStore.getState().setBackendUp(up);
-        if (up) void loadReferenceData(() => backend.resend());
+        if (up) {
+          workspaceSync.online();
+          void loadReferenceData(() => backend.resend());
+        }
       },
     });
     backendRef.current = backend;
-    const { workspace: ws, recentTabIds: recent } = tabsStore.getState();
-    backend.view(buildView(ws, useWatchlistStore.getState().preloadTarget, recent));
+    const { workspace: ws, recentTabIds: recent, file } = tabsStore.getState();
+    backend.view(buildView({ workspace: ws, reference: activeLayout(file).state.reference, preloadTarget: useWatchlistStore.getState().preloadTarget, listWindow: [], recentTabIds: recent }));
 
     const onPopState = () => tabsStore.getState().syncFromLocation();
     window.addEventListener('popstate', onPopState);
@@ -109,8 +183,8 @@ export function App() {
 
   // The server is told what is on screen and what to keep warm whenever either changes.
   useEffect(() => {
-    backendRef.current?.view(buildView(workspace, preloadTarget, recentTabIds));
-  }, [workspace, recentTabIds, preloadTarget]);
+    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: windowIds, recentTabIds }));
+  }, [workspace, reference, recentTabIds, preloadTarget, windowIds]);
 
   // Up / Down step through the watchlist from anywhere in the app.
   useEffect(() => {
@@ -121,11 +195,29 @@ export function App() {
     };
   }, [stepping]);
 
+  const renderPanel = useCallback(
+    (panel: PanelRecord) => {
+      switch (panel.kind) {
+        case 'coinTabs':
+          return <CoinTabPanel store={tabsStore} epoch={epoch} crosshair={crosshair} />;
+        case 'lists':
+          return <ListsPanel store={tabsStore} selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />;
+        case 'reference':
+          return <ReferencePanel store={tabsStore} panelId={panel.id} epoch={epoch} crosshair={crosshair} />;
+        case 'marketOverview':
+          return <PlaceholderPanel text="Market Overview arrives in Milestone 3" />;
+        case 'news':
+          return <PlaceholderPanel text="News arrives in a later milestone" />;
+      }
+    },
+    [epoch, crosshair, coin, stepping, workspace.settings.marketFilter],
+  );
+
   return (
     <div className={offline ? 'app offline' : 'app'}>
+      <TopBar store={tabsStore} />
       <main className="workspace">
-        <CoinTabPanel store={tabsStore} epoch={epoch} crosshair={crosshair} />
-        <Watchlist selectedId={coin} onSelect={stepping.select} onOpenTab={stepping.openTab} marketFilter={workspace.settings.marketFilter} onMarketFilter={stepping.setMarketFilter} />
+        <DockFrame store={tabsStore} renderPanel={renderPanel} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
     </div>

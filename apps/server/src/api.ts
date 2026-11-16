@@ -9,6 +9,7 @@ import {
   type ServerMsg,
   type SymbolInfo,
   type TimeframeId,
+  type WorkspaceFile,
 } from '@scalphelper/shared';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
@@ -18,6 +19,7 @@ import type { KlineUpdate } from './feeds';
 import { makeOriginCheck, type RequestFacts } from './originCheck';
 import { serveWeb } from './staticWeb';
 import type { MarketStore } from './store';
+import type { PutResult } from './workspaceStore';
 
 export interface ApiDeps {
   symbols: { all(): SymbolInfo[]; has(id: string): boolean };
@@ -25,15 +27,18 @@ export interface ApiDeps {
   cache: {
     candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>>;
     oiHistory(id: string, tf: TimeframeId, lane: Lane, options: { afterDeepen: boolean }): Promise<Timed<OiPoint[]>>;
-    setPinned(charts: ChartPair[], preload: ChartPair[]): void;
+    /** `reference`: symbols only reference panels show; their OI refreshes in the reference lane. */
+    setPinned(charts: ChartPair[], preload: ChartPair[], reference?: string[]): void;
   };
-  poller: { setFast(ids: string[]): void; onFastOi(cb: (id: string, tMs: number, oi: number) => void): void };
+  poller: { setFast(ids: string[], reference?: string[]): void; onFastOi(cb: (id: string, tMs: number, oi: number) => void): void };
   stream: {
     onKline(cb: (update: KlineUpdate) => void): void;
     onStatus(cb: (status: BinanceStatus) => void): void;
     status(): BinanceStatus;
   };
   health: () => Health;
+  /** The saved workspace (workspaceStore). */
+  workspace: { get(): WorkspaceFile; put(raw: unknown): PutResult };
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
   flushMs?: number;
   /**
@@ -50,6 +55,8 @@ export interface ApiDeps {
 export type App = FastifyInstance & { flush(): void };
 
 const MAX_CANDLES = 1500;
+/** Largest workspace PUT body. */
+const WORKSPACE_BODY_LIMIT = 1_048_576;
 /** Per-client caps on a `view` message. */
 export const VIEW_CAPS = { charts: 32, fast: 4, preload: 200 };
 
@@ -59,6 +66,8 @@ interface View {
   chartKeys: Set<string>;
   fast: Set<string>;
   preload: ChartPair[];
+  /** Symbols this window shows only in reference panels. */
+  reference: Set<string>;
 }
 
 const pairKey = (symbol: string, interval: string) => `${symbol}|${interval}`;
@@ -105,10 +114,16 @@ export function buildApp(deps: ApiDeps): App {
     const views = [...clients.values()].filter((v): v is View => v !== null);
     const charts = new Map<string, ChartPair>();
     const fast = new Set<string>();
+    // A symbol is in the reference lane only when no window uses it for anything else.
+    const reference = new Set<string>();
+    const otherwise = new Set<string>();
     for (const view of views) {
       for (const pair of view.charts) charts.set(pairKey(pair.symbol, pair.interval), pair);
       for (const id of view.fast) fast.add(id);
+      for (const id of view.reference) reference.add(id);
+      for (const id of [...view.fast, ...view.charts.map((p) => p.symbol)]) if (!view.reference.has(id)) otherwise.add(id);
     }
+    const referenceOnly = [...reference].filter((id) => !otherwise.has(id));
     // Each client's preload list is ordered by importance; take them in turns so that when the
     // cache has to cut from the end, every window loses its least important pairs first.
     const preload: ChartPair[] = [];
@@ -119,8 +134,8 @@ export function buildApp(deps: ApiDeps): App {
         if (pair) preload.push(pair);
       }
     }
-    deps.cache.setPinned([...charts.values()], preload);
-    deps.poller.setFast([...fast]);
+    deps.cache.setPinned([...charts.values()], preload, referenceOnly);
+    deps.poller.setFast([...fast], referenceOnly);
   };
 
   /** Reads a `view` message. Unknown symbols and intervals are dropped and named; the rest applies. */
@@ -151,7 +166,9 @@ export function buildApp(deps: ApiDeps): App {
       if (typeof id !== 'string' || !deps.symbols.has(id)) dropped.push(`fast ${String(id).slice(0, 40)}`);
       else if (fast.size < VIEW_CAPS.fast) fast.add(id);
     }
-    return { view: { charts, chartKeys: new Set(charts.map((p) => pairKey(p.symbol, p.interval))), fast, preload }, dropped };
+    // Optional; unknown entries are ignored silently, since they only choose a lane.
+    const reference = new Set<string>(Array.isArray(message.reference) ? message.reference.filter((id: unknown) => typeof id === 'string' && deps.symbols.has(id)).slice(0, VIEW_CAPS.charts) : []);
+    return { view: { charts, chartKeys: new Set(charts.map((p) => pairKey(p.symbol, p.interval))), fast, preload, reference }, dropped };
   };
 
   deps.stream.onKline((update) => {
@@ -204,8 +221,9 @@ export function buildApp(deps: ApiDeps): App {
       if (!Number.isInteger(limit) || limit < 1) return bad(reply, 'limit must be a positive integer');
       limit = Math.min(limit, MAX_CANDLES);
     }
-    // `bg=1` marks work that is not the coin switch itself (deepening the history afterwards).
-    const lane: Lane = query.bg === '1' ? 'preload' : 'active';
+    // `bg=1` marks work that is not the coin switch itself (deepening the history afterwards);
+    // `lane=reference` is the reference panel, which waits before the coin being stepped through.
+    const lane: Lane = query.bg === '1' ? 'preload' : query.lane === 'reference' ? 'reference' : 'active';
     try {
       const result = await deps.cache.candles(chart.symbol, chart.interval, limit, lane);
       timing(reply, result);
@@ -220,13 +238,37 @@ export function buildApp(deps: ApiDeps): App {
     if (!chart) return reply;
     // `bg=1`: the read after a deepening, which may wait for older OI pages. A switch never does.
     const afterDeepen = (request.query as any).bg === '1';
+    const lane: Lane = (request.query as any).lane === 'reference' ? 'reference' : 'active';
     try {
-      const result = await deps.cache.oiHistory(chart.symbol, chart.interval, 'active', { afterDeepen });
+      const result = await deps.cache.oiHistory(chart.symbol, chart.interval, lane, { afterDeepen });
       timing(reply, result);
       return result.data;
     } catch (err) {
       if (err instanceof OiLimitError) return reply.code(503).send({ error: err.message, retryInMs: err.retryInMs });
       return upstreamFailed(reply, err);
+    }
+  });
+
+  app.get('/api/v1/workspace', async () => deps.workspace.get());
+  // The origin hook above has already refused a PUT without an allowed Origin, and Fastify refuses
+  // a body that is too large (413), of an unknown type (415) or broken JSON (400) before this runs.
+  const isJson = (request: FastifyRequest) => /^application\/json\s*(;|$)/i.test(single(request.headers['content-type']) ?? '');
+  const workspaceRoute = {
+    bodyLimit: WORKSPACE_BODY_LIMIT,
+    // Fastify would also accept text/plain; the workspace is JSON only.
+    preValidation: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!isJson(request)) await reply.code(415).send({ error: 'The workspace must be sent as application/json' });
+    },
+  };
+  app.put('/api/v1/workspace', workspaceRoute, async (request, reply) => {
+    const result = deps.workspace.put(request.body);
+    switch (result.status) {
+      case 200:
+        return { rev: result.rev };
+      case 409:
+        return reply.code(409).send(result.file);
+      default:
+        return reply.code(result.status).send({ error: result.error });
     }
   });
 

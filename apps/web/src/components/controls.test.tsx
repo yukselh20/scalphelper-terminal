@@ -17,6 +17,7 @@ const row = (patch: Partial<LegendRow>): LegendRow => ({
   placement: 'pane',
   hasInputs: true,
   values: [{ text: '61.23', color: '#b28cff' }],
+  paneIndex: 1,
   ...patch,
 });
 
@@ -115,6 +116,19 @@ describe('Legend', () => {
     render(<Legend rows={[row({ visible: false, values: [] })]} {...h} />);
     await userEvent.click(screen.getByRole('button', { name: 'Show RSI 14' }));
     expect(h.onToggle).toHaveBeenCalledWith('i1');
+  });
+
+  it('renders one list per sub-pane, placed at the top of its pane and clear of the price axis', () => {
+    const rows = [row({ instanceId: 'bb', label: 'BB 20 2', placement: 'overlay', paneIndex: 0 }), row({ instanceId: 'v', label: 'Vol', paneIndex: 1 }), row({ instanceId: 'r', label: 'RSI 14', paneIndex: 2 })];
+    const boxes = [{ top: 0, height: 300 }, { top: 301, height: 100 }, { top: 402, height: 80 }];
+    const { container } = render(<Legend rows={rows} boxes={boxes} axisWidth={64} {...handlers()} />);
+    const lists = [...container.querySelectorAll('ul')] as HTMLElement[];
+    expect(lists).toHaveLength(3);
+    expect(lists.map((l) => l.style.top)).toEqual(['2px', '303px', '404px']);
+    expect(lists.map((l) => l.style.right)).toEqual(['68px', '68px', '68px']);
+    expect(lists.map((l) => l.style.maxHeight)).toEqual(['298px', '98px', '78px']);
+    expect(within(lists[1]!).getByRole('listitem').textContent).toContain('Vol');
+    expect(within(lists[2]!).getByRole('listitem').textContent).toContain('RSI 14');
   });
 
   it('says an unknown indicator is unavailable and still lets it be removed', async () => {

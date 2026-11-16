@@ -36,7 +36,7 @@ afterEach(cleanup);
 
 describe('CoinTabPanel', () => {
   const setup = () => {
-    const store = createTabsStore({ load: () => null, save: () => {} });
+    const store = createTabsStore({ onChange: () => {} });
     const view = render(<CoinTabPanel store={store} epoch={0} crosshair={createCrosshairHub()} />);
     return { store, view, get: () => store.getState() };
   };
@@ -102,5 +102,20 @@ describe('CoinTabPanel', () => {
     const { get } = setup();
     act(() => get().loadCoin('GONEUSDT_PERP'));
     expect(tabs()[0]!.textContent).toBe('GONEUSDT–');
+  });
+});
+
+describe('CoinTabPanel default panes for new tabs', () => {
+  it('saves the active tab\'s panes as the default and resets it', async () => {
+    const store = createTabsStore({ onChange: () => {} });
+    render(<CoinTabPanel store={store} epoch={0} crosshair={createCrosshairHub()} />);
+    const menu = () => userEvent.click(screen.getByRole('button', { name: 'Pane options' }));
+    await menu();
+    expect((screen.getByRole('menuitem', { name: 'Reset default' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save panes as default for new tabs' }));
+    expect(store.getState().file.settings.template!.map((p) => p.tf)).toEqual(['1m', '5m', '4h', '1d']);
+    await menu();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Reset default' }));
+    expect(store.getState().file.settings.template).toBeNull();
   });
 });

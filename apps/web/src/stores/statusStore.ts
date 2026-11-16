@@ -13,13 +13,16 @@ interface StatusState {
   health: Health | null;
   /** Binance's request weight is at least 90 % used: slow loads are probably waiting for it. */
   throttled: boolean;
+  /** A line about saving the workspace (a conflict, a refused save); null when there is nothing to say. */
+  workspaceNote: string | null;
+  setWorkspaceNote(note: string | null): void;
   setHealth(health: Health): void;
   setBackendUp(up: boolean): void;
   setBinance(status: BinanceStatus): void;
   reset(): void;
 }
 
-const initial = { backendUp: null as boolean | null, binance: 'reconnecting' as BinanceStatus, binanceHeard: null as BinanceStatus | null, epoch: 0, health: null as Health | null, throttled: false };
+const initial = { backendUp: null as boolean | null, binance: 'reconnecting' as BinanceStatus, binanceHeard: null as BinanceStatus | null, epoch: 0, health: null as Health | null, throttled: false, workspaceNote: null as string | null };
 
 export const useStatusStore = create<StatusState>((set) => ({
   ...initial,
@@ -36,6 +39,7 @@ export const useStatusStore = create<StatusState>((set) => ({
       // Only a drop we actually saw on this connection counts; the first "up" after connecting does not.
       epoch: status === 'up' && s.binanceHeard === 'reconnecting' ? s.epoch + 1 : s.epoch,
     })),
+  setWorkspaceNote: (workspaceNote) => set({ workspaceNote }),
   setHealth: (health) => set({ health, throttled: health.weight ? health.weight.used >= health.weight.limit * 0.9 : false }),
   reset: () => set({ ...initial }),
 }));

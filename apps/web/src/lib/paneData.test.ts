@@ -14,7 +14,7 @@ interface Call {
   reject: (err: Error) => void;
 }
 
-function setup() {
+function setup(lane?: 'active' | 'reference') {
   const calls: Call[] = [];
   const events: string[] = [];
   const loads: { candles: Candle[]; info: any }[] = [];
@@ -29,6 +29,7 @@ function setup() {
         })) as any,
       feed: chartFeed,
       throttled: () => throttled,
+      ...(lane ? { lane } : {}),
     },
     {
       onLoad: (candles, info) => (loads.push({ candles, info }), events.push(`load ${info.symbolId} ${info.tf} ${candles.length}`)),
@@ -404,5 +405,31 @@ describe('paneData: live messages and disposal', () => {
     expect(events).toEqual([]);
     expect(states).toHaveLength(seen);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('paneData: lane', () => {
+  const run = async (lane?: 'active' | 'reference') => {
+    const { data, calls, answer, flush } = setup(lane);
+    data.show('BTCUSDT_PERP', '1d');
+    await answer(bars(499));
+    await vi.advanceTimersByTimeAsync(2000);
+    calls[2]!.resolve(bars(1000));
+    await flush();
+    return calls.map((c) => c.path);
+  };
+
+  it('asks for candles, deeper candles and OI history in the reference lane', async () => {
+    const paths = await run('reference');
+    expect(paths).toHaveLength(4);
+    for (const path of paths) expect(path).toContain('&lane=reference');
+  });
+
+  it('names no lane for the active panes', async () => {
+    for (const lane of [undefined, 'active'] as const) {
+      const paths = await run(lane);
+      expect(paths).toHaveLength(4);
+      for (const path of paths) expect(path).not.toContain('lane=');
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { LANES, type Ceilings, type Lane } from './budget';
 
 export interface Config {
@@ -16,7 +17,12 @@ export interface Config {
   allowedOrigins: string[];
   /** How far each lane may fill Binance's limits (fractions). Env: CEIL_WEIGHT_<LANE>, CEIL_OIHIST_<LANE>, in percent. */
   ceilings: Ceilings;
+  /** Where workspace.json and its backup live. Env: DATA_DIR. */
+  dataDir: string;
 }
+
+/** `<repo>/.data`, next to the `.cache` folder of the OI cache. */
+const DEFAULT_DATA_DIR = fileURLToPath(new URL('../../../.data', import.meta.url));
 
 type Env = Record<string, string | undefined>;
 
@@ -83,5 +89,6 @@ export function loadConfig(env: Env): Config {
     backfillConcurrency: positive(env.BACKFILL_CONCURRENCY, 3),
     allowedOrigins: originList(env.ALLOWED_ORIGINS),
     ceilings: ceilings(env),
+    dataDir: env.DATA_DIR || DEFAULT_DATA_DIR,
   };
 }

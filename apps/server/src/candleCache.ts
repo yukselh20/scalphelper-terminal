@@ -105,6 +105,8 @@ export class CandleCache {
   private readonly oiPaging = new Map<string, Promise<boolean>>();
   private charts = new Set<string>();
   private preload = new Set<string>();
+  /** Chart symbols that only reference panels show. */
+  private reference = new Set<string>();
   private readonly now: () => number;
   private readonly maxLive: number;
   private readonly hardCap: number;
@@ -136,9 +138,11 @@ export class CandleCache {
   /**
    * The union of what every client shows (`charts`) and wants kept warm (`preload`, most important
    * first). Pinned entries are never dropped. New preload pairs are fetched in the background.
+   * `reference`: chart symbols only reference panels show, whose OI refreshes in that lane.
    */
-  setPinned(charts: Pair[], preload: Pair[]): void {
+  setPinned(charts: Pair[], preload: Pair[], reference: string[] = []): void {
     this.charts = new Set(charts.map((p) => keyOf(p.symbol, p.interval)));
+    this.reference = new Set(reference);
     const room = Math.max(0, this.hardCap - this.charts.size);
     const accepted: Pair[] = [];
     const seen = new Set<string>();
@@ -273,9 +277,10 @@ export class CandleCache {
       const period = toOiPeriod(entry.interval);
       const oiKey = oiKeyOf(entry.symbol, period);
       const series = this.oi.get(oiKey);
-      if (!series || done.has(oiKey) || this.isFresh(series, period) || !this.deps.oiHistRoom('active').ok) continue;
+      const lane: Lane = this.reference.has(entry.symbol) ? 'reference' : 'active';
+      if (!series || done.has(oiKey) || this.isFresh(series, period) || !this.deps.oiHistRoom(lane).ok) continue;
       done.add(oiKey);
-      jobs.push(this.refreshOi(entry.symbol, period, 'active'));
+      jobs.push(this.refreshOi(entry.symbol, period, lane));
     }
     await Promise.all(jobs);
   }

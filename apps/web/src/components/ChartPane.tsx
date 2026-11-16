@@ -27,6 +27,7 @@ import { useWatchlistStore } from '../stores/watchlistStore';
 import { IndicatorSettings } from './IndicatorSettings';
 import { Legend } from './Legend';
 import { Menu } from './Menu';
+import { SymbolSearch } from './SymbolSearch';
 
 interface Props {
   paneId: string;
@@ -38,6 +39,10 @@ interface Props {
   /** Changes when a reconnect means live data may have been missed. */
   epoch: number;
   crosshair: CrosshairHub;
+  /** 'reference': a reference panel's pane, whose requests the server serves after the active coin's. */
+  lane?: 'active' | 'reference';
+  /** When set, the symbol in the header opens a symbol search (the reference panel). */
+  onPickSymbol?: (symbolId: string) => void;
 }
 
 interface Readout {
@@ -51,7 +56,7 @@ const EMPTY: Readout = { texts: ['–', '–', '–', '–'], changePct: null, v
 const coinFormat = (info: SymbolInfo | undefined) => (info ? { priceDecimals: info.priceDecimals, qtyDecimals: info.qtyDecimals } : FALLBACK_COIN_FORMAT);
 
 /** One chart of a coin tab: a timeframe of the tab's coin with its indicators. */
-export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, crosshair }: Props) {
+export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, crosshair, lane = 'active', onPickSymbol }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const countdownRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<{ lwc: LwcPort; engine: PaneEngine; data: PaneData } | null>(null);
@@ -63,6 +68,8 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
   const [state, setState] = useState<PaneState>({ status: 'loading', shown: null });
   const [readout, setReadout] = useState<Readout>(EMPTY);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [layout, setLayout] = useState<{ boxes: { top: number; height: number }[]; axisWidth: number }>({ boxes: [], axisWidth: 64 });
 
   const symbolsLoaded = useWatchlistStore((s) => Object.keys(s.symbols).length > 0);
   const symbol = useWatchlistStore((s) => s.symbols[symbolId]);
@@ -103,7 +110,7 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
     const engine = new PaneEngine(lwc.port);
     engine.setIndicators(indicators);
     const data = createPaneData(
-      { fetch: apiTimed, feed: chartFeed, throttled: () => useStatusStore.getState().throttled },
+      { fetch: apiTimed, feed: chartFeed, throttled: () => useStatusStore.getState().throttled, lane },
       {
         onLoad: (candles, info) => {
           // Everything of the new coin is applied together: formats, bars, scale and range.
@@ -140,6 +147,14 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
       refresh();
     });
     lwc.onViewChange(placeCountdown);
+    const measure = () => {
+      const boxes = lwc.paneBoxes();
+      const axisWidth = lwc.axisWidth();
+      setLayout((prev) =>
+        prev.axisWidth === axisWidth && prev.boxes.length === boxes.length && prev.boxes.every((b, i) => b.top === boxes[i]!.top && b.height === boxes[i]!.height) ? prev : { boxes, axisWidth },
+      );
+    };
+    lwc.onLayout(measure);
     const timer = setInterval(placeCountdown, 1000);
     return () => {
       clearInterval(timer);
@@ -203,7 +218,13 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
   return (
     <section className="pane" aria-label={`${toBinanceSymbol(symbolId)} ${timeframeLabel(tf)} chart`}>
       <header className="pane-header">
-        <span className="pane-symbol">{name}</span>
+        {onPickSymbol ? (
+          <button type="button" className="pane-symbol pane-symbol-pick" aria-label={`Symbol ${name}, change`} title="Change symbol" onClick={() => setSearching(true)}>
+            {name} ▾
+          </button>
+        ) : (
+          <span className="pane-symbol">{name}</span>
+        )}
         <Menu label={`${timeframeLabel(tf)} ▾`} ariaLabel="Timeframe" items={TIMEFRAMES.map((t) => ({ id: t.id, label: t.label }))} activeId={tf} onPick={(id) => store.setPaneTf(paneId, id as TimeframeId)} />
         <Menu label="ƒ Indicators" ariaLabel="Add indicator" items={listIndicators().map((d) => ({ id: d.id, label: d.name }))} onPick={(id) => store.addIndicator(paneId, id)} />
         <span className="pane-note" role="status">
@@ -236,6 +257,8 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
         <div ref={containerRef} className="pane-canvas" />
         <Legend
           rows={readout.rows}
+          boxes={layout.boxes}
+          axisWidth={layout.axisWidth}
           onToggle={(id) => store.updateIndicator(paneId, id, { visible: !indicators.find((i) => i.id === id)?.visible })}
           onSettings={setSettingsFor}
           onRemove={(id) => store.removeIndicator(paneId, id)}
@@ -257,6 +280,15 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
           </div>
         )}
       </div>
+      {searching && onPickSymbol && (
+        <SymbolSearch
+          onPick={(id) => {
+            setSearching(false);
+            onPickSymbol(id);
+          }}
+          onClose={() => setSearching(false)}
+        />
+      )}
       {editing && editingDef && (
         <IndicatorSettings def={editingDef} params={editing.params} onApply={(params) => store.updateIndicator(paneId, editing.id, { params })} onClose={() => setSettingsFor(null)} />
       )}

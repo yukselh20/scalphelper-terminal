@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, api, apiTimed } from './api';
+import { ApiError, api, apiSend, apiTimed } from './api';
 
 const respond = (body: string, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status })));
 afterEach(() => vi.unstubAllGlobals());
@@ -63,5 +63,26 @@ describe('api', () => {
     expect([err.message, err.status, err.retryInMs]).toEqual(['OI history waiting for Binance limit', 503, 42000]);
     respond('{"error":"Unknown symbol"}', 400);
     expect(((await api('/x').catch((e: unknown) => e)) as ApiError).retryInMs).toBeUndefined();
+  });
+});
+
+describe('apiSend', () => {
+  it('sends JSON with the method and keep-alive flag, and returns status and body without throwing on 4xx', async () => {
+    const fetch = vi.fn(async () => new Response('{"error":"rev: stale"}', { status: 409 }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(apiSend('PUT', '/api/v1/workspace', '{"rev":1}', true)).resolves.toEqual({ status: 409, body: { error: 'rev: stale' } });
+    expect(fetch).toHaveBeenCalledWith('/api/v1/workspace', { method: 'PUT', body: '{"rev":1}', keepalive: true, headers: { 'content-type': 'application/json' } });
+  });
+
+  it('sends a GET without a body, and gives null for a body that is not JSON', async () => {
+    const fetch = vi.fn(async () => new Response('', { status: 502 }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(apiSend('GET', '/api/v1/workspace')).resolves.toEqual({ status: 502, body: null });
+    expect(fetch).toHaveBeenCalledWith('/api/v1/workspace', { method: 'GET' });
+  });
+
+  it('rejects when the backend cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
+    await expect(apiSend('GET', '/api/v1/workspace')).rejects.toThrow('Backend offline');
   });
 });

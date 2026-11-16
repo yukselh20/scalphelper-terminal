@@ -35,6 +35,8 @@ export class OiPoller {
   private readonly now: () => number;
   private readonly listeners: FastListener[] = [];
   private fast: string[] = [];
+  /** Fast symbols that only reference panels show. */
+  private reference = new Set<string>();
   private sweeping = false;
   private readonly polling = new Set<string>();
   private timers: NodeJS.Timeout[] = [];
@@ -137,8 +139,9 @@ export class OiPoller {
   }
 
   /** The symbols on screen: each is polled every few seconds and reported to the listeners. */
-  setFast(ids: string[]): void {
+  setFast(ids: string[], reference: string[] = []): void {
     this.fast = [...new Set(ids)];
+    this.reference = new Set(reference);
   }
 
   onFastOi(listener: FastListener): void {
@@ -154,7 +157,8 @@ export class OiPoller {
     const { rest, budget, store, history } = this.deps;
     this.polling.add(id);
     try {
-      const body = await budgetedGet<any>(rest, budget, 'active', '/fapi/v1/openInterest', { symbol: toBinanceSymbol(id) });
+      const lane = this.reference.has(id) ? 'reference' : 'active';
+      const body = await budgetedGet<any>(rest, budget, lane, '/fapi/v1/openInterest', { symbol: toBinanceSymbol(id) });
       const oi = Number(body?.openInterest);
       if (!Number.isFinite(oi) || !this.fast.includes(id)) return;
       const now = this.now();

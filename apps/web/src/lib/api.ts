@@ -53,3 +53,22 @@ export async function apiTimed<T>(path: string, signal?: AbortSignal): Promise<{
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await apiTimed<T>(path, signal)).body;
 }
+
+/**
+ * Sends to our backend and returns the status and the parsed body (null when it is not JSON),
+ * without throwing on an error status. Rejects when the backend cannot be reached at all.
+ */
+export async function apiSend(method: 'GET' | 'PUT', path: string, body?: string, keepalive?: boolean): Promise<{ status: number; body: unknown }> {
+  let res: Response;
+  try {
+    res = await fetch(path, body === undefined ? { method } : { method, body, keepalive: keepalive === true, headers: { 'content-type': 'application/json' } });
+  } catch {
+    throw new Error(OFFLINE);
+  }
+  const text = await res.text();
+  try {
+    return { status: res.status, body: JSON.parse(text) };
+  } catch {
+    return { status: res.status, body: null };
+  }
+}

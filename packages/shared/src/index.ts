@@ -6,4 +6,6 @@ export * from './indicators/types';
 export * from './indicators/math';
 export * from './indicators/registry';
 export * from './workspace';
+export * from './workspaceFile';
+export * from './lists';
 export * from './seriesFormat';

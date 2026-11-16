@@ -243,6 +243,19 @@ describe('OiPoller.pollFast', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('polls a symbol that only reference panels show in the reference lane', async () => {
+    const { poller, budget } = setup(['AUSDT_PERP', 'BUSDT_PERP'], () => ({ openInterest: '1' }));
+    const lanes: string[] = [];
+    const run = budget.run.bind(budget);
+    budget.run = ((lane, cost, fn) => {
+      lanes.push(lane);
+      return run(lane, cost, fn);
+    }) as typeof budget.run;
+    poller.setFast(['AUSDT_PERP', 'BUSDT_PERP'], ['BUSDT_PERP']);
+    await poller.pollFast();
+    expect(lanes.sort()).toEqual(['active', 'reference']);
+  });
+
   it('does not stack up requests for a symbol whose poll is still in flight', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

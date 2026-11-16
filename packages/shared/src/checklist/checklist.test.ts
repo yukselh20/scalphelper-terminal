@@ -91,6 +91,30 @@ describe('needs', () => {
     expect([needKey({ kind: 'candles', tf: '4h' }), needKey({ kind: 'oi', tf: '1h' }), needKey({ kind: 'row' })]).toEqual(['candles:4h', 'oi:1h', 'row']);
   });
 
+  it('needKey names the Milestone 3 needs', () => {
+    expect([needKey({ kind: 'ratio', ratio: 'longShort', period: '5m' }), needKey({ kind: 'fundingHist' }), needKey({ kind: 'depth' })]).toEqual([
+      'ratio:longShort:5m',
+      'fundingHist',
+      'depth',
+    ]);
+  });
+
+  it('missing covers ratios, funding samples and depth', () => {
+    const ratio = { kind: 'ratio', ratio: 'topTraders', period: '1h' } as const;
+    const empty = checkData();
+    expect(missing(empty, ratio)).toEqual({ lean: 'na', text: 'n/a · loading' });
+    expect(missing(empty, { kind: 'fundingHist' })).toEqual({ lean: 'na', text: 'n/a · loading' });
+    expect(missing(empty, { kind: 'depth' })).toEqual({ lean: 'na', text: 'n/a · loading' });
+    const why = checkData({ reasons: { 'ratio:topTraders:1h': 'waiting for Binance limit', fundingHist: 'no data', depth: 'order book syncing' } });
+    expect(missing(why, ratio)).toEqual({ lean: 'na', text: 'n/a · waiting for Binance limit' });
+    expect(missing(why, { kind: 'fundingHist' })).toEqual({ lean: 'na', text: 'n/a · no data' });
+    expect(missing(why, { kind: 'depth' })).toEqual({ lean: 'na', text: 'n/a · order book syncing' });
+    const present = checkData({ ratios: { 'topTraders:1h': [] }, fundingHist: [], depth: { t: 1, bidPct: 50, avgBidPct: 50, bandPct: 1 } });
+    expect(missing(present, ratio)).toBeNull();
+    expect(missing(present, { kind: 'fundingHist' })).toBeNull();
+    expect(missing(present, { kind: 'depth' })).toBeNull();
+  });
+
   it('checklistNeeds lists each need once', () => {
     const rows: ChecklistRow[] = [
       { id: 'a', defId: 'volume', params: {} },

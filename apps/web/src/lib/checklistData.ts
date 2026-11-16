@@ -37,7 +37,8 @@ const OI_WAIT_MS = 10_000;
 /** Asks for that point at most this many times, then the row says there is no OI for the window. */
 const OI_WAIT_TRIES = 3;
 
-type FetchNeed = Exclude<Need, { kind: 'row' }>;
+// Milestone 3's ratio, fundingHist and depth needs are not fetched yet.
+type FetchNeed = Extract<Need, { kind: 'candles' | 'oi' }>;
 
 const pathOf = (symbolId: string, need: FetchNeed) =>
   need.kind === 'candles'
@@ -219,7 +220,7 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
     show(nextSymbol, nextNeeds) {
       if (disposed) return;
       const wanted = new Map<string, FetchNeed>();
-      for (const need of nextNeeds) if (need.kind !== 'row') wanted.set(needKey(need), need);
+      for (const need of nextNeeds) if (need.kind === 'candles' || need.kind === 'oi') wanted.set(needKey(need), need);
 
       if (nextSymbol !== symbolId) {
         clearAll();

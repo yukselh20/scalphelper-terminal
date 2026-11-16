@@ -1,13 +1,29 @@
 import type { InputSpec, Params } from '../indicators/types';
+import { ratioKey, type DepthReading, type FundingSample, type RatioKind, type RatioPeriod, type RatioPoint } from '../overview';
 import type { TimeframeId } from '../timeframes';
 import type { Candle, OiPoint, SymbolInfo, WatchRow } from '../types';
 
-/** What a checklist row reads. Milestone 3 adds kinds here: 'longShort', 'depth', 'exposure'. */
-export type Need = { kind: 'candles'; tf: TimeframeId } | { kind: 'oi'; tf: TimeframeId } | { kind: 'row' };
+/** What a checklist row reads. */
+export type Need =
+  | { kind: 'candles'; tf: TimeframeId }
+  | { kind: 'oi'; tf: TimeframeId }
+  | { kind: 'row' }
+  | { kind: 'ratio'; ratio: RatioKind; period: RatioPeriod }
+  | { kind: 'fundingHist' }
+  | { kind: 'depth' };
 
-/** 'candles:4h', 'oi:4h', 'row': the key of a need in `CheckData.reasons`. */
+/** 'candles:4h', 'oi:4h', 'row', 'ratio:longShort:5m', 'fundingHist', 'depth': the key of a need in `CheckData.reasons`. */
 export function needKey(need: Need): string {
-  return need.kind === 'row' ? 'row' : `${need.kind}:${need.tf}`;
+  switch (need.kind) {
+    case 'row':
+    case 'fundingHist':
+    case 'depth':
+      return need.kind;
+    case 'ratio':
+      return `ratio:${ratioKey(need.ratio, need.period)}`;
+    default:
+      return `${need.kind}:${need.tf}`;
+  }
 }
 
 /** Everything the rows of one coin read. Anything not loaded yet is absent. */
@@ -22,6 +38,12 @@ export interface CheckData {
   rank: { position: number; of: number } | null;
   /** needKey → why it is missing, e.g. 'waiting for Binance limit'. */
   reasons: Record<string, string>;
+  /** By `ratioKey`, e.g. 'longShort:5m'. Absent while not loaded. */
+  ratios: Partial<Record<string, RatioPoint[]>>;
+  /** Per-minute funding samples, oldest first; null while not loaded. */
+  fundingHist: FundingSample[] | null;
+  /** The latest order book reading of this coin; null while none. */
+  depth: DepthReading | null;
 }
 
 /** Evidence for one row. 'na' when the data is missing; the text then starts with 'n/a'. */

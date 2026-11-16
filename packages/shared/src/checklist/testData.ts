@@ -3,7 +3,7 @@ import type { SymbolInfo, WatchRow } from '../types';
 import type { CheckData } from './types';
 
 export function checkData(patch: Partial<CheckData> = {}): CheckData {
-  return { candles: {}, oi: {}, row: null, symbol: null, rank: null, reasons: {}, ...patch };
+  return { candles: {}, oi: {}, row: null, symbol: null, rank: null, reasons: {}, ratios: {}, fundingHist: null, depth: null, ...patch };
 }
 
 export function watchRow(patch: Partial<WatchRow> = {}): WatchRow {

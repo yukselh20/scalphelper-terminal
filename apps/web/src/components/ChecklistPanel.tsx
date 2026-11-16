@@ -91,7 +91,7 @@ export function ChecklistPanel({ store = tabsStore, createData = createChecklist
 
   // On a coin switch the feed only turns stale, with the same data: nothing is evaluated again.
   const { candles, oi, reasons } = feed;
-  const evaluated = useMemo(() => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons }), [rows, candles, oi, reasons, row, symbol, rank]);
+  const evaluated = useMemo(() => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons, ratios: {}, fundingHist: null, depth: null }), [rows, candles, oi, reasons, row, symbol, rank]);
 
   const unlisted = symbolsLoaded && !activeListed;
   const name = toBinanceSymbol(unlisted ? activeId : shownId);

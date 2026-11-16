@@ -90,6 +90,7 @@ function setup() {
         return { data: [{ t: 1, long: 0.6, short: 0.4 }], cache: 'miss', upstreamMs: 5 };
       },
     },
+    funding: { samples: (id) => (id === 'BTCUSDT_PERP' ? [{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }] : []) },
     flushMs: 0,
     allowedOrigins: [ORIGIN, 'http://localhost:5173'],
     ownHosts: ['127.0.0.1', 'localhost'],
@@ -239,6 +240,25 @@ describe('REST API', () => {
     const res = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
     expect(res.statusCode).toBe(502);
     expect(res.json().error).toContain('binance down');
+  });
+});
+
+describe('funding-trend route', () => {
+  it('returns the samples of the symbol, oldest first', async () => {
+    const { app } = setup();
+    const res = await app.inject('/api/v1/funding-trend?symbol=BTCUSDT_PERP');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }]);
+  });
+
+  it('returns an empty list for an empty ring', async () => {
+    const { app } = setup();
+    expect((await app.inject('/api/v1/funding-trend?symbol=ETHUSDT_PERP')).json()).toEqual([]);
+  });
+
+  it('rejects an unknown symbol with 400', async () => {
+    const { app } = setup();
+    expect((await app.inject('/api/v1/funding-trend?symbol=NOPEUSDT_PERP')).statusCode).toBe(400);
   });
 });
 

@@ -11,6 +11,7 @@ import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
 import { loadConfig, redactUrl } from './config';
 import { loadEnvFile } from './env';
+import { FundingSampler } from './fundingSampler';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
 import { RatioService } from './ratios';
@@ -81,6 +82,8 @@ const ratios = new RatioService({
   get: (path, params, lane) => budgetedGet(rest, budget, lane, path, params),
   room: (lane) => ({ ok: budget.hasRoom(lane, { budget: 'oiHist' }), retryInMs: budget.retryInMs(lane, { budget: 'oiHist' }) }),
 });
+// Per-minute funding samples for the Funding trend row, from the mark-price stream. No REST.
+const fundingSampler = new FundingSampler({ store, symbols });
 // The saved workspace: read before the server answers anything, so the first GET is the real one.
 const workspace = new WorkspaceStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
 workspace.load();
@@ -98,6 +101,7 @@ const app = buildApp({
   stream,
   workspace,
   ratios,
+  funding: fundingSampler,
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -136,6 +140,7 @@ stream.start();
 await loadSymbolsWithRetry();
 symbols.startRefreshing((err) => log(`Symbol refresh failed: ${(err as Error).message}`));
 poller.start();
+fundingSampler.start();
 cache.start();
 const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
@@ -143,6 +148,7 @@ const shutdown = () => {
   clearInterval(cacheTimer);
   saveCache();
   poller.stop();
+  fundingSampler.stop();
   cache.stop();
   symbols.stop();
   stream.stop();

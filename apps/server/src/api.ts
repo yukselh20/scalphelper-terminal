@@ -4,6 +4,7 @@ import {
   type BinanceStatus,
   type Candle,
   type ChartPair,
+  type FundingSample,
   type Health,
   type OiPoint,
   type RatioKind,
@@ -42,6 +43,8 @@ export interface ApiDeps {
   health: () => Health;
   /** Positioning ratio series (ratios.ts). */
   ratios: { series(id: string, kind: RatioKind, period: RatioPeriod, lane: Lane): Promise<Timed<RatioPoint[]>> };
+  /** Per-minute funding samples (fundingSampler.ts). */
+  funding: { samples(id: string): FundingSample[] };
   /** The saved workspace (workspaceStore). */
   workspace: { get(): WorkspaceFile; put(raw: unknown): PutResult };
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
@@ -265,6 +268,13 @@ export function buildApp(deps: ApiDeps): App {
       if (err instanceof OiLimitError) return reply.code(503).send({ error: err.message, retryInMs: err.retryInMs });
       return upstreamFailed(reply, err);
     }
+  });
+
+  // Per-minute funding samples. Memory only: no lane, no Binance request.
+  app.get('/api/v1/funding-trend', async (request, reply) => {
+    const symbol = parseSymbol(request.query, reply);
+    if (symbol === null) return reply;
+    return deps.funding.samples(symbol);
   });
 
   // Positioning ratios for the Market Overview. Always background work: the preload lane.

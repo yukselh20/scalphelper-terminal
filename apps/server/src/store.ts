@@ -4,6 +4,8 @@ interface Entry {
   row: WatchRow;
   markPrice: number | null;
   oiCoins: number | null;
+  /** When applyMark last ran for this symbol (unix ms). */
+  markAt: number | null;
 }
 
 /** In-memory watchlist state. Tracks which rows changed since the last flush to clients. */
@@ -11,6 +13,11 @@ export class MarketStore {
   private readonly entries = new Map<string, Entry>();
   private readonly dirty = new Set<string>();
   private removed: string[] = [];
+  private readonly now: () => number;
+
+  constructor(options: { now?: () => number } = {}) {
+    this.now = options.now ?? Date.now;
+  }
 
   setSymbols(list: SymbolInfo[]): void {
     const wanted = new Set(list.map((s) => s.id));
@@ -26,6 +33,7 @@ export class MarketStore {
         row: { id, price: null, chgPct: null, volUsd: null, fundingRate: null, nextFundingTime: null, oiUsd: null, oiChgPct: null },
         markPrice: null,
         oiCoins: null,
+        markAt: null,
       });
       this.dirty.add(id);
     }
@@ -43,6 +51,7 @@ export class MarketStore {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.markPrice = update.markPrice;
+    entry.markAt = this.now();
     this.set(entry, 'fundingRate', update.fundingRate);
     this.set(entry, 'nextFundingTime', update.nextFundingTime);
     this.updateOiUsd(entry);
@@ -60,6 +69,13 @@ export class MarketStore {
     const entry = this.entries.get(id);
     if (!entry) return;
     this.set(entry, 'oiChgPct', pct);
+  }
+
+  /** The predicted funding rate and when its mark-price frame arrived; null before the first frame. */
+  funding(id: string): { rate: number; at: number } | null {
+    const entry = this.entries.get(id);
+    if (!entry || entry.row.fundingRate === null || entry.markAt === null) return null;
+    return { rate: entry.row.fundingRate, at: entry.markAt };
   }
 
   oiCoins(id: string): number | null {

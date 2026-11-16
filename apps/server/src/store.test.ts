@@ -73,3 +73,19 @@ describe('MarketStore', () => {
     expect(store.takeRemoved()).toEqual(['ETHUSDT_PERP']);
   });
 });
+
+describe('MarketStore.funding', () => {
+  it('is null before any mark frame, then the rate with the time it arrived', () => {
+    let now = 1_000;
+    const store = new MarketStore({ now: () => now });
+    store.setSymbols([sym('BTCUSDT_PERP')]);
+    expect(store.funding('BTCUSDT_PERP')).toBeNull();
+    now = 5_000;
+    store.applyMark('BTCUSDT_PERP', { markPrice: 1, fundingRate: -0.012, nextFundingTime: 9 });
+    expect(store.funding('BTCUSDT_PERP')).toEqual({ rate: -0.012, at: 5_000 });
+    now = 9_000;
+    store.applyMark('BTCUSDT_PERP', { markPrice: 1, fundingRate: -0.012, nextFundingTime: 9 });
+    expect(store.funding('BTCUSDT_PERP')).toEqual({ rate: -0.012, at: 9_000 });
+    expect(store.funding('NOPEUSDT_PERP')).toBeNull();
+  });
+});

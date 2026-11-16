@@ -70,7 +70,7 @@ export function IndicatorSettings({ def, params, onApply, onClose }: Props) {
                     </option>
                   ))}
                 </select>
-              ) : (
+              ) : input.type === 'tf' ? null /* Task 7 renders timeframe inputs */ : (
                 <input
                   id={id}
                   type="number"

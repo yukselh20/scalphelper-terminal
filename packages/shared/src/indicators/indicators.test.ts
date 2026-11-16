@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '../types';
 import { emaOf, rma, sma, source, stdev } from './math';
-import { computeIndicator, defaultParams, getIndicator, listIndicators, paramsLabel } from './registry';
+import { cleanParams, computeIndicator, defaultParams, getIndicator, listIndicators, paramsLabel } from './registry';
+import type { IndicatorDef } from './types';
 
 const bar = (t: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ t, o, h, l, c, v });
 /** Bars whose close is the given value (open = previous close). */
@@ -99,6 +100,39 @@ describe('registry', () => {
     expect(computeIndicator(ema, { candles }, { length: 'abc', source: 42 } as any).values.ema).toEqual(byDefault);
     expect(computeIndicator(ema, { candles }, {}).values.ema).toEqual(byDefault);
     expect(computeIndicator(ema, { candles }, { length: 2.6, source: 'close' }).values.ema).toEqual(computeIndicator(ema, { candles }, { length: 3, source: 'close' }).values.ema);
+  });
+
+  const fake = (inputs: IndicatorDef['inputs']): IndicatorDef => ({
+    id: 'x',
+    name: 'X',
+    short: 'X',
+    placement: 'pane',
+    inputs,
+    plots: [],
+    format: 'number',
+    compute: () => ({ values: {} }),
+  });
+
+  it('paramsLabel leaves out inputs marked inLabel: false', () => {
+    const def = fake([
+      { key: 'length', label: 'Length', type: 'int', default: 14 },
+      { key: 'right', label: 'Right', type: 'int', default: 2, inLabel: false, group: 'Divergence' },
+    ]);
+    expect(paramsLabel(def, defaultParams(def))).toBe('X 14');
+  });
+
+  it('cleanParams keeps a tf value that is in options and falls back to the default otherwise', () => {
+    const def = fake([{ key: 'tf', label: 'Timeframe', type: 'tf', default: '4h', options: ['1h', '4h', '1d'] }]);
+    expect(cleanParams(def, { tf: '1h' })).toEqual({ tf: '1h' });
+    for (const bad of ['1w', 5, undefined]) expect(cleanParams(def, { tf: bad } as any)).toEqual({ tf: '4h' });
+  });
+
+  it('paramsLabel does not print tf inputs', () => {
+    const def = fake([
+      { key: 'length', label: 'Length', type: 'int', default: 6 },
+      { key: 'tf', label: 'Timeframe', type: 'tf', default: '4h', options: ['1h', '4h'] },
+    ]);
+    expect(paramsLabel(def, { length: 6, tf: '1h' })).toBe('X 6');
   });
 });
 

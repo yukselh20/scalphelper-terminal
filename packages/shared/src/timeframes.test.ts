@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TIMEFRAMES, isTimeframeId, toBinanceInterval, toOiPeriod, timeframeLabel } from './timeframes';
+import { TIMEFRAMES, isTimeframeId, timeframeMs, toBinanceInterval, toOiPeriod, timeframeLabel } from './timeframes';
 
 describe('timeframes', () => {
   it('lists the nine timeframes in order with their labels', () => {
@@ -36,5 +36,15 @@ describe('timeframes', () => {
     expect(isTimeframeId('D')).toBe(false);
     expect(isTimeframeId('2h')).toBe(false);
     expect(isTimeframeId('')).toBe(false);
+  });
+});
+
+describe('timeframeMs', () => {
+  it('timeframeMs gives the bar length', () => {
+    expect(timeframeMs('1m')).toBe(60_000);
+    expect(timeframeMs('4h')).toBe(14_400_000);
+    expect(timeframeMs('1d')).toBe(86_400_000);
+    expect(timeframeMs('1w')).toBe(604_800_000);
+    expect(timeframeMs('1mo')).toBe(2_592_000_000);
   });
 });

@@ -39,6 +39,26 @@ export function timeframeLabel(tf: TimeframeId): string {
   return entry(tf).label;
 }
 
+const MINUTE = 60_000;
+const BAR_MS: Record<TimeframeId, number> = {
+  '1m': MINUTE,
+  '5m': 5 * MINUTE,
+  '15m': 15 * MINUTE,
+  '30m': 30 * MINUTE,
+  '1h': 60 * MINUTE,
+  '4h': 240 * MINUTE,
+  '1d': 1440 * MINUTE,
+  '1w': 7 * 1440 * MINUTE,
+  '1mo': 30 * 1440 * MINUTE,
+};
+
+/** Length of one bar in milliseconds (a month counts as 30 days). */
+export function timeframeMs(tf: TimeframeId): number {
+  const ms = BAR_MS[tf];
+  if (ms === undefined) throw new Error(`Unknown timeframe: ${String(tf)}`);
+  return ms;
+}
+
 /** Reverse lookup for frames coming back from Binance ('1M' -> '1mo'). */
 export function fromBinanceInterval(interval: string): TimeframeId | null {
   return TIMEFRAMES.find((t) => t.binance === interval)?.id ?? null;

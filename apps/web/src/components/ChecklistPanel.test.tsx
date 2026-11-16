@@ -59,7 +59,15 @@ const closes4h = [...new Array<number>(10).fill(bullishCloses()[0]!), ...bullish
 closes4h[70] = emaOf(closes4h.slice(0, 70), 50)[69]!;
 const C4H = fromCloses(closes4h);
 const C1D = fromCloses(new Array(80).fill(100));
-const feedFor = (symbolId: string, candles: Partial<Record<string, Candle[]>> = { '4h': C4H, '1d': C1D }): ChecklistFeed => ({ symbolId, stale: false, candles, oi: {}, reasons: { 'oi:4h': 'waiting for Binance limit' } });
+const feedFor = (symbolId: string, candles: Partial<Record<string, Candle[]>> = { '4h': C4H, '1d': C1D }): ChecklistFeed => ({
+  symbolId,
+  stale: false,
+  candles,
+  oi: {},
+  reasons: { 'oi:4h': 'waiting for Binance limit' },
+  ratios: {},
+  fundingHist: null,
+});
 
 beforeEach(() => {
   useWatchlistStore.getState().setSymbols([symbol(A), symbol(B), symbol('CUSDT_PERP')]);

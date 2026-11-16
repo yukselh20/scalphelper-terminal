@@ -14,7 +14,7 @@ interface Props {
 }
 
 const FOOTER = 'Evidence only, not a signal. Closed bars only.';
-const EMPTY_FEED: ChecklistFeed = { symbolId: null, stale: false, candles: {}, oi: {}, reasons: {} };
+const EMPTY_FEED: ChecklistFeed = { symbolId: null, stale: false, candles: {}, oi: {}, reasons: {}, ratios: {}, fundingHist: null };
 const LEAN_WORDS: Record<Lean['lean'], string> = { long: 'LONG', short: 'SHORT', mixed: 'MIXED', none: 'not enough data' };
 
 /** ▲ leans long, ▼ short, – neutral, ◆ a condition; no icon when the data is missing. */
@@ -90,8 +90,11 @@ export function ChecklistPanel({ store = tabsStore, createData = createChecklist
   const rank = useRank(shownId, settings.marketFilter);
 
   // On a coin switch the feed only turns stale, with the same data: nothing is evaluated again.
-  const { candles, oi, reasons } = feed;
-  const evaluated = useMemo(() => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons, ratios: {}, fundingHist: null, depth: null }), [rows, candles, oi, reasons, row, symbol, rank]);
+  const { candles, oi, reasons, ratios, fundingHist } = feed;
+  const evaluated = useMemo(
+    () => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons, ratios, fundingHist, depth: null }),
+    [rows, candles, oi, reasons, ratios, fundingHist, row, symbol, rank],
+  );
 
   const unlisted = symbolsLoaded && !activeListed;
   const name = toBinanceSymbol(unlisted ? activeId : shownId);

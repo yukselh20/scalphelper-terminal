@@ -1,7 +1,7 @@
 import type { SymbolInfo, WatchRow } from '@scalphelper/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTabsStore } from '../stores/tabsStore';
-import { useWatchlistStore } from '../stores/watchlistStore';
+import { selectListRows, useWatchlistStore } from '../stores/watchlistStore';
 import { createAppStepper } from './appStepper';
 
 const sym = (id: string, kind: 'crypto' | 'tradfi' = 'crypto'): SymbolInfo => ({ id, exchange: 'binance', base: id.replace('USDT_PERP', ''), quote: 'USDT', priceDecimals: 2, qtyDecimals: 0, fundingIntervalHours: 8, kind });
@@ -141,6 +141,15 @@ describe('createAppStepper in a user list', () => {
     const { app, coin } = inSignals(['BTCUSDT_PERP', 'GONEUSDT_PERP', 'SOLUSDT_PERP']);
     app.stepper.keyDown('ArrowDown', false);
     expect(coin()).toBe('SOLUSDT_PERP');
+    app.stepper.dispose();
+  });
+
+  it('keeps a delisted row where it was shown while the order is frozen', () => {
+    const { app, tabs } = inSignals(['BTCUSDT_PERP', 'GONEUSDT_PERP', 'SOLUSDT_PERP', 'ETHUSDT_PERP']);
+    const shown = () => selectListRows(wl(), tabs.getState().file.lists[0]!).map((item) => item.id);
+    app.stepper.keyDown('ArrowDown', false);
+    expect(wl().frozenOrder).not.toBeNull();
+    expect(shown()).toEqual(['BTCUSDT_PERP', 'GONEUSDT_PERP', 'SOLUSDT_PERP', 'ETHUSDT_PERP']);
     app.stepper.dispose();
   });
 

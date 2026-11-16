@@ -21,6 +21,8 @@ export interface Config {
   dataDir: string;
   /** The futures socket base that serves depth streams. Env: BINANCE_WS_PUBLIC. */
   publicWsBase: string;
+  /** Binance spot REST base, for the spot price list. Env: BINANCE_SPOT_REST. */
+  spotRestBase: string;
   /** Half-width of the order book band in percent of mid. Env: DEPTH_BAND_PCT. */
   depthBandPct: number;
 }
@@ -97,5 +99,6 @@ export function loadConfig(env: Env): Config {
     // Depth and bookTicker streams are sent only on /public, never on /market.
     publicWsBase: env.BINANCE_WS_PUBLIC || 'wss://fstream.binance.com/public',
     depthBandPct: positive(env.DEPTH_BAND_PCT, 1),
+    spotRestBase: env.BINANCE_SPOT_REST || 'https://api.binance.com',
   };
 }

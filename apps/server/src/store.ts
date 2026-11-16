@@ -71,6 +71,11 @@ export class MarketStore {
     this.set(entry, 'oiChgPct', pct);
   }
 
+  /** The futures last price; null before the first ticker frame. */
+  price(id: string): number | null {
+    return this.entries.get(id)?.row.price ?? null;
+  }
+
   /** The predicted funding rate and when its mark-price frame arrived; null before the first frame. */
   funding(id: string): { rate: number; at: number } | null {
     const entry = this.entries.get(id);

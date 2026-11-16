@@ -89,3 +89,13 @@ describe('MarketStore.funding', () => {
     expect(store.funding('NOPEUSDT_PERP')).toBeNull();
   });
 });
+
+describe('MarketStore.price', () => {
+  it('is the last traded price, or null', () => {
+    const store = make();
+    expect(store.price('BTCUSDT_PERP')).toBeNull();
+    store.applyTicker('BTCUSDT_PERP', { price: 70_000, chgPct: 0, volUsd: 1 });
+    expect(store.price('BTCUSDT_PERP')).toBe(70_000);
+    expect(store.price('NOPEUSDT_PERP')).toBeNull();
+  });
+});

@@ -33,6 +33,8 @@ function setup() {
     ratioLimit: false,
     depthCoins: [] as string[][],
     depthCb: (_id: string, _r: DepthReading) => {},
+    spotCoins: [] as string[][],
+    spotCb: (_id: string, _price: number | null) => {},
   };
   const deps: ApiDeps = {
     symbols: { all: () => list, has: (id) => list.some((s) => s.id === id) },
@@ -95,6 +97,10 @@ function setup() {
     depth: {
       setCoins: (ids) => state.depthCoins.push(ids),
       onReading: (cb) => (state.depthCb = cb),
+    },
+    spot: {
+      setCoins: (ids) => state.spotCoins.push(ids),
+      onPrice: (cb) => (state.spotCb = cb),
     },
     funding: { samples: (id) => (id === 'BTCUSDT_PERP' ? [{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }] : []) },
     flushMs: 0,
@@ -721,6 +727,25 @@ describe('overview coin', () => {
     await b.settle();
     expect(a.messages.filter((m) => m.type === 'depth')).toEqual([{ type: 'depth', symbol: 'ETHUSDT_PERP', ...reading }]);
     expect(b.messages.slice(beforeB).some((m) => m.type === 'depth')).toBe(false);
+  });
+
+  it('gives the spot poller the same coins, and sends a spot price only to the matching window', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    overviewView(a.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await a.waitFor(() => state.pinned.length === 1);
+    overviewView(b.client, 'SOLUSDT_PERP', 'SOLUSDT_PERP');
+    await b.waitFor(() => state.pinned.length === 2);
+    expect(state.spotCoins.at(-1)).toEqual(state.depthCoins.at(-1));
+    expect(state.spotCoins.at(-1)).toEqual(['ETHUSDT_PERP', 'SOLUSDT_PERP']);
+    const beforeA = a.messages.length;
+    state.spotCb('SOLUSDT_PERP', 150.5);
+    await b.waitFor(() => b.messages.some((m) => m.type === 'spot'));
+    await a.settle();
+    expect(b.messages.filter((m) => m.type === 'spot')).toEqual([{ type: 'spot', symbol: 'SOLUSDT_PERP', price: 150.5 }]);
+    expect(a.messages.slice(beforeA).some((m) => m.type === 'spot')).toBe(false);
   });
 
   it('releases the coin when its window closes', async () => {

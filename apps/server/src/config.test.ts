@@ -31,6 +31,8 @@ describe('loadConfig', () => {
     expect(loadConfig({})).toMatchObject({ publicWsBase: 'wss://fstream.binance.com/public', depthBandPct: 1 });
     expect(loadConfig({ BINANCE_WS_PUBLIC: 'wss://example.test/p', DEPTH_BAND_PCT: '0.5' })).toMatchObject({ publicWsBase: 'wss://example.test/p', depthBandPct: 0.5 });
     expect(loadConfig({ DEPTH_BAND_PCT: 'x' }).depthBandPct).toBe(1);
+    expect(loadConfig({}).spotRestBase).toBe('https://api.binance.com');
+    expect(loadConfig({ BINANCE_SPOT_REST: 'https://spot.example.test' }).spotRestBase).toBe('https://spot.example.test');
   });
 
   it('reads overrides from the environment', () => {

@@ -46,6 +46,8 @@ export interface ApiDeps {
   ratios: { series(id: string, kind: RatioKind, period: RatioPeriod, lane: Lane): Promise<Timed<RatioPoint[]>> };
   /** Order book readings for the overview coins (depthFeed.ts). */
   depth: { setCoins(ids: string[]): void; onReading(cb: (id: string, reading: DepthReading) => void): void };
+  /** Spot prices for the overview coins (spotPrices.ts). */
+  spot: { setCoins(ids: string[]): void; onPrice(cb: (id: string, price: number | null) => void): void };
   /** Per-minute funding samples (fundingSampler.ts). */
   funding: { samples(id: string): FundingSample[] };
   /** The saved workspace (workspaceStore). */
@@ -155,6 +157,7 @@ export function buildApp(deps: ApiDeps): App {
     deps.poller.setFast([...fast], referenceOnly);
     const overview = [...new Set(views.map((v) => v.overview).filter((id): id is string => id !== null))].slice(0, OVERVIEW_CAP);
     deps.depth.setCoins(overview);
+    deps.spot.setCoins(overview);
   };
 
   /** Reads a `view` message. Unknown symbols and intervals are dropped and named; the rest applies. */
@@ -199,6 +202,7 @@ export function buildApp(deps: ApiDeps): App {
   deps.stream.onStatus((status) => broadcast({ type: 'status', binance: status }));
   deps.poller.onFastOi((id, t, oi) => broadcast({ type: 'oi', symbol: id, t, oi }, (v) => v?.fast.has(id) ?? false));
   deps.depth.onReading((id, reading) => broadcast({ type: 'depth', symbol: id, ...reading }, (v) => v?.overview === id));
+  deps.spot.onPrice((id, price) => broadcast({ type: 'spot', symbol: id, price }, (v) => v?.overview === id));
 
   const flush = () => {
     const removed = deps.store.takeRemoved();

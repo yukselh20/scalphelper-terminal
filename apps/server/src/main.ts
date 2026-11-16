@@ -19,6 +19,7 @@ import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
 import { RatioService } from './ratios';
 import { ReconnectingSocket } from './reconnectingSocket';
+import { SpotPrices } from './spotPrices';
 import { ownOrigins } from './staticWeb';
 import { MarketStore } from './store';
 import { SymbolService } from './symbols';
@@ -96,6 +97,14 @@ const depth = new DepthFeed({
   snapshot: (id) => budgetedGet<DepthSnapshot>(rest, budget, 'preload', '/fapi/v1/depth', { symbol: toBinanceSymbol(id), limit: 1000 }),
   bandPct: config.depthBandPct,
 });
+// Spot prices for the overview coins: one all-symbols call every 5 s while a coin is shown.
+const spot = new SpotPrices({
+  fetch: makeProxyFetch(config.httpsProxy),
+  baseUrl: config.spotRestBase,
+  symbols,
+  futuresPrice: (id) => store.price(id),
+  log,
+});
 // Per-minute funding samples for the Funding trend row, from the mark-price stream. No REST.
 const fundingSampler = new FundingSampler({ store, symbols });
 // The saved workspace: read before the server answers anything, so the first GET is the real one.
@@ -117,6 +126,7 @@ const app = buildApp({
   ratios,
   funding: fundingSampler,
   depth,
+  spot,
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -165,6 +175,7 @@ const shutdown = () => {
   poller.stop();
   fundingSampler.stop();
   depth.stop();
+  spot.stop();
   cache.stop();
   symbols.stop();
   stream.stop();

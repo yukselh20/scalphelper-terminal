@@ -232,6 +232,9 @@ export function createLwcPort(container: HTMLElement) {
     showLatestBars(total, count) {
       chart.timeScale().setVisibleLogicalRange({ from: total - count, to: total - 1 + RIGHT_OFFSET });
     },
+    setMarks() {
+      // Drawn in Task 6.
+    },
   };
 
   return {

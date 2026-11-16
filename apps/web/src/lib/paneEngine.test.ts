@@ -2,7 +2,8 @@ import { axisFormat, builtinTemplate, formatValue, type AxisFormat, type Candle,
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PaneEngine, type ChartPort, type Point, type SeriesPort } from './paneEngine';
+import { bullishCloses, fromCloses } from '../../../../packages/shared/src/indicators/testSeries';
+import { DOWN_COLOR, PaneEngine, UP_COLOR, type ChartPort, type MarkShape, type Point, type SeriesPort } from './paneEngine';
 
 // Vitest runs from the repository root.
 const fixture = (name: string): any[][] => JSON.parse(readFileSync(join(process.cwd(), 'fixtures', name), 'utf8'));
@@ -69,6 +70,17 @@ class FakePort implements ChartPort {
   }
   showLatestBars(total: number, count: number) {
     this.latestBars.push([total, count]);
+  }
+  /** What each owner has drawn on each series, and every call. */
+  marks = new Map<SeriesPort, Map<string, MarkShape[]>>();
+  markCalls: { series: SeriesPort; owner: string; marks: MarkShape[] }[] = [];
+  setMarks(series: SeriesPort, owner: string, marks: MarkShape[]) {
+    this.markCalls.push({ series, owner, marks });
+    if (!this.marks.has(series)) this.marks.set(series, new Map());
+    this.marks.get(series)!.set(owner, marks);
+  }
+  marksOn(series: SeriesPort, owner: string): MarkShape[] {
+    return this.marks.get(series)?.get(owner) ?? [];
   }
   live() {
     return this.series.filter((s) => !s.removed);
@@ -415,5 +427,77 @@ describe('PaneEngine: legend sub-pane index', () => {
     const { engine, instances } = setup();
     engine.setIndicators([...instances, { id: 'x', defId: 'my-script', params: {}, visible: true }]);
     expect(engine.legend(null).at(-1)!.paneIndex).toBe(0);
+  });
+});
+
+describe('PaneEngine: divergence marks', () => {
+  const BARS = fromCloses(bullishCloses()); // a bullish divergence: pivots 39 and 55, confirmed at 57
+  const rsiOn = (id = 'rsi1', visible = true): IndicatorInstance => ({ id, defId: 'rsi', params: { div: true }, visible });
+  const stochOn = (id = 'st1', visible = true): IndicatorInstance => ({ id, defId: 'stochrsi', params: { div: true }, visible });
+  const candles = (port: FakePort) => port.series[0]!;
+  const plot = (port: FakePort, pane: number) => port.live().find((s) => s.pane === pane && s.kind === 'line')!;
+
+  it('sets marks on the candle series and on the indicator plot, with times and the theme colours', () => {
+    const { port } = setup([rsiOn()], BTC, BARS);
+    expect(port.marksOn(candles(port), 'rsi1')).toEqual([
+      {
+        id: `bull:${BARS[39]!.t}:${BARS[55]!.t}:price`,
+        from: { time: BARS[39]!.t, value: BARS[39]!.l },
+        to: { time: BARS[55]!.t, value: BARS[55]!.l },
+        color: UP_COLOR,
+        dashed: false,
+        label: { time: BARS[57]!.t, text: 'RSI Bull' },
+      },
+    ]);
+    const onPlot = port.marksOn(plot(port, 1), 'rsi1');
+    expect(onPlot.map((m) => [m.label?.text, m.color])).toEqual([['Bull', UP_COLOR]]);
+    expect(DOWN_COLOR).not.toBe(UP_COLOR);
+  });
+
+  it('does not call setMarks again when a tick changes the last bar but not the marks', () => {
+    const { port, engine } = setup([rsiOn()], BTC, BARS);
+    const calls = port.markCalls.length;
+    const last = BARS.at(-1)!;
+    for (const c of [last.c + 0.1, last.c - 5, last.c + 3]) engine.applyBar({ ...last, c, l: Math.min(last.l, c), h: Math.max(last.h, c) });
+    expect(port.markCalls.length).toBe(calls);
+  });
+
+  it('sets marks again when a closed bar confirms a new divergence', () => {
+    const { port, engine } = setup([rsiOn()], BTC, BARS.slice(0, 58));
+    expect(port.marksOn(candles(port), 'rsi1')).toEqual([]);
+    engine.applyBar(BARS[58]!); // bar 57 has closed: the pivot at 55 is confirmed
+    expect(port.marksOn(candles(port), 'rsi1')).toHaveLength(1);
+  });
+
+  it("clears an indicator's marks from the candle series when it is hidden, and when it is removed", () => {
+    const { port, engine } = setup([rsiOn()], BTC, BARS);
+    engine.setIndicators([rsiOn('rsi1', false)]);
+    expect(port.marksOn(candles(port), 'rsi1')).toEqual([]);
+    engine.setIndicators([rsiOn()]);
+    expect(port.marksOn(candles(port), 'rsi1')).toHaveLength(1);
+    engine.setIndicators([]);
+    expect(port.marksOn(candles(port), 'rsi1')).toEqual([]);
+  });
+
+  it('keeps the marks of a second indicator on the candle series when the first is hidden', () => {
+    const { port, engine } = setup([rsiOn(), stochOn()], BTC, BARS);
+    expect(port.marksOn(candles(port), 'st1')).toHaveLength(1);
+    engine.setIndicators([rsiOn('rsi1', false), stochOn()]);
+    expect(port.marksOn(candles(port), 'rsi1')).toEqual([]);
+    expect(port.marksOn(candles(port), 'st1').map((m) => m.label?.text)).toEqual(['Stoch RSI Bull']);
+    expect(port.marksOn(plot(port, 1), 'st1')).toHaveLength(1);
+  });
+
+  it('draws no marks when div is off', () => {
+    const { port } = setup([{ ...rsiOn(), params: { div: false } }], BTC, BARS);
+    expect(port.markCalls).toEqual([]);
+  });
+
+  it('clears and redraws marks on load with a new coin', () => {
+    const { port, engine } = setup([rsiOn()], BTC, BARS);
+    engine.load(PEPE_BARS.slice(0, 20), { resetView: true }); // too few bars for any divergence
+    expect(port.marksOn(candles(port), 'rsi1')).toEqual([]);
+    engine.load(BARS, { resetView: true });
+    expect(port.marksOn(candles(port), 'rsi1')).toHaveLength(1);
   });
 });

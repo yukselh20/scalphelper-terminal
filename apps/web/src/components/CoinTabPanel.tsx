@@ -5,6 +5,7 @@ import type { CrosshairHub } from '../lib/crosshair';
 import type { TabsState } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
 import { ChartPane } from './ChartPane';
+import { Menu } from './Menu';
 
 interface Props {
   store: StoreApi<TabsState>;
@@ -35,6 +36,7 @@ function TabLabel({ symbolId }: { symbolId: string }) {
  */
 export function CoinTabPanel({ store, epoch, crosshair }: Props) {
   const workspace = useStore(store, (s) => s.workspace);
+  const hasTemplate = useStore(store, (s) => s.file.settings.template !== null);
   const symbols = useWatchlistStore((s) => s.symbols);
   const active = workspace.tabs.find((t) => t.id === workspace.activeTabId) ?? workspace.tabs[0]!;
   const rows = gridRows(active.panes.length);
@@ -70,6 +72,16 @@ export function CoinTabPanel({ store, epoch, crosshair }: Props) {
         <button type="button" className="tab-add" aria-label="Add pane" title="Add a pane to this tab" disabled={active.panes.length >= LIMITS.panes} onClick={() => actions.addPane()}>
           ▦ +
         </button>
+        <Menu
+          label="⋯"
+          ariaLabel="Pane options"
+          className="pane-options"
+          items={[
+            { id: 'save', label: 'Save panes as default for new tabs' },
+            { id: 'reset', label: 'Reset default', disabled: !hasTemplate },
+          ]}
+          onPick={(id) => (id === 'save' ? actions.saveTemplate() : actions.resetTemplate())}
+        />
       </div>
       {/* Keyed by tab: switching tabs unmounts these charts and mounts the other tab's. A coin
           change keeps the key, so the charts are reused. */}

@@ -12,6 +12,8 @@ export interface TabsState {
   workspace: Workspace;
   /** False until the saved workspace has arrived (hydrate). */
   loaded: boolean;
+  /** Goes up by one each time the whole file is replaced by an import: the dock restores its arrangement. */
+  imports: number;
   /** Tab ids, most recently active first. Decides which inactive tabs stay warm longest. */
   recentTabIds: string[];
   activeTab(): Tab;
@@ -55,6 +57,17 @@ export interface TabsState {
   pasteIntoList(listId: string, text: string): { added: number; notFound: string[] };
   removeFromList(listId: string, symbolId: string): void;
   clearList(listId: string): void;
+  /** Measured like a tab switch. */
+  activateLayout(layoutId: string): void;
+  /** Copies the active layout under a new name and switches to it. An error sentence, or null. */
+  saveLayoutAs(name: string): string | null;
+  renameLayout(layoutId: string, name: string): string | null;
+  /** Not the last layout. */
+  deleteLayout(layoutId: string): void;
+  /** The active tab's panes become the panes of new tabs. */
+  saveTemplate(): void;
+  /** New tabs get the built-in four panes again. */
+  resetTemplate(): void;
 }
 
 export const newId = (): string =>
@@ -82,7 +95,7 @@ const withUrlCoin = (file: WorkspaceFile): WorkspaceFile => {
 export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState> {
   return createStore<TabsState>((set, get) => {
     /** Applies a change to the file; the URL, the switch measurement and onChange follow when something really changed. */
-    const applyFile = (fn: (file: WorkspaceFile) => WorkspaceFile, history: 'push' | 'replace' = 'push') => {
+    const applyFile = (fn: (file: WorkspaceFile) => WorkspaceFile, history: 'push' | 'replace' = 'push', timing: 'auto' | 'tab' = 'auto') => {
       const beforeFile = get().file;
       const afterFile = fn(beforeFile);
       if (afterFile === beforeFile) return;
@@ -91,7 +104,7 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       if (after !== before) {
         // Started before the state changes, so the measurement includes the render it causes.
         const shown = model.activeTab(after);
-        if (after.activeTabId !== before.activeTabId) switchTiming.begin('tab', shown.symbolId, shown.panes.map((p) => p.id));
+        if (timing === 'tab' || after.activeTabId !== before.activeTabId) switchTiming.begin('tab', shown.symbolId, shown.panes.map((p) => p.id));
         else if (shown.symbolId !== model.activeTab(before).symbolId) switchTiming.begin('coin', shown.symbolId, shown.panes.map((p) => p.id));
       }
       set({ file: afterFile, workspace: after, recentTabIds: after === before ? get().recentTabIds : recent(after, get().recentTabIds) });
@@ -122,6 +135,7 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       file,
       workspace,
       loaded: false,
+      imports: 0,
       recentTabIds: recent(workspace, []),
       activeTab: () => model.activeTab(get().workspace),
       loadCoin: (symbolId, options) => apply((ws) => model.loadCoin(ws, symbolId), options?.replace ? 'replace' : 'push'),
@@ -150,7 +164,10 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       setRev: (rev) => {
         if (get().file.rev !== rev) set({ file: { ...get().file, rev } });
       },
-      replaceFile: (imported) => applyFile((current) => ({ ...imported, rev: current.rev })),
+      replaceFile: (imported) => {
+        applyFile((current) => ({ ...imported, rev: current.rev }));
+        set({ imports: get().imports + 1 });
+      },
       setDock: (dock) => applyFile((f) => model.setDock(f, dock)),
       addReferencePanel: () => applyFile((f) => model.addReferencePanel(f, newId)),
       closePanel: (panelId) => applyFile((f) => model.closePanel(f, panelId)),
@@ -187,6 +204,22 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       },
       removeFromList: (listId, symbolId) => applyFile((f) => model.removeFromList(f, listId, symbolId)),
       clearList: (listId) => applyFile((f) => model.clearList(f, listId)),
+      activateLayout: (layoutId) => applyFile((f) => model.activateLayout(f, layoutId), 'replace', 'tab'),
+      saveLayoutAs: (name) => {
+        const result = model.saveLayoutAs(get().file, name, newId);
+        if ('error' in result) return result.error;
+        applyFile(() => result, 'replace', 'tab');
+        return null;
+      },
+      renameLayout: (layoutId, name) => {
+        const result = model.renameLayout(get().file, layoutId, name);
+        if ('error' in result) return result.error;
+        applyFile(() => result);
+        return null;
+      },
+      deleteLayout: (layoutId) => applyFile((f) => model.deleteLayout(f, layoutId), 'replace', 'tab'),
+      saveTemplate: () => applyFile((f) => model.setTemplate(f, model.activeTab(get().workspace).panes, newId)),
+      resetTemplate: () => applyFile((f) => model.setTemplate(f, null, newId)),
     };
   });
 }

@@ -403,3 +403,72 @@ describe('tabsStore lists', () => {
     expect(useWatchlistStore.getState().frozenOrder).toBeNull();
   });
 });
+
+describe('tabsStore layouts and the default template', () => {
+  const hydrated = () => {
+    const made = make();
+    let n = 0;
+    made.get().hydrate(defaultWorkspaceFile(() => `p${++n}`));
+    made.onChange.mockClear();
+    return made;
+  };
+
+  it('saves the layout under a new name and switches to the copy', () => {
+    const { get, onChange } = hydrated();
+    const first = get().file.activeLayoutId;
+    expect(get().saveLayoutAs('Scalping')).toBeNull();
+    expect(get().file.layouts.map((l) => l.name)).toEqual(['Default', 'Scalping']);
+    expect(get().file.activeLayoutId).not.toBe(first);
+    expect(get().saveLayoutAs('scalping')).toMatch(/already/);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a 41st layout with a sentence', () => {
+    const { get } = hydrated();
+    for (let i = 2; i <= 40; i++) expect(get().saveLayoutAs(`L${i}`)).toBeNull();
+    expect(get().saveLayoutAs('L41')).toMatch(/40/);
+    expect(get().file.layouts).toHaveLength(40);
+  });
+
+  it('switches layouts, measuring it like a tab switch, and shows that layout\'s tabs', () => {
+    const { get } = hydrated();
+    const first = get().file.activeLayoutId;
+    get().saveLayoutAs('Second');
+    get().openTab('ETHUSDT_PERP');
+    expect(get().workspace.tabs).toHaveLength(2);
+    const begin = vi.spyOn(switchTiming, 'begin');
+    get().activateLayout(first);
+    expect(get().workspace.tabs).toHaveLength(1);
+    expect(begin).toHaveBeenCalledWith('tab', get().activeTab().symbolId, get().activeTab().panes.map((p) => p.id));
+    begin.mockRestore();
+  });
+
+  it('renames a layout and deletes the active one, its neighbour taking over', () => {
+    const { get } = hydrated();
+    get().saveLayoutAs('Second');
+    const second = get().file.activeLayoutId;
+    expect(get().renameLayout(second, 'Swing')).toBeNull();
+    expect(get().renameLayout(second, 'Default')).toMatch(/already/);
+    get().deleteLayout(second);
+    expect(get().file.layouts.map((l) => l.name)).toEqual(['Default']);
+    expect(get().file.activeLayoutId).toBe(get().file.layouts[0]!.id);
+    get().deleteLayout(get().file.activeLayoutId);
+    expect(get().file.layouts).toHaveLength(1);
+  });
+
+  it('gives new tabs the saved panes, with new ids, until the default is reset', () => {
+    const { get } = hydrated();
+    get().removePane(get().activeTab().panes[3]!.id);
+    get().removePane(get().activeTab().panes[2]!.id);
+    get().saveTemplate();
+    const saved = get().activeTab().panes;
+    get().openTab('ETHUSDT_PERP');
+    const opened = get().workspace.tabs.at(-1)!.panes;
+    expect(opened.map((p) => p.tf)).toEqual(saved.map((p) => p.tf));
+    expect(opened.map((p) => p.id).some((id) => saved.some((p) => p.id === id))).toBe(false);
+    get().resetTemplate();
+    expect(get().file.settings.template).toBeNull();
+    get().openTab('SOLUSDT_PERP');
+    expect(get().workspace.tabs.at(-1)!.panes.map((p) => p.tf)).toEqual(['1m', '5m', '4h', '1d']);
+  });
+});

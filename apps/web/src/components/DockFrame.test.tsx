@@ -157,3 +157,14 @@ describe('DockFrame', () => {
     expect(screen.getByText('coinTabs content')).toBeTruthy();
   });
 });
+
+describe('DockFrame and an import', () => {
+  it('restores the imported arrangement even when the layout id stays the same', () => {
+    const file = defaultWorkspaceFile(ids());
+    const { store } = setup(file);
+    fake.calls = [];
+    fake.idsAfterFromJSON = activeLayout(file).state.panels.map((p) => p.id);
+    act(() => store.getState().replaceFile(withDock(file, { grid: 'imported' })));
+    expect(fake.calls).toEqual(['fromJSON {"grid":"imported"}']);
+  });
+});

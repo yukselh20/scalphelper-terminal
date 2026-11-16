@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { toBinanceSymbol } from '@scalphelper/shared';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { buildApp } from './api';
 import { createBinanceRest, makeProxyFetch } from './binanceRest';
@@ -10,6 +11,8 @@ import { Budget } from './budget';
 import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
 import { loadConfig, redactUrl } from './config';
+import type { DepthSnapshot } from './depthBook';
+import { DepthFeed } from './depthFeed';
 import { loadEnvFile } from './env';
 import { FundingSampler } from './fundingSampler';
 import { OiHistory } from './oiHistory';
@@ -82,6 +85,17 @@ const ratios = new RatioService({
   get: (path, params, lane) => budgetedGet(rest, budget, lane, path, params),
   room: (lane) => ({ ok: budget.hasRoom(lane, { budget: 'oiHist' }), retryInMs: budget.retryInMs(lane, { budget: 'oiHist' }) }),
 });
+// Order books for the Market Overview coins: a second upstream socket, open only while one is shown.
+const publicSocket = new ReconnectingSocket({
+  url: `${config.publicWsBase}/stream`,
+  agent: config.httpsProxy ? new HttpsProxyAgent(config.httpsProxy) : undefined,
+});
+publicSocket.on('status', (status) => log(`Binance depth stream: ${status}`));
+const depth = new DepthFeed({
+  socket: publicSocket,
+  snapshot: (id) => budgetedGet<DepthSnapshot>(rest, budget, 'preload', '/fapi/v1/depth', { symbol: toBinanceSymbol(id), limit: 1000 }),
+  bandPct: config.depthBandPct,
+});
 // Per-minute funding samples for the Funding trend row, from the mark-price stream. No REST.
 const fundingSampler = new FundingSampler({ store, symbols });
 // The saved workspace: read before the server answers anything, so the first GET is the real one.
@@ -102,6 +116,7 @@ const app = buildApp({
   workspace,
   ratios,
   funding: fundingSampler,
+  depth,
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -149,6 +164,7 @@ const shutdown = () => {
   saveCache();
   poller.stop();
   fundingSampler.stop();
+  depth.stop();
   cache.stop();
   symbols.stop();
   stream.stop();

@@ -27,6 +27,12 @@ describe('loadConfig', () => {
     });
   });
 
+  it('has the Market Overview defaults and their overrides', () => {
+    expect(loadConfig({})).toMatchObject({ publicWsBase: 'wss://fstream.binance.com/public', depthBandPct: 1 });
+    expect(loadConfig({ BINANCE_WS_PUBLIC: 'wss://example.test/p', DEPTH_BAND_PCT: '0.5' })).toMatchObject({ publicWsBase: 'wss://example.test/p', depthBandPct: 0.5 });
+    expect(loadConfig({ DEPTH_BAND_PCT: 'x' }).depthBandPct).toBe(1);
+  });
+
   it('reads overrides from the environment', () => {
     const c = loadConfig({ PORT: '9000', HTTPS_PROXY: 'http://127.0.0.1:1080', OI_WINDOW_MIN: '5', BINANCE_WS: 'wss://example.test/x' });
     expect(c.port).toBe(9000);

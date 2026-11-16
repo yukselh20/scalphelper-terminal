@@ -34,7 +34,11 @@ export interface Mark {
   /** The theme's candle colours. */
   tone: 'up' | 'down';
   dashed?: boolean;
-  label?: { i: number; text: string };
+  /**
+   * `kind` ('Bull', 'H Bear', …) and, on price marks, `source` (a compact indicator name) let the
+   * chart merge labels that land on the same bar and side, e.g. into "RSI+Stoch Bear".
+   */
+  label?: { i: number; text: string; source?: string; kind?: string };
 }
 
 export interface PlotSpec {

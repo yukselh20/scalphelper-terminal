@@ -175,8 +175,69 @@ export function markDiff(previous: MarkShape[], next: MarkShape[]): { add: MarkS
 }
 
 const MARK_FONT = '11px system-ui, sans-serif';
+/** Height of a label line in MARK_FONT, px: how far a label is kept from the pane's top and bottom. */
+const LABEL_LINE = 13;
 /** Gap between a mark's end point and its label, px. */
 const LABEL_GAP = 6;
+
+export interface LabelAt {
+  /** Bar time of the label: labels on the same bar and side are merged. */
+  time: number;
+  x: number;
+  /** The mark's end point, px from the pane top. */
+  y: number;
+  /** Bullish labels sit below their point, bearish ones above. */
+  below: boolean;
+  color: string;
+  text: string;
+  source?: string;
+  kind?: string;
+}
+
+export interface PlacedLabel {
+  x: number;
+  /** Text top when `below`, text bottom otherwise. */
+  y: number;
+  below: boolean;
+  color: string;
+  text: string;
+}
+
+/**
+ * Where divergence labels are written. Labels on the same bar and side (RSI and Stoch RSI marks
+ * confirmed together) become one, "RSI+Stoch Bear", at the outermost of their points; each is kept
+ * a line's height inside the pane so it is not cut off at the pane's top or bottom.
+ */
+export function placeLabels(labels: LabelAt[], paneHeight: number, lineHeight = LABEL_LINE): PlacedLabel[] {
+  const groups = new Map<string, LabelAt[]>();
+  for (const label of labels) {
+    const key = `${label.time}|${label.below}`;
+    groups.set(key, [...(groups.get(key) ?? []), label]);
+  }
+  return [...groups.values()].map((group) => {
+    const first = group[0]!;
+    const y = first.below ? Math.max(...group.map((l) => l.y)) + LABEL_GAP : Math.min(...group.map((l) => l.y)) - LABEL_GAP;
+    return {
+      x: first.x,
+      y: first.below ? Math.min(y, paneHeight - lineHeight) : Math.max(y, lineHeight),
+      below: first.below,
+      color: first.color,
+      text: group.length === 1 ? first.text : mergedText(group),
+    };
+  });
+}
+
+/** "RSI+Stoch Bear"; kinds that differ are listed apart: "RSI Bear · Stoch H Bear". */
+function mergedText(group: LabelAt[]): string {
+  const byKind = new Map<string, string[]>();
+  for (const label of group) {
+    const kind = label.kind ?? label.text;
+    const sources = byKind.get(kind) ?? [];
+    if (label.source && !sources.includes(label.source)) sources.push(label.source);
+    byKind.set(kind, sources);
+  }
+  return [...byKind].map(([kind, sources]) => (sources.length > 0 ? `${sources.join('+')} ${kind}` : kind)).join(' · ');
+}
 
 /**
  * Divergence lines on one series. A primitive, not extra series: it takes no part in auto-scale,
@@ -212,9 +273,10 @@ class MarksPrimitive implements ISeriesPrimitive<Time> {
         zOrder: () => 'top' as const,
         renderer: () => ({
           draw: (target: any) => {
-            target.useMediaCoordinateSpace(({ context }: { context: CanvasRenderingContext2D }) => {
+            target.useMediaCoordinateSpace(({ context, mediaSize }: { context: CanvasRenderingContext2D; mediaSize: { height: number } }) => {
               const timeScale = this.chart.timeScale();
               const api = this.series.api;
+              const labels: LabelAt[] = [];
               const x = (t: number) => timeScale.timeToCoordinate(t as UTCTimestamp);
               context.save();
               context.lineWidth = 1;
@@ -236,12 +298,14 @@ class MarksPrimitive implements ISeriesPrimitive<Time> {
                   if (!mark.label) continue;
                   const lx = x(mark.label.time);
                   if (lx === null) continue;
-                  // Below the line for bullish marks, above it for bearish ones.
-                  const below = mark.color === UP_COLOR;
-                  context.fillStyle = mark.color;
-                  context.textBaseline = below ? 'top' : 'bottom';
-                  context.fillText(mark.label.text, lx, below ? y2 + LABEL_GAP : y2 - LABEL_GAP);
+                  const { time, text, source, kind } = mark.label;
+                  labels.push({ time, x: lx, y: y2, below: mark.color === UP_COLOR, color: mark.color, text, ...(source ? { source } : {}), ...(kind ? { kind } : {}) });
                 }
+              }
+              for (const label of placeLabels(labels, mediaSize.height)) {
+                context.fillStyle = label.color;
+                context.textBaseline = label.below ? 'top' : 'bottom';
+                context.fillText(label.text, label.x, label.y);
               }
               context.restore();
             });

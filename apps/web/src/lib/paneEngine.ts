@@ -34,7 +34,7 @@ export interface MarkShape {
   /** UP_COLOR or DOWN_COLOR. */
   color: string;
   dashed: boolean;
-  label?: { time: number; text: string };
+  label?: { time: number; text: string; source?: string; kind?: string };
 }
 
 export interface SeriesPort {
@@ -348,14 +348,17 @@ export class PaneEngine {
       const from = time(mark.from.i);
       const to = time(mark.to.i);
       if (!target || from === undefined || to === undefined) continue; // names no series of this pane
-      const labelTime = mark.label ? time(mark.label.i) : undefined;
+      const label = mark.label;
+      const labelTime = label ? time(label.i) : undefined;
       const shape: MarkShape = {
         id: mark.id,
         from: { time: from, value: mark.from.value },
         to: { time: to, value: mark.to.value },
         color: mark.tone === 'up' ? UP_COLOR : DOWN_COLOR,
         dashed: mark.dashed === true,
-        ...(mark.label && labelTime !== undefined ? { label: { time: labelTime, text: mark.label.text } } : {}),
+        ...(label && labelTime !== undefined
+          ? { label: { time: labelTime, text: label.text, ...(label.source ? { source: label.source } : {}), ...(label.kind ? { kind: label.kind } : {}) } }
+          : {}),
       };
       byTarget.set(target, [...(byTarget.get(target) ?? []), shape]);
     }

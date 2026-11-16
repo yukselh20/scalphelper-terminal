@@ -446,7 +446,7 @@ describe('PaneEngine: divergence marks', () => {
         to: { time: BARS[55]!.t, value: BARS[55]!.l },
         color: UP_COLOR,
         dashed: false,
-        label: { time: BARS[57]!.t, text: 'RSI Bull' },
+        label: { time: BARS[57]!.t, text: 'RSI Bull', source: 'RSI', kind: 'Bull' },
       },
     ]);
     const onPlot = port.marksOn(plot(port, 1), 'rsi1');

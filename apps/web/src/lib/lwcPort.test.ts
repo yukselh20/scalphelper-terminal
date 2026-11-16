@@ -1,7 +1,7 @@
 import { formatValue, type AxisFormat } from '@scalphelper/shared';
 import type { BarPrice } from 'lightweight-charts';
 import { describe, expect, it, vi } from 'vitest';
-import { markDiff, syncCrosshair, toPriceFormat } from './lwcPort';
+import { markDiff, placeLabels, syncCrosshair, toPriceFormat } from './lwcPort';
 import type { MarkShape, Point } from './paneEngine';
 
 describe('toPriceFormat', () => {
@@ -72,5 +72,46 @@ describe('syncCrosshair', () => {
     syncCrosshair(chart, candles, null, null);
     expect(chart.setCrosshairPosition).not.toHaveBeenCalled();
     expect(chart.clearCrosshairPosition).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('placeLabels', () => {
+  const H = 200;
+  const LINE = 13;
+  const bear = (source: string, y: number, time = 10, kind = 'Bear') => ({ time, x: 50, y, below: false, color: 'red', text: `${source === 'Stoch' ? 'Stoch RSI' : source} ${kind}`, source, kind });
+  const bull = (source: string, y: number, time = 10) => ({ time, x: 50, y, below: true, color: 'green', text: `${source} Bull`, source, kind: 'Bull' });
+
+  it('a single label keeps its text and sits a gap above or below its point', () => {
+    const [above] = placeLabels([bear('Stoch', 100)], H, LINE);
+    expect(above).toMatchObject({ text: 'Stoch RSI Bear', y: 94, below: false });
+    const [below] = placeLabels([bull('RSI', 100)], H, LINE);
+    expect(below).toMatchObject({ text: 'RSI Bull', y: 106, below: true });
+  });
+
+  it('merges labels on the same bar and side into one, placed at the outermost point', () => {
+    const out = placeLabels([bear('RSI', 100), bear('Stoch', 80)], H, LINE);
+    expect(out).toEqual([{ x: 50, y: 74, below: false, color: 'red', text: 'RSI+Stoch Bear' }]);
+  });
+
+  it('does not merge labels on other bars or on the other side', () => {
+    const out = placeLabels([bear('RSI', 100), bear('Stoch', 100, 20), bull('RSI', 120)], H, LINE);
+    expect(out.map((l) => l.text)).toEqual(['RSI Bear', 'Stoch RSI Bear', 'RSI Bull']);
+  });
+
+  it('lists different kinds on the same bar and side separately', () => {
+    const out = placeLabels([bear('RSI', 100), bear('Stoch', 100, 10, 'H Bear')], H, LINE);
+    expect(out.map((l) => l.text)).toEqual(['RSI Bear · Stoch H Bear']);
+  });
+
+  it('merges same-kind labels without a source into one kind', () => {
+    const plain = (y: number) => ({ time: 10, x: 50, y, below: false, color: 'red', text: 'Bear', kind: 'Bear' });
+    expect(placeLabels([plain(100), plain(90)], H, LINE).map((l) => l.text)).toEqual(['Bear']);
+  });
+
+  it('keeps labels inside the pane at the top and bottom', () => {
+    const [top] = placeLabels([bear('RSI', 3)], H, LINE);
+    expect(top!.y).toBe(LINE);
+    const [bottom] = placeLabels([bull('RSI', H - 2)], H, LINE);
+    expect(bottom!.y).toBe(H - LINE);
   });
 });

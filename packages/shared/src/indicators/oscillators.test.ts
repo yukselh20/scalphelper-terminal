@@ -175,6 +175,14 @@ describe('divergence marks', () => {
     expect(out.map((m) => m.label?.text)).toEqual(['Stoch RSI Bull', 'Bull']);
   });
 
+  it('labels name their source and kind, so labels on the same bar can be merged', () => {
+    expect(marks('rsi').map((m) => [m.label?.source, m.label?.kind])).toEqual([
+      ['RSI', 'Bull'],
+      [undefined, 'Bull'],
+    ]);
+    expect(marks('stochrsi')[0]!.label).toMatchObject({ source: 'Stoch', kind: 'Bull' });
+  });
+
   it('marks hidden divergences dashed with H labels', () => {
     // A higher low in price with a lower oscillator low: hidden bullish.
     const lows = bars(flat(30, 100, { 8: 90, 18: 95 }));

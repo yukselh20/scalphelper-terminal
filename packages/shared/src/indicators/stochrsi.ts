@@ -45,6 +45,6 @@ export const stochrsi: IndicatorDef = {
   format: 'number',
   compute({ candles }, params) {
     const k = stochK(candles, params.rsiLength as number, params.stochLength as number, params.k as number);
-    return { values: { k, d: sma(k, params.d as number) }, marks: divergenceMarks(candles, k, 'k', 'Stoch RSI', params) };
+    return { values: { k, d: sma(k, params.d as number) }, marks: divergenceMarks(candles, k, 'k', 'Stoch RSI', params, 'Stoch') };
   },
 };

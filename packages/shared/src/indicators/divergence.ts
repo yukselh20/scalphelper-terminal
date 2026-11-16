@@ -138,9 +138,10 @@ const LABELS: Record<DivergenceKind, string> = { bull: 'Bull', bear: 'Bear', hid
 
 /**
  * Two marks per divergence: one between the price pivots (label prefixed with `short`) and one
- * between the oscillator values on `plotKey`. Labels sit at the confirmation bar.
+ * between the oscillator values on `plotKey`. Labels sit at the confirmation bar. `tag` names the
+ * indicator in a price label merged with another one on the same bar.
  */
-export function divergenceMarks(candles: Candle[], osc: (number | null)[], plotKey: string, short: string, params: Params): Mark[] {
+export function divergenceMarks(candles: Candle[], osc: (number | null)[], plotKey: string, short: string, params: Params, tag = short): Mark[] {
   const opts = divergenceOptsFrom(params);
   if (!opts) return [];
   const marks: Mark[] = [];
@@ -149,9 +150,8 @@ export function divergenceMarks(candles: Candle[], osc: (number | null)[], plotK
     const tone = d.kind === 'bull' || d.kind === 'hiddenBull' ? 'up' : 'down';
     const dashed = d.kind === 'hiddenBull' || d.kind === 'hiddenBear';
     const key = `${d.kind}:${candles[d.a.i]!.t}:${candles[d.b.i]!.t}`;
-    const label = (t: string) => ({ i: d.confirmedAt, text: t });
-    marks.push({ id: `${key}:price`, on: 'price', from: { i: d.a.i, value: d.a.price }, to: { i: d.b.i, value: d.b.price }, tone, dashed, label: label(`${short} ${text}`) });
-    marks.push({ id: `${key}:${plotKey}`, on: plotKey, from: { i: d.a.i, value: d.a.osc }, to: { i: d.b.i, value: d.b.osc }, tone, dashed, label: label(text) });
+    marks.push({ id: `${key}:price`, on: 'price', from: { i: d.a.i, value: d.a.price }, to: { i: d.b.i, value: d.b.price }, tone, dashed, label: { i: d.confirmedAt, text: `${short} ${text}`, source: tag, kind: text } });
+    marks.push({ id: `${key}:${plotKey}`, on: plotKey, from: { i: d.a.i, value: d.a.osc }, to: { i: d.b.i, value: d.b.osc }, tone, dashed, label: { i: d.confirmedAt, text, kind: text } });
   }
   return marks;
 }

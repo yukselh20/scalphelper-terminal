@@ -12,8 +12,11 @@ export interface TabsState {
   workspace: Workspace;
   /** False until the saved workspace has arrived (hydrate). */
   loaded: boolean;
-  /** Goes up by one each time the whole file is replaced by an import: the dock restores its arrangement. */
-  imports: number;
+  /**
+   * Goes up by one each time the whole file is replaced from outside (an import, or the saved file
+   * after a conflict): the dock restores its arrangement.
+   */
+  replacements: number;
   /** Tab ids, most recently active first. Decides which inactive tabs stay warm longest. */
   recentTabIds: string[];
   activeTab(): Tab;
@@ -135,7 +138,7 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       file,
       workspace,
       loaded: false,
-      imports: 0,
+      replacements: 0,
       recentTabIds: recent(workspace, []),
       activeTab: () => model.activeTab(get().workspace),
       loadCoin: (symbolId, options) => apply((ws) => model.loadCoin(ws, symbolId), options?.replace ? 'replace' : 'push'),
@@ -159,14 +162,14 @@ export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState>
       hydrate: (saved) => {
         const next = withUrlCoin(saved);
         const ws = model.workspaceOf(next);
-        set({ file: next, workspace: ws, loaded: true, recentTabIds: recent(ws, get().recentTabIds) });
+        set({ file: next, workspace: ws, loaded: true, replacements: get().replacements + 1, recentTabIds: recent(ws, get().recentTabIds) });
       },
       setRev: (rev) => {
         if (get().file.rev !== rev) set({ file: { ...get().file, rev } });
       },
       replaceFile: (imported) => {
         applyFile((current) => ({ ...imported, rev: current.rev }));
-        set({ imports: get().imports + 1 });
+        set({ replacements: get().replacements + 1 });
       },
       setDock: (dock) => applyFile((f) => model.setDock(f, dock)),
       addReferencePanel: () => applyFile((f) => model.addReferencePanel(f, newId)),

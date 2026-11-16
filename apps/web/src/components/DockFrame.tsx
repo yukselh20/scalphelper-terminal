@@ -19,8 +19,8 @@ const FIXED = new Set<PanelRecord['kind']>(['coinTabs', 'lists']);
 export function DockFrame({ store, renderPanel }: Props) {
   const layoutId = useStore(store, (s) => s.file.activeLayoutId);
   const panels = useStore(store, (s) => activeLayout(s.file).state.panels);
-  const imports = useStore(store, (s) => s.imports);
-  const syncedImportsRef = useRef(imports);
+  const replacements = useStore(store, (s) => s.replacements);
+  const syncedReplacementsRef = useRef(replacements);
   const handleRef = useRef<DockHandle | null>(null);
   // The panels the dock was last brought in line with.
   const syncedRef = useRef<PanelRecord[]>([]);
@@ -81,12 +81,13 @@ export function DockFrame({ store, renderPanel }: Props) {
 
   useEffect(() => {
     if (!handleRef.current) return;
-    // An import brings its own arrangement, even for a layout id the dock already shows.
-    if (syncedLayoutRef.current !== layoutId || syncedImportsRef.current !== imports) {
-      syncedImportsRef.current = imports;
+    // An import, or the saved file after a conflict, brings its own arrangement, even for a layout
+    // id the dock already shows.
+    if (syncedLayoutRef.current !== layoutId || syncedReplacementsRef.current !== replacements) {
+      syncedReplacementsRef.current = replacements;
       restore();
     } else if (syncedRef.current !== panels) follow();
-  }, [layoutId, panels, imports, restore, follow]);
+  }, [layoutId, panels, replacements, restore, follow]);
 
   const specs = useMemo<DockPanelSpec[]>(() => panels.map((p) => ({ id: p.id, title: panelTitle(p), closable: !FIXED.has(p.kind) })), [panels]);
   const render = useCallback(

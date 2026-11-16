@@ -168,3 +168,16 @@ describe('DockFrame and an import', () => {
     expect(fake.calls).toEqual(['fromJSON {"grid":"imported"}']);
   });
 });
+
+describe('DockFrame and a conflict', () => {
+  it('restores the saved arrangement when the store is hydrated with another window\'s file on the same layout', () => {
+    const file = defaultWorkspaceFile(ids());
+    const { store, onChange } = setup(withDock(file, { grid: 'mine' }));
+    fake.calls = [];
+    onChange.mockClear();
+    fake.idsAfterFromJSON = activeLayout(file).state.panels.map((p) => p.id);
+    act(() => store.getState().hydrate({ ...withDock(file, { grid: 'other window' }), rev: 7 }));
+    expect(fake.calls).toEqual(['fromJSON {"grid":"other window"}']);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

@@ -1,28 +1,24 @@
 import { parseWorkspace, type Workspace } from '@scalphelper/shared';
 
-/** Where the workspace is kept between sessions. Milestone 2b swaps in a server-backed one. */
-export interface WorkspaceStorage {
-  /** The saved workspace, or null when there is none or it cannot be used. */
-  load(): Workspace | null;
-  save(workspace: Workspace): void;
-}
+// Milestone 2a kept the workspace in this browser's localStorage. Since 2b the server keeps it;
+// the old copy is read once, imported, and removed (workspaceSync).
 
 export const STORAGE_KEY = 'scalphelper.workspace.v1';
 
-export const localWorkspaceStorage: WorkspaceStorage = {
-  load() {
-    try {
-      const text = window.localStorage.getItem(STORAGE_KEY);
-      return text ? parseWorkspace(JSON.parse(text)) : null;
-    } catch {
-      return null;
-    }
-  },
-  save(workspace) {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
-    } catch {
-      // Private mode or a full disk: the workspace still works for this session.
-    }
-  },
-};
+/** The 2a workspace, or null when there is none or it cannot be used. */
+export function readV1Workspace(local: Pick<Storage, 'getItem'>): Workspace | null {
+  try {
+    const text = local.getItem(STORAGE_KEY);
+    return text ? parseWorkspace(JSON.parse(text)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function removeV1Workspace(local: Pick<Storage, 'removeItem'>): void {
+  try {
+    local.removeItem(STORAGE_KEY);
+  } catch {
+    // Private mode or storage switched off: nothing was there to import either.
+  }
+}

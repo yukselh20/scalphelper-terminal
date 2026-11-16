@@ -63,6 +63,11 @@ input {
 }
 
 /* Data on screen is stale while the backend is unreachable. */
+.app.loading {
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
 .app.offline .workspace {
   opacity: 0.5;
   filter: grayscale(0.6);

@@ -9,7 +9,7 @@ const row = (id: string, volUsd: number): WatchRow => ({ id, price: 1, chgPct: n
 const wl = () => useWatchlistStore.getState();
 
 function setup() {
-  const tabs = createTabsStore({ load: () => null, save: () => {} });
+  const tabs = createTabsStore({ onChange: () => {} });
   const app = createAppStepper(tabs);
   return { tabs, app, coin: () => tabs.getState().activeTab().symbolId };
 }

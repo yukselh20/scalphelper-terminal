@@ -1,19 +1,16 @@
-import { defaultWorkspace, type Workspace } from '@scalphelper/shared';
+import { defaultWorkspace, defaultWorkspaceFile, fromV1, type Workspace } from '@scalphelper/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STORAGE_KEY, localWorkspaceStorage, type WorkspaceStorage } from '../lib/workspaceStorage';
+import { STORAGE_KEY, readV1Workspace, removeV1Workspace } from '../lib/workspaceStorage';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
 import { createTabsStore } from './tabsStore';
 
-function memoryStorage(initial: Workspace | null = null) {
-  const saved: Workspace[] = [];
-  const storage: WorkspaceStorage = { load: () => initial, save: (ws) => void saved.push(ws) };
-  return { storage, saved };
-}
 const make = (initial: Workspace | null = null) => {
-  const { storage, saved } = memoryStorage(initial);
-  const store = createTabsStore(storage);
-  return { store, saved, get: () => store.getState(), active: () => store.getState().activeTab() };
+  const onChange = vi.fn();
+  const store = createTabsStore({ onChange });
+  let n = 0;
+  if (initial) store.getState().hydrate(fromV1(initial, () => `f${++n}`));
+  return { store, onChange, get: () => store.getState(), active: () => store.getState().activeTab() };
 };
 
 beforeEach(() => {
@@ -111,18 +108,61 @@ describe('tabsStore', () => {
     expect(get().recentTabIds).toEqual([eth, btc]);
   });
 
-  it('saves 300 ms after the last change, once', () => {
-    const { get, saved } = make();
+  it('reports each real change once, and nothing for a change that changes nothing', () => {
+    const { get, onChange } = make();
     get().loadCoin('ETHUSDT_PERP');
     get().addPane();
-    vi.advanceTimersByTime(299);
-    expect(saved).toHaveLength(0);
-    vi.advanceTimersByTime(1);
-    expect(saved).toHaveLength(1);
-    expect(saved[0]!.tabs[0]!.panes).toHaveLength(5);
-    get().loadCoin('ETHUSDT_PERP'); // no change: nothing to save
-    vi.advanceTimersByTime(1000);
-    expect(saved).toHaveLength(1);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(get().file.layouts[0]!.state.tabs[0]!.panes).toHaveLength(5);
+    get().loadCoin('ETHUSDT_PERP'); // no change
+    get().activateTab('nope');
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not loaded until hydrated, and hydrate and setRev do not report a change', () => {
+    const { get, onChange } = make();
+    expect(get().loaded).toBe(false);
+    let n = 0;
+    const file = defaultWorkspaceFile(() => `h${++n}`);
+    get().hydrate({ ...file, rev: 7 });
+    expect(get().loaded).toBe(true);
+    expect(get().file.rev).toBe(7);
+    expect(get().workspace.tabs).toBe(file.layouts[0]!.state.tabs);
+    const ws = get().workspace;
+    get().setRev(8);
+    expect(get().file.rev).toBe(8);
+    expect(get().workspace).toBe(ws);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('applies the URL coin to a hydrated file, as at start', () => {
+    window.history.replaceState(null, '', '/chart/binance/wldusdt-perp');
+    const { get } = make();
+    let n = 0;
+    get().hydrate(defaultWorkspaceFile(() => `h${++n}`));
+    expect(get().activeTab().symbolId).toBe('WLDUSDT_PERP');
+  });
+
+  it('keeps the workspace object while only the file around it changes', () => {
+    const { get } = make();
+    const ws = get().workspace;
+    get().setRev(3);
+    expect(get().workspace).toBe(ws);
+    get().loadCoin('ETHUSDT_PERP');
+    expect(get().workspace).not.toBe(ws);
+    expect(get().file.layouts[0]!.state.tabs).toBe(get().workspace.tabs);
+  });
+
+  it('replaces the whole file on import, keeping the current rev, and reports it', () => {
+    const { get, onChange } = make();
+    get().setRev(12);
+    let n = 0;
+    const imported = { ...defaultWorkspaceFile(() => `i${++n}`), rev: 3, activeListId: 'signals' };
+    get().replaceFile(imported);
+    expect(get().file.rev).toBe(12);
+    expect(get().file.activeListId).toBe('signals');
+    expect(get().workspace.tabs).toBe(imported.layouts[0]!.state.tabs);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it('exposes the pane and indicator actions', () => {
@@ -147,33 +187,35 @@ describe('tabsStore', () => {
   });
 });
 
-describe('localWorkspaceStorage', () => {
-  it('round-trips a workspace', () => {
-    const ws = make().get().workspace;
-    localWorkspaceStorage.save(ws);
-    expect(localWorkspaceStorage.load()).toEqual(ws);
+describe('2a workspace in localStorage', () => {
+  it('is read once for the import', () => {
+    const ws = defaultWorkspace(() => `v${Math.random()}`);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(ws));
+    expect(readV1Workspace(window.localStorage)).toEqual(ws);
   });
 
   it('gives null for nothing, for corrupt JSON and for an older or foreign shape', () => {
-    expect(localWorkspaceStorage.load()).toBeNull();
+    expect(readV1Workspace(window.localStorage)).toBeNull();
     window.localStorage.setItem(STORAGE_KEY, '{not json');
-    expect(localWorkspaceStorage.load()).toBeNull();
+    expect(readV1Workspace(window.localStorage)).toBeNull();
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 0, symbol: 'BTCUSDT_PERP' }));
-    expect(localWorkspaceStorage.load()).toBeNull();
+    expect(readV1Workspace(window.localStorage)).toBeNull();
   });
 
-  it('starts the app from the default when the saved workspace is unusable', () => {
-    window.localStorage.setItem(STORAGE_KEY, '{"version":1,"tabs":[{"id":"t","symbolId":"X","panes":[]}]}');
-    const store = createTabsStore(localWorkspaceStorage);
-    expect(store.getState().activeTab().symbolId).toBe('BTCUSDT_PERP');
-  });
-
-  it('does not throw when storage is unavailable', () => {
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('quota');
-    });
-    expect(() => localWorkspaceStorage.save(make().get().workspace)).not.toThrow();
-    spy.mockRestore();
+  it('is removed, and neither call throws when storage is unavailable', () => {
+    window.localStorage.setItem(STORAGE_KEY, '{}');
+    removeV1Workspace(window.localStorage);
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    const broken = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      removeItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(readV1Workspace(broken)).toBeNull();
+    expect(() => removeV1Workspace(broken)).not.toThrow();
   });
 });
 

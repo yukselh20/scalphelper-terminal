@@ -1,12 +1,16 @@
 import * as model from '@scalphelper/shared';
-import type { MarketFilter, Params, Tab, TimeframeId, Workspace } from '@scalphelper/shared';
+import type { MarketFilter, Params, Tab, TimeframeId, Workspace, WorkspaceFile } from '@scalphelper/shared';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { buildCoinPath, parseCoinPath } from '../lib/route';
 import { switchTiming } from '../lib/switchTiming';
-import { localWorkspaceStorage, type WorkspaceStorage } from '../lib/workspaceStorage';
 
 export interface TabsState {
+  /** Everything that is saved: layouts, lists, settings. */
+  file: WorkspaceFile;
+  /** The active layout as the 2a workspace; the same object until its tabs, active tab or settings change. */
   workspace: Workspace;
+  /** False until the saved workspace has arrived (hydrate). */
+  loaded: boolean;
   /** Tab ids, most recently active first. Decides which inactive tabs stay warm longest. */
   recentTabIds: string[];
   activeTab(): Tab;
@@ -26,11 +30,15 @@ export interface TabsState {
   setMarketFilter(filter: MarketFilter): void;
   /** Re-reads the URL (browser back / forward). */
   syncFromLocation(): void;
+  /** Replaces everything with a saved file (then the URL's coin is applied). Does not report a change. */
+  hydrate(file: WorkspaceFile): void;
+  /** The rev the server gave a save. Does not report a change. */
+  setRev(rev: number): void;
+  /** Import: the whole file is replaced, keeping the current rev, and saved. */
+  replaceFile(file: WorkspaceFile): void;
 }
 
-const SAVE_DELAY_MS = 300;
-
-const newId = (): string =>
+export const newId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 function recent(ws: Workspace, previous: string[]): string[] {
@@ -39,20 +47,35 @@ function recent(ws: Workspace, previous: string[]): string[] {
   return [ws.activeTabId, ...rest];
 }
 
-export function createTabsStore(storage: WorkspaceStorage): StoreApi<TabsState> {
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** The view of the active layout, reusing `previous` when nothing it holds has changed. */
+function viewOf(file: WorkspaceFile, previous: Workspace | null): Workspace {
+  const next = model.workspaceOf(file);
+  if (previous && previous.tabs === next.tabs && previous.activeTabId === next.activeTabId && previous.settings === next.settings) return previous;
+  return next;
+}
 
+const withUrlCoin = (file: WorkspaceFile): WorkspaceFile => {
+  const fromUrl = parseCoinPath(window.location.pathname);
+  return fromUrl ? model.withWorkspace(file, (ws) => model.loadCoin(ws, fromUrl.symbolId)) : file;
+};
+
+/** `onChange` is called once for every change that should be saved. */
+export function createTabsStore(opts: { onChange(): void }): StoreApi<TabsState> {
   return createStore<TabsState>((set, get) => {
-    /** Applies a model change; saves and updates the URL only when something really changed. */
-    const apply = (fn: (ws: Workspace) => Workspace, history: 'push' | 'replace' = 'push') => {
+    /** Applies a change to the file; the URL, the switch measurement and onChange follow when something really changed. */
+    const applyFile = (fn: (file: WorkspaceFile) => WorkspaceFile, history: 'push' | 'replace' = 'push') => {
+      const beforeFile = get().file;
+      const afterFile = fn(beforeFile);
+      if (afterFile === beforeFile) return;
       const before = get().workspace;
-      const after = fn(before);
-      if (after === before) return;
-      // Started before the state changes, so the measurement includes the render it causes.
-      const shown = model.activeTab(after);
-      if (after.activeTabId !== before.activeTabId) switchTiming.begin('tab', shown.symbolId, shown.panes.map((p) => p.id));
-      else if (shown.symbolId !== model.activeTab(before).symbolId) switchTiming.begin('coin', shown.symbolId, shown.panes.map((p) => p.id));
-      set({ workspace: after, recentTabIds: recent(after, get().recentTabIds) });
+      const after = viewOf(afterFile, before);
+      if (after !== before) {
+        // Started before the state changes, so the measurement includes the render it causes.
+        const shown = model.activeTab(after);
+        if (after.activeTabId !== before.activeTabId) switchTiming.begin('tab', shown.symbolId, shown.panes.map((p) => p.id));
+        else if (shown.symbolId !== model.activeTab(before).symbolId) switchTiming.begin('coin', shown.symbolId, shown.panes.map((p) => p.id));
+      }
+      set({ file: afterFile, workspace: after, recentTabIds: after === before ? get().recentTabIds : recent(after, get().recentTabIds) });
       const coin = model.activeTab(after).symbolId;
       if (coin !== model.activeTab(before).symbolId) {
         const path = buildCoinPath(coin);
@@ -63,19 +86,17 @@ export function createTabsStore(storage: WorkspaceStorage): StoreApi<TabsState> 
           else window.history.pushState(null, '', url);
         }
       }
-      if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => {
-        saveTimer = null;
-        storage.save(get().workspace);
-      }, SAVE_DELAY_MS);
+      opts.onChange();
     };
+    const apply = (fn: (ws: Workspace) => Workspace, history: 'push' | 'replace' = 'push') => applyFile((file) => model.withWorkspace(file, fn), history);
 
-    let workspace = storage.load() ?? model.defaultWorkspace(newId);
-    const fromUrl = parseCoinPath(window.location.pathname);
-    if (fromUrl) workspace = model.loadCoin(workspace, fromUrl.symbolId);
+    const file = withUrlCoin(model.defaultWorkspaceFile(newId));
+    const workspace = model.workspaceOf(file);
 
     return {
+      file,
       workspace,
+      loaded: false,
       recentTabIds: recent(workspace, []),
       activeTab: () => model.activeTab(get().workspace),
       loadCoin: (symbolId, options) => apply((ws) => model.loadCoin(ws, symbolId), options?.replace ? 'replace' : 'push'),
@@ -95,12 +116,25 @@ export function createTabsStore(storage: WorkspaceStorage): StoreApi<TabsState> 
         const parsed = parseCoinPath(window.location.pathname);
         if (parsed) apply((ws) => model.loadCoin(ws, parsed.symbolId), 'replace');
       },
+      hydrate: (saved) => {
+        const next = withUrlCoin(saved);
+        const ws = model.workspaceOf(next);
+        set({ file: next, workspace: ws, loaded: true, recentTabIds: recent(ws, get().recentTabIds) });
+      },
+      setRev: (rev) => {
+        if (get().file.rev !== rev) set({ file: { ...get().file, rev } });
+      },
+      replaceFile: (imported) => applyFile((current) => ({ ...imported, rev: current.rev })),
     };
   });
 }
 
-/** The app's workspace, kept in this browser's localStorage in Milestone 2a. */
-export const tabsStore = createTabsStore(localWorkspaceStorage);
+// The app's store. Its changes go to whoever saves the workspace (App installs workspaceSync).
+let changeListener = () => {};
+export function onWorkspaceChange(listener: () => void): void {
+  changeListener = listener;
+}
+export const tabsStore = createTabsStore({ onChange: () => changeListener() });
 
 export function useTabsStore<T>(selector: (state: TabsState) => T): T {
   return useStore(tabsStore, selector);

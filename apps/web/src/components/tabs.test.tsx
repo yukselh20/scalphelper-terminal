@@ -36,7 +36,7 @@ afterEach(cleanup);
 
 describe('CoinTabPanel', () => {
   const setup = () => {
-    const store = createTabsStore({ load: () => null, save: () => {} });
+    const store = createTabsStore({ onChange: () => {} });
     const view = render(<CoinTabPanel store={store} epoch={0} crosshair={createCrosshairHub()} />);
     return { store, view, get: () => store.getState() };
   };

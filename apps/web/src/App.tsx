@@ -3,16 +3,17 @@ import { useEffect, useMemo, useRef } from 'react';
 import { CoinTabPanel } from './components/CoinTabPanel';
 import { StatusBar } from './components/StatusBar';
 import { Watchlist } from './components/Watchlist';
-import { api } from './lib/api';
+import { api, apiSend } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
 import { installGlobalStepping } from './lib/globalKeys';
 import { buildCoinPath } from './lib/route';
 import { buildView } from './lib/view';
+import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
 import { useStatusStore } from './stores/statusStore';
-import { tabsStore, useTabsStore } from './stores/tabsStore';
+import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
 import { unknownSymbolIds, useWatchlistStore } from './stores/watchlistStore';
 
 const HEALTH_POLL_MS = 5000;
@@ -69,7 +70,67 @@ async function loadReferenceData(onReady: () => void): Promise<void> {
   }
 }
 
+/** localStorage, or nothing where the browser refuses it (the calls are guarded in workspaceSync). */
+const browserStorage = (): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> => {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  }
+};
+
+/** Loads the workspace from the server and saves every change back. One per page. */
+const workspaceSync = createWorkspaceSync({
+  request: async (method, body, keepalive) => {
+    // Until the workspace is loaded there is no WebSocket yet: these requests tell the loading screen
+    // whether the backend is there. Afterwards the WebSocket alone decides (it drives the reloads).
+    const loading = !tabsStore.getState().loaded;
+    try {
+      const reply = await apiSend(method, '/api/v1/workspace', body, keepalive);
+      if (loading && reply.status < 500) useStatusStore.getState().setBackendUp(true);
+      return reply;
+    } catch (err) {
+      if (loading) useStatusStore.getState().setBackendUp(false);
+      throw err;
+    }
+  },
+  local: browserStorage(),
+  getFile: () => tabsStore.getState().file,
+  hydrate: (file) => tabsStore.getState().hydrate(file),
+  setRev: (rev) => tabsStore.getState().setRev(rev),
+  notify: (message) => useStatusStore.getState().setWorkspaceNote(message),
+  newId,
+});
+onWorkspaceChange(() => workspaceSync.changed());
+let syncStarted = false;
+
+function startWorkspaceSync(): void {
+  if (syncStarted) return;
+  syncStarted = true;
+  void workspaceSync.start();
+  // Closing the window, or leaving it in the background (where a phone or the browser may discard it).
+  window.addEventListener('pagehide', () => workspaceSync.flush());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') workspaceSync.flush();
+  });
+}
+
+/** Nothing is drawn before the saved workspace has arrived, so nothing is saved over it either. */
 export function App() {
+  const loaded = useTabsStore((s) => s.loaded);
+  const offline = useStatusStore((s) => s.backendUp === false);
+  useEffect(startWorkspaceSync, []);
+  if (!loaded) {
+    return (
+      <div className="app loading" role="status">
+        {offline ? 'Backend offline. Waiting for it to load the workspace…' : 'Loading workspace…'}
+      </div>
+    );
+  }
+  return <Trading />;
+}
+
+function Trading() {
   const workspace = useTabsStore((s) => s.workspace);
   const recentTabIds = useTabsStore((s) => s.recentTabIds);
   const preloadTarget = useWatchlistStore((s) => s.preloadTarget);
@@ -87,7 +148,10 @@ export function App() {
       onMessage: handleMessage,
       onConnection: (up) => {
         useStatusStore.getState().setBackendUp(up);
-        if (up) void loadReferenceData(() => backend.resend());
+        if (up) {
+          workspaceSync.online();
+          void loadReferenceData(() => backend.resend());
+        }
       },
     });
     backendRef.current = backend;

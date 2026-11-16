@@ -44,6 +44,7 @@ export function StatusBar({ path }: { path: string }) {
   const backendUp = useStatusStore((s) => s.backendUp);
   const binance = useStatusStore((s) => s.binance);
   const health = useStatusStore((s) => s.health);
+  const workspaceNote = useStatusStore((s) => s.workspaceNote);
   const now = new Date(useNow(1000));
   const { level, text } = connectionLabel(backendUp, binance);
   const budget = budgetLabel(health);
@@ -53,6 +54,7 @@ export function StatusBar({ path }: { path: string }) {
       <span className={`dot ${level}`} aria-hidden="true" />
       <span role="status">{text}</span>
       {budget && <span className={`statusbar-budget ${budget.level}`}>{budget.text}</span>}
+      {workspaceNote && <span className="statusbar-note warn">{workspaceNote}</span>}
       {perf && <span className="statusbar-perf">{perfLabel(switchTiming.summary())}</span>}
       <span className="statusbar-path muted">{path}</span>
       {/* Required by the chart library's licence (see THIRD-PARTY-NOTICES.md); replaces the logo on the charts. */}

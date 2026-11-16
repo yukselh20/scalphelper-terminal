@@ -2,9 +2,9 @@
 
 A local crypto market-monitoring terminal for scalping. Monitoring only: it places no trades.
 
-Milestone 2b: a frame of movable panels. Coin tabs show one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI; a reference chart (BTC, daily) sits below them; the lists panel holds the live watchlist of every Binance USDT perpetual, a Signals list filled by pasting symbols, and lists of your own. Named layouts, export and import; the workspace is kept by the backend. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the design and `docs/milestone-2a-review-notes.md` for the measured switch times.
+Milestone 2b: a frame of movable panels. Coin tabs show one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI; a reference chart (BTC, daily) sits below them; the lists panel holds the live watchlist of every Binance USDT perpetual, a Signals list filled by pasting symbols, and lists of your own. Named layouts, export and import; the workspace is kept by the backend. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the design and `docs/milestone-2b-review-notes.md` for the measured switch times.
 
-![Milestone 2a](docs/milestone-2a.jpg)
+![Milestone 2b](docs/milestone-2b.jpg)
 
 ## Run it
 

@@ -59,8 +59,10 @@ describe('funding', () => {
     expect(evaluate('funding', at(-0.01), { longAt: -0.01 }).lean).toBe('long');
   });
 
-  it('funding: a 4 h interval is scaled to 8 h', () => {
-    expect(evaluate('funding', at(-0.012, 4))).toEqual({ lean: 'long', text: '−0.024 % / 8h · shorts pay' });
+  it('funding: another interval shows the native rate first, then the 8 h figure the lean is read from', () => {
+    expect(evaluate('funding', at(-0.012, 4))).toEqual({ lean: 'long', text: '−0.012 % / 4h (−0.024 % / 8h) · shorts pay' });
+    expect(evaluate('funding', at(-0.165, 1))).toEqual({ lean: 'long', text: '−0.165 % / 1h (−1.320 % / 8h) · shorts pay' });
+    expect(evaluate('funding', at(0.001, 4))).toEqual({ lean: 'neutral', text: '0.001 % / 4h (0.002 % / 8h)' });
     expect(evaluate('funding', at(0.02, 1)).lean).toBe('short');
   });
 

@@ -4,7 +4,7 @@ import type { CheckDef } from '../types';
 /** '−0.031 %': three decimals, with a real minus sign. */
 const pct = (value: number) => `${value < 0 ? '−' : ''}${Math.abs(value).toFixed(3)} %`;
 
-/** Funding scaled to 8 h. Leans only at the extremes: shorts paying leans long, longs paying leans short. */
+/** Funding as charged, and scaled to 8 h. Leans only at the extremes: shorts paying leans long, longs paying leans short. */
 export const funding: CheckDef = {
   id: 'funding',
   name: 'Funding',
@@ -22,7 +22,8 @@ export const funding: CheckDef = {
     const hours = data.symbol?.fundingIntervalHours;
     if (rate == null || !Number.isFinite(rate) || !hours) return { lean: 'na', text: 'n/a · no funding rate' };
     const per8h = (rate * 8) / hours;
-    const text = `${pct(per8h)} / 8h`;
+    // The rate as Binance charges it first; the 8 h figure the thresholds are read against after.
+    const text = hours === 8 ? `${pct(rate)} / 8h` : `${pct(rate)} / ${hours}h (${pct(per8h)} / 8h)`;
     // Rounded to the shown precision first, so -0.0200000001 still counts as -0.02.
     const shown = Number(per8h.toFixed(6));
     if (shown <= (params.longAt as number)) return { lean: 'long', text: `${text} · shorts pay` };

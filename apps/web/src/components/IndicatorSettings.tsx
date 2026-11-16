@@ -1,15 +1,39 @@
-import { SOURCES, cleanParams, defaultParams, type IndicatorDef, type Params } from '@scalphelper/shared';
-import { useEffect, useId, useState } from 'react';
+import { SOURCES, cleanParams, defaultParams, timeframeLabel, timeframeMs, type IndicatorDef, type InputSpec, type Params, type TimeframeId } from '@scalphelper/shared';
+import { Fragment, useEffect, useId, useState } from 'react';
 
 interface Props {
   def: IndicatorDef;
   params: Params;
+  /** The pane's timeframe, for the divergence delay text. */
+  tf?: TimeframeId;
   onApply: (params: Params) => void;
   onClose: () => void;
 }
 
+const UNITS: [ms: number, name: string][] = [
+  [86_400_000, 'day'],
+  [3_600_000, 'hour'],
+  [60_000, 'minute'],
+];
+
+/** 'on 4h: 8 hours after the pivot bar closes': how long after the pivot a mark can appear. */
+export function confirmDelayText(right: number, tf: TimeframeId): string {
+  const ms = right * timeframeMs(tf);
+  const [unit, name] = UNITS.find(([u]) => ms % u === 0) ?? UNITS[UNITS.length - 1]!;
+  const count = Math.round(ms / unit);
+  return `on ${timeframeLabel(tf)}: ${count} ${name}${count === 1 ? '' : 's'} after the pivot bar closes`;
+}
+
+/** The whole number of bars a typed value will be applied as, or null while the field is unreadable. */
+function typedBars(input: InputSpec, value: unknown): number | null {
+  if (input.type !== 'int' || value === '' || value === undefined) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(input.max ?? Infinity, Math.max(input.min ?? 1, Math.round(n)));
+}
+
 /** Settings of one indicator instance, generated from the definition's inputs. */
-export function IndicatorSettings({ def, params, onApply, onClose }: Props) {
+export function IndicatorSettings({ def, params, tf, onApply, onClose }: Props) {
   const formId = useId();
   // Numbers are kept as typed text so a field can be empty while it is being edited.
   const toDraft = (values: Params) => Object.fromEntries(def.inputs.map((input) => [input.key, values[input.key] ?? input.default])) as Record<string, string | number | boolean>;
@@ -55,34 +79,48 @@ export function IndicatorSettings({ def, params, onApply, onClose }: Props) {
         }}
       >
         <h2>{def.name}</h2>
-        {def.inputs.map((input) => {
+        {def.inputs.map((input, index) => {
           const id = `${formId}-${input.key}`;
+          const group = input.group && input.group !== def.inputs[index - 1]?.group ? input.group : null;
+          const bars = tf && input.key === 'divRight' ? typedBars(input, draft[input.key]) : null;
           return (
-            <div key={input.key} className="dialog-field">
-              <label htmlFor={id}>{input.label}</label>
-              {input.type === 'bool' ? (
-                <input id={id} type="checkbox" checked={Boolean(draft[input.key])} onChange={(e) => set(input.key, e.target.checked)} />
-              ) : input.type === 'source' ? (
-                <select id={id} value={String(draft[input.key])} onChange={(e) => set(input.key, e.target.value)}>
-                  {SOURCES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              ) : input.type === 'tf' ? null /* Task 7 renders timeframe inputs */ : (
-                <input
-                  id={id}
-                  type="number"
-                  inputMode="decimal"
-                  min={input.min}
-                  max={input.max}
-                  step={input.step ?? (input.type === 'int' ? 1 : 'any')}
-                  value={String(draft[input.key])}
-                  onChange={(e) => set(input.key, e.target.value)}
-                />
-              )}
-            </div>
+            <Fragment key={input.key}>
+              {group && <h3 className="dialog-group">{group}</h3>}
+              <div className="dialog-field">
+                <label htmlFor={id}>{input.label}</label>
+                {input.type === 'bool' ? (
+                  <input id={id} type="checkbox" checked={Boolean(draft[input.key])} onChange={(e) => set(input.key, e.target.checked)} />
+                ) : input.type === 'source' ? (
+                  <select id={id} value={String(draft[input.key])} onChange={(e) => set(input.key, e.target.value)}>
+                    {SOURCES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                ) : input.type === 'tf' ? (
+                  <select id={id} value={String(draft[input.key])} onChange={(e) => set(input.key, e.target.value)}>
+                    {input.options.map((option) => (
+                      <option key={option} value={option}>
+                        {timeframeLabel(option)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id={id}
+                    type="number"
+                    inputMode="decimal"
+                    min={input.min}
+                    max={input.max}
+                    step={input.step ?? (input.type === 'int' ? 1 : 'any')}
+                    value={String(draft[input.key])}
+                    onChange={(e) => set(input.key, e.target.value)}
+                  />
+                )}
+              </div>
+              {bars !== null && tf && <p className="dialog-help">{confirmDelayText(bars, tf)}</p>}
+            </Fragment>
           );
         })}
         <div className="dialog-actions">

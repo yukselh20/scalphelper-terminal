@@ -931,6 +931,20 @@ input:focus-visible,
   font: inherit;
   color: inherit;
 }
+.dialog-group {
+  margin: 6px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dialog-help {
+  margin: -6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+}
 .dialog-actions {
   display: flex;
   align-items: center;

@@ -70,13 +70,19 @@ const rowsShown = () => screen.getAllByRole('listitem').map((li) => li.textConte
 const header = () => screen.getByRole('heading', { level: 2 }).closest('header')!.textContent!;
 
 describe('ChecklistPanel', () => {
-  it('shows the nine default rows with their icons and texts for the active coin', () => {
+  it('shows the 15 default rows with their icons and texts for the active coin', () => {
     const { data } = setup();
     data.emit(feedFor(A));
     expect(rowsShown()).toEqual([
       '◆Volume$412M 24h · #2 of 3 · 4h bar 1.0× avg',
       '–Funding0.010 % / 8h',
+      'Funding trendn/a · loading',
+      'Long/shortn/a · loading',
+      'Top tradersn/a · loading',
+      '–Crowded side 4hno crowded side',
       'Price / OI 4hn/a · waiting for Binance limit',
+      'Exposuren/a · loading',
+      'Depthn/a · loading',
       '–Trend 4hat EMA 50 · last candle green',
       '–Trend Dat EMA 50 · last candle flat',
       '▲RSI div 4hbullish · confirmed 3 bars ago',
@@ -163,7 +169,20 @@ describe('ChecklistPanel', () => {
   it('asks checklistData for the active coin and again when the active tab changes coin', () => {
     const { store, data } = setup();
     expect(data.shows.at(-1)!.symbolId).toBe(A);
-    expect(data.shows.at(-1)!.needs.map(needKey)).toEqual(['row', 'candles:4h', 'oi:4h', 'candles:1d']);
+    expect(data.shows.at(-1)!.needs.map(needKey)).toEqual([
+      'row',
+      'candles:4h',
+      'fundingHist',
+      'candles:1m',
+      'ratio:longShort:5m',
+      'ratio:longShort:1h',
+      'ratio:topTraders:5m',
+      'ratio:topTraders:1h',
+      'oi:4h',
+      'ratio:exposure:5m',
+      'depth',
+      'candles:1d',
+    ]);
     act(() => store.getState().loadCoin(B));
     expect(data.shows.at(-1)!.symbolId).toBe(B);
   });
@@ -199,7 +218,7 @@ describe('ChecklistPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
     const saved = store.getState().file.settings.checklist!;
     expect(saved.find((r) => r.defId === 'priceOi')!.params.tf).toBe('1h');
-    expect(saved).toHaveLength(9);
+    expect(saved).toHaveLength(15);
     expect(onChange).toHaveBeenCalled();
     const needs = data.shows.at(-1)!.needs.map(needKey);
     expect(needs).toContain('candles:1h');
@@ -217,7 +236,13 @@ describe('ChecklistPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(store.getState().file.settings.checklist!.map((r) => `${r.defId}:${r.params.tf ?? ''}`)).toEqual([
       'funding:',
+      'fundingTrend:',
+      'longShort:',
+      'topTraders:',
+      'crowdedSide:4h',
       'priceOi:4h',
+      'exposure:',
+      'depth:',
       'trend:1d',
       'trend:4h',
       'rsiDiv:4h',
@@ -233,7 +258,7 @@ describe('ChecklistPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Checklist settings' }));
     await userEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     expect(store.getState().file.settings).not.toHaveProperty('checklist');
-    expect(rowsShown()).toHaveLength(9);
+    expect(rowsShown()).toHaveLength(15);
   });
 
   it('settings: Cancel and Escape change nothing', async () => {

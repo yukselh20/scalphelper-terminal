@@ -7,6 +7,7 @@ import { bullishCloses, fromCloses, randomWalk } from '../indicators/testSeries'
 import { timeframeMs, type TimeframeId } from '../timeframes';
 import type { Candle } from '../types';
 import { defaultChecklist, evaluateChecklist, getCheck } from './registry';
+import { usableRun } from './rows/fundingTrend';
 import { scaledThreshold } from './rows/priceOi';
 import { checkData, ratioSeries, symbolInfo, watchRow } from './testData';
 import type { CheckData } from './types';
@@ -216,13 +217,14 @@ describe('divergence rows', () => {
     expect(getCheck('rsiDiv')!.voteGroup!({ tf: '4h' })).toBe('div:4h');
     expect(getCheck('stochDiv')!.voteGroup!({ tf: '4h' })).toBe('div:4h');
     expect(getCheck('rsiDiv')!.voteGroup!({ tf: '1d' })).toBe('div:1d');
-    for (const id of ['volume', 'funding', 'trend', 'priceOi']) expect(getCheck(id)!.voteGroup).toBeUndefined();
+    for (const id of ['volume', 'trend', 'priceOi']) expect(getCheck(id)!.voteGroup).toBeUndefined();
   });
 
   it('evaluateChecklist copies the vote group to the evaluated row', () => {
-    const { rows } = evaluateChecklist([{ id: 'a', defId: 'rsiDiv', params: { tf: '1d' } }, { id: 'b', defId: 'funding', params: {} }], checkData());
+    const { rows } = evaluateChecklist([{ id: 'a', defId: 'rsiDiv', params: { tf: '1d' } }, { id: 'b', defId: 'funding', params: {} }, { id: 'c', defId: 'trend', params: {} }], checkData());
     expect(rows[0]!.voteGroup).toBe('div:1d');
-    expect(rows[1]).not.toHaveProperty('voteGroup');
+    expect(rows[1]!.voteGroup).toBe('crowd');
+    expect(rows[2]).not.toHaveProperty('voteGroup');
   });
 
   it('default rows: bullish RSI and Stoch divergence on 4h with everything else neutral gives one long vote and no lean', () => {
@@ -238,7 +240,13 @@ describe('divergence rows', () => {
     expect(rows.map((r) => [r.label, r.result.lean])).toEqual([
       ['Volume', 'neutral'],
       ['Funding', 'neutral'],
+      ['Funding trend', 'na'],
+      ['Long/short', 'na'],
+      ['Top traders', 'na'],
+      ['Crowded side 4h', 'neutral'],
       ['Price / OI 4h', 'na'],
+      ['Exposure', 'na'],
+      ['Depth', 'na'],
       ['Trend 4h', 'neutral'],
       ['Trend D', 'neutral'],
       ['RSI div 4h', 'long'],
@@ -269,19 +277,7 @@ describe('divergence rows', () => {
     expect(evaluate('stochDiv', checkData(), { tf: '4h' })).toEqual({ lean: 'na', text: 'n/a · loading' });
   });
 
-  it("defaultChecklist has the nine rows in the spec's order", () => {
-    expect(defaultChecklist().map((r) => [r.id, r.defId, r.params.tf ?? null])).toEqual([
-      ['default-0', 'volume', null],
-      ['default-1', 'funding', null],
-      ['default-2', 'priceOi', '4h'],
-      ['default-3', 'trend', '4h'],
-      ['default-4', 'trend', '1d'],
-      ['default-5', 'rsiDiv', '4h'],
-      ['default-6', 'rsiDiv', '1d'],
-      ['default-7', 'stochDiv', '4h'],
-      ['default-8', 'stochDiv', '1d'],
-    ]);
-  });
+  // The default rows and their order: checklist.test.ts ('defaultChecklist has the 15 rows in order').
 });
 
 /** 1h values 1..100 in percent: p20 = 20.8, p80 = 80.2 by linear interpolation. */
@@ -401,5 +397,213 @@ describe('depth', () => {
 describe('Milestone 3 rows in the registry', () => {
   it('finds the four new rows', () => {
     for (const id of ['longShort', 'topTraders', 'exposure', 'depth']) expect(getCheck(id)?.id).toBe(id);
+  });
+});
+
+/** Seven closed 4h bars moving from `from` to `to`, then the forming bar. */
+const path4h = (from: number, to: number): Candle[] =>
+  [...Array.from({ length: 7 }, (_, i) => from + ((to - from) * i) / 6), to * 3].map((c, i) => ({ t: i * 14400, o: c, h: c, l: c, c, v: 1 }));
+const crowded = (options: { rate?: number | null; hours?: number; accounts?: number | null; price?: [number, number] | null; hourly?: number[] }, params = {}) => {
+  const { rate = 0.01, hours = 8, accounts = 50, price = [100, 100], hourly = RANGE } = options;
+  return evaluate(
+    'crowdedSide',
+    checkData({
+      row: rate === null ? null : watchRow({ fundingRate: rate }),
+      symbol: symbolInfo({ fundingIntervalHours: hours }),
+      candles: price ? { '4h': path4h(price[0], price[1]) } : {},
+      ratios: accounts === null ? {} : { 'longShort:5m': ratioSeries([accounts], '5m'), 'longShort:1h': ratioSeries(hourly, '1h') },
+    }),
+    params,
+  );
+};
+
+describe('crowdedSide', () => {
+  it('crowdedSide: shorts crowded and price up against them leans long', () => {
+    expect(crowded({ rate: -0.03, accounts: 10, price: [100, 105] })).toEqual({
+      lean: 'long',
+      text: 'shorts crowded (funding −0.030 % / 8h, 10.0 % long) · price +5.0 % against them',
+    });
+  });
+
+  it('crowdedSide: longs crowded and price down against them leans short', () => {
+    expect(crowded({ rate: 0.06, accounts: 90, price: [100, 95] })).toEqual({
+      lean: 'short',
+      text: 'longs crowded (funding 0.060 % / 8h, 90.0 % long) · price −5.0 % against them',
+    });
+  });
+
+  it('crowdedSide: price moving with the crowd, or flat, is neutral', () => {
+    expect(crowded({ rate: -0.03, accounts: 10, price: [100, 95] })).toEqual({
+      lean: 'neutral',
+      text: 'shorts crowded (funding −0.030 % / 8h, 10.0 % long) · price with them',
+    });
+    // Inside the 1 % threshold at 4h: flat.
+    expect(crowded({ rate: -0.03, accounts: 10, price: [100, 100.5] })).toEqual({
+      lean: 'neutral',
+      text: 'shorts crowded (funding −0.030 % / 8h, 10.0 % long) · price flat',
+    });
+  });
+
+  it('crowdedSide: no measure naming a side is neutral', () => {
+    expect(crowded({ rate: 0.01, accounts: 50, price: [100, 105] })).toEqual({ lean: 'neutral', text: 'no crowded side' });
+  });
+
+  it('crowdedSide: one measure is enough, and the text says which', () => {
+    expect(crowded({ rate: -0.03, accounts: 50, price: [100, 105] })).toEqual({
+      lean: 'long',
+      text: 'shorts crowded (funding only: −0.030 % / 8h) · price +5.0 % against them',
+    });
+    expect(crowded({ rate: 0.01, accounts: 10, price: [100, 105] })).toEqual({
+      lean: 'long',
+      text: 'shorts crowded (accounts only: 10.0 % long) · price +5.0 % against them',
+    });
+    expect(crowded({ rate: null, accounts: 10, price: [100, 105] }).lean).toBe('long');
+    expect(crowded({ rate: -0.03, accounts: null, price: [100, 105] }).text).toBe('shorts crowded (funding only: −0.030 % / 8h) · price +5.0 % against them');
+  });
+
+  it('crowdedSide: funding and accounts naming opposite sides is neutral', () => {
+    expect(crowded({ rate: -0.03, accounts: 90, price: [100, 105] })).toEqual({ lean: 'neutral', text: 'funding and accounts disagree' });
+  });
+
+  it('crowdedSide: scales a 1h funding rate to 8 h before the thresholds', () => {
+    // −0.005 % per hour is −0.040 % per 8 h: shorts pay.
+    expect(crowded({ rate: -0.005, hours: 1, accounts: 50, price: [100, 105] }).text).toBe('shorts crowded (funding only: −0.005 % / 1h) · price +5.0 % against them');
+  });
+
+  it('crowdedSide: the price threshold scales with the timeframe', () => {
+    // 1 % at 4h is 0.5 % at 1h: a 0.8 % move is up on 1h.
+    const data = checkData({
+      row: watchRow({ fundingRate: -0.03 }),
+      symbol: symbolInfo(),
+      candles: { '1h': path4h(100, 100.8) },
+      ratios: { 'longShort:5m': ratioSeries([50], '5m'), 'longShort:1h': ratioSeries(RANGE, '1h') },
+    });
+    expect(evaluate('crowdedSide', data, { tf: '1h' }).lean).toBe('long');
+    expect(getCheck('crowdedSide')!.label(cleanParams(getCheck('crowdedSide')!, { tf: '1h' }))).toBe('Crowded side 1h');
+  });
+
+  it('crowdedSide: n/a when neither measure can be read, with the ratio’s reason', () => {
+    expect(crowded({ rate: null, accounts: null })).toEqual({ lean: 'na', text: 'n/a · loading' });
+    expect(crowded({ rate: null, accounts: 50, hourly: RANGE.slice(0, 47) })).toEqual({ lean: 'na', text: 'n/a · not enough history (47 h)' });
+    const waiting = checkData({ symbol: symbolInfo(), candles: { '4h': path4h(100, 105) }, reasons: { 'ratio:longShort:5m': 'waiting for Binance limit' } });
+    expect(evaluate('crowdedSide', waiting)).toEqual({ lean: 'na', text: 'n/a · waiting for Binance limit' });
+  });
+
+  it('crowdedSide: n/a while the candles load', () => {
+    expect(crowded({ rate: -0.03, accounts: 10, price: null })).toEqual({ lean: 'na', text: 'n/a · loading' });
+  });
+
+  it('crowdedSide: shares the crowd vote and never says buy or sell', () => {
+    const def = getCheck('crowdedSide')!;
+    expect(def.voteGroup?.(cleanParams(def, {}))).toBe('crowd');
+    for (const r of [crowded({ rate: -0.03, accounts: 10, price: [100, 105] }), crowded({ rate: 0.06, accounts: 90, price: [100, 95] })]) expect(r.text).not.toMatch(/buy|sell/i);
+  });
+});
+
+const T12 = Date.UTC(2026, 10, 17, 12);
+/** Samples one minute apart from `start`, one per rate. */
+const samples = (rates: number[], start = T12) => rates.map((rate, i) => ({ t: start + i * 60_000, rate }));
+/** Rates from `first` by the given steps. */
+const walk = (first: number, steps: number[]) => steps.reduce((out, s) => [...out, out[out.length - 1]! + s], [first]);
+const times = <T,>(count: number, value: T): T[] => Array.from({ length: count }, () => value);
+const trendOf = (rates: number[] | null, options: { hours?: number; candles?: Candle[]; start?: number } = {}, params = {}) =>
+  evaluate(
+    'fundingTrend',
+    checkData({
+      fundingHist: rates === null ? null : samples(rates, options.start),
+      row: watchRow(),
+      symbol: symbolInfo({ fundingIntervalHours: options.hours ?? 8 }),
+      candles: options.candles ? { '1m': options.candles } : {},
+    }),
+    params,
+  );
+/** 1m bars: one older bar, 15 of volume `before`, 15 of volume `last`, then the forming bar. */
+const minuteVolumes = (before: number, last: number, forming = 1e9): Candle[] =>
+  [1, ...times(15, before), ...times(15, last), forming].map((v, i) => ({ t: i * 60, o: 1, h: 1, l: 1, c: 1, v }));
+
+describe('fundingTrend', () => {
+  it('fundingTrend: a steady fall leans long, a steady rise short', () => {
+    expect(trendOf(walk(0.01, times(30, -0.002)))).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 30 min · 30 of 30 steps down' });
+    expect(trendOf(walk(0.01, times(30, 0.002)))).toEqual({ lean: 'short', text: 'rising +0.060 % / 8h over 30 min · 30 of 30 steps up' });
+  });
+
+  it('fundingTrend: the move must reach minMove', () => {
+    expect(trendOf(walk(0.01, [...times(25, -0.002), ...times(5, 0)])).lean).toBe('long');
+    const small = trendOf(walk(0.01, [...times(24, -0.002), -0.001, ...times(5, 0)]));
+    expect(small.lean).toBe('neutral');
+    expect(small.text).toContain('no steady move');
+    expect(trendOf(walk(0.01, [...times(15, -0.001), ...times(15, 0)]), {}, { minMove: 0.01 }).lean).toBe('long');
+  });
+
+  it('fundingTrend: most steps must go the same way', () => {
+    // 17 down, 13 up: 57 % < 60 %.
+    const up = (0.17 - 0.08) / 13;
+    expect(trendOf(walk(0.01, [...times(17, -0.01), ...times(13, up)])).lean).toBe('neutral');
+  });
+
+  it('fundingTrend: zero steps are left out of the share', () => {
+    expect(trendOf(walk(0.01, [...times(10, -0.006), ...times(20, 0)]))).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 30 min · 10 of 10 steps down' });
+  });
+
+  it('fundingTrend: one step over half the move is a jump, not a trend', () => {
+    expect(trendOf(walk(0.01, [-0.035, ...times(25, -0.001), ...times(4, 0)])).lean).toBe('neutral');
+  });
+
+  it('fundingTrend: the window is an input', () => {
+    expect(trendOf(walk(0.01, times(10, -0.006)), {}, { window: 10 })).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 10 min · 10 of 10 steps down' });
+  });
+
+  it('fundingTrend: a 1h-interval coin is read per 8 h', () => {
+    expect(trendOf(walk(0.001, times(30, -0.00025)), { hours: 1 })).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 30 min · 30 of 30 steps down' });
+  });
+
+  it('fundingTrend: a gap starts a new run', () => {
+    const rates = walk(0.01, times(39, -0.002));
+    const list = samples(rates).map((s, i) => (i >= rates.length - 12 ? { ...s, t: s.t + 180_000 } : s));
+    const data = checkData({ fundingHist: list, row: watchRow(), symbol: symbolInfo() });
+    expect(evaluate('fundingTrend', data)).toEqual({ lean: 'na', text: 'n/a · collecting (11 min)' });
+  });
+
+  it('fundingTrend: a run never spans a settlement', () => {
+    // 07:30 to 08:04 UTC with an 8h interval: only 08:00 to 08:04 count.
+    expect(trendOf(walk(0.01, times(34, -0.002)), { start: Date.UTC(2026, 10, 17, 7, 30) })).toEqual({ lean: 'na', text: 'n/a · collecting (4 min)' });
+  });
+
+  it('fundingTrend: collecting and loading', () => {
+    expect(trendOf([])).toEqual({ lean: 'na', text: 'n/a · collecting (0 min)' });
+    expect(trendOf(walk(0.01, times(5, -0.002)))).toEqual({ lean: 'na', text: 'n/a · collecting (5 min)' });
+    expect(trendOf(null)).toEqual({ lean: 'na', text: 'n/a · loading' });
+  });
+
+  it('fundingTrend: rising volume over the last 15 closed minutes confirms a lean', () => {
+    const falling = walk(0.01, times(30, -0.002));
+    expect(trendOf(falling, { candles: minuteVolumes(10, 20) }).text).toBe('falling −0.060 % / 8h over 30 min · 30 of 30 steps down · volume rising');
+    expect(trendOf(falling, { candles: minuteVolumes(20, 10) }).text).toBe('falling −0.060 % / 8h over 30 min · 30 of 30 steps down');
+    // The forming bar is not counted: equal closed volume is not rising.
+    expect(trendOf(falling, { candles: minuteVolumes(10, 10) }).text).not.toContain('volume rising');
+    expect(trendOf(walk(0.01, times(30, 0)), { candles: minuteVolumes(10, 20) }).text).not.toContain('volume rising');
+    expect(trendOf(falling).lean).toBe('long');
+  });
+
+  it('fundingTrend: shares the crowd vote and never says buy or sell', () => {
+    const def = getCheck('fundingTrend')!;
+    expect(def.voteGroup?.(cleanParams(def, {}))).toBe('crowd');
+    expect(def.label(cleanParams(def, {}))).toBe('Funding trend');
+    expect(trendOf(walk(0.01, times(30, -0.002)), { candles: minuteVolumes(10, 20) }).text).not.toMatch(/buy|sell/i);
+  });
+});
+
+describe('usableRun', () => {
+  it('walks back from the newest sample while samples are a minute apart in one settlement period', () => {
+    const list = samples([1, 2, 3, 4], Date.UTC(2026, 10, 17, 7, 58));
+    expect(usableRun(list, 8).map((s) => s.rate)).toEqual([3, 4]);
+    expect(usableRun([], 8)).toEqual([]);
+  });
+});
+
+describe('funding in the crowd vote', () => {
+  it('funding: votes in the crowd group', () => {
+    const def = getCheck('funding')!;
+    expect(def.voteGroup?.(cleanParams(def, {}))).toBe('crowd');
   });
 });

@@ -1,5 +1,6 @@
+import { cleanParams } from '../indicators/registry';
 import { describe, expect, it } from 'vitest';
-import { checklistNeeds, defaultChecklist, evaluateChecklist, leanOf, missing, type EvaluatedRow } from './registry';
+import { checklistNeeds, defaultChecklist, evaluateChecklist, getCheck, leanOf, missing, type EvaluatedRow } from './registry';
 import { checkData } from './testData';
 import { needKey, type CheckResult, type ChecklistRow } from './types';
 
@@ -124,5 +125,54 @@ describe('needs', () => {
       { id: 'e', defId: 'unknown', params: {} },
     ];
     expect(checklistNeeds(rows).map(needKey)).toEqual(['row', 'candles:4h', 'candles:1d']);
+  });
+});
+
+describe('crowd vote and default rows', () => {
+  const asRow = (defId: string, lean: CheckResult['lean']): EvaluatedRow => {
+    const def = getCheck(defId)!;
+    const voteGroup = def.voteGroup?.(cleanParams(def, {}));
+    return { id: defId, defId, label: defId, role: def.role, ...(voteGroup ? { voteGroup } : {}), unavailable: false, result: { lean, text: '' } };
+  };
+  const CROWD = ['funding', 'fundingTrend', 'longShort', 'topTraders', 'crowdedSide'];
+
+  it('the five crowd rows all long are one vote, not a lean', () => {
+    expect(leanOf(CROWD.map((id) => asRow(id, 'long')))).toEqual({ lean: 'none', long: 1, short: 0, neutral: 0 });
+  });
+
+  it('the crowd plus trend 4h and trend 1d long is a long lean of 3', () => {
+    const rows = [...CROWD.map((id) => asRow(id, 'long')), { ...asRow('trend', 'long'), id: 't4' }, { ...asRow('trend', 'long'), id: 't1' }];
+    expect(leanOf(rows)).toEqual({ lean: 'long', long: 3, short: 0, neutral: 0 });
+  });
+
+  it('funding long and long/short short are one neutral vote', () => {
+    expect(leanOf([asRow('funding', 'long'), asRow('longShort', 'short')])).toEqual({ lean: 'none', long: 0, short: 0, neutral: 1 });
+  });
+
+  it('defaultChecklist has the 15 rows in order', () => {
+    expect(defaultChecklist().map((r) => [r.id, r.defId, r.params])).toEqual([
+      ['default-0', 'volume', {}],
+      ['default-1', 'funding', {}],
+      ['default-2', 'fundingTrend', {}],
+      ['default-3', 'longShort', {}],
+      ['default-4', 'topTraders', {}],
+      ['default-5', 'crowdedSide', { tf: '4h' }],
+      ['default-6', 'priceOi', { tf: '4h' }],
+      ['default-7', 'exposure', {}],
+      ['default-8', 'depth', {}],
+      ['default-9', 'trend', { tf: '4h' }],
+      ['default-10', 'trend', { tf: '1d' }],
+      ['default-11', 'rsiDiv', { tf: '4h' }],
+      ['default-12', 'rsiDiv', { tf: '1d' }],
+      ['default-13', 'stochDiv', { tf: '4h' }],
+      ['default-14', 'stochDiv', { tf: '1d' }],
+    ]);
+  });
+
+  it('the default rows need each Milestone 3 data kind once', () => {
+    const keys = checklistNeeds(defaultChecklist()).map(needKey);
+    for (const key of ['ratio:longShort:5m', 'ratio:longShort:1h', 'ratio:topTraders:5m', 'ratio:topTraders:1h', 'ratio:exposure:5m', 'fundingHist', 'depth', 'candles:1m']) {
+      expect(keys.filter((k) => k === key)).toHaveLength(1);
+    }
   });
 });

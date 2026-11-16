@@ -9,6 +9,8 @@ export const funding: CheckDef = {
   id: 'funding',
   name: 'Funding',
   role: 'direction',
+  // Funding and the positioning rows measure the same thing: which side the crowd is on.
+  voteGroup: () => 'crowd',
   inputs: [
     { key: 'longAt', label: 'Leans long at or below (% / 8h)', type: 'float', default: -0.02, min: -1, max: 0, step: 0.005 },
     { key: 'shortAt', label: 'Leans short at or above (% / 8h)', type: 'float', default: 0.05, min: 0, max: 1, step: 0.005 },

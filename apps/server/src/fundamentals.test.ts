@@ -199,7 +199,7 @@ describe('FundamentalsService refresh schedule', () => {
     const { service, state } = setup();
     await service.tick();
     state.used = 7600;
-    service.want('WLDUSDT_PERP');
+    service.want(['WLDUSDT_PERP']);
     await settle();
     const before = state.calls.length;
     state.now += 31 * MIN;
@@ -210,11 +210,23 @@ describe('FundamentalsService refresh schedule', () => {
     expect(state.calls).toHaveLength(before + 1);
   });
 
+  it('refreshes both overview coins from 90 % of the cap', async () => {
+    const { service, state } = setup();
+    await service.tick();
+    state.used = 7600;
+    service.want(['WLDUSDT_PERP', 'BTCUSDT_PERP']);
+    await settle();
+    const before = state.calls.filter((c) => c.params.ids).length;
+    state.now += 31 * MIN;
+    await service.tick();
+    expect(state.calls.filter((c) => c.params.ids).slice(before)).toEqual([{ path: '/coins/markets', params: { vs_currency: 'usd', ids: 'worldcoin-wld,bitcoin' } }]);
+  });
+
   it('calls nothing at the cap', async () => {
     const { service, state } = setup();
     state.used = 8000;
     await service.tick();
-    service.want('WLDUSDT_PERP');
+    service.want(['WLDUSDT_PERP']);
     await settle();
     expect(state.calls).toHaveLength(0);
   });
@@ -224,7 +236,7 @@ describe('FundamentalsService website', () => {
   it('fetches the wanted coin’s page once and announces the record', async () => {
     const { service, state } = setup();
     await service.tick();
-    service.want('WLDUSDT_PERP');
+    service.want(['WLDUSDT_PERP']);
     await settle();
     const page = state.calls.filter((c) => c.path.startsWith('/coins/w'));
     expect(page).toEqual([
@@ -236,27 +248,37 @@ describe('FundamentalsService website', () => {
     expect(state.records.at(-1)).toMatchObject({ base: 'WLD', website: 'https://www.pepe.vip/', category: 'BNB Chain Ecosystem' });
     expect(record(service, 'WLD')).toMatchObject({ website: 'https://www.pepe.vip/', category: 'BNB Chain Ecosystem' });
     state.now += 29 * DAY;
-    service.want('WLDUSDT_PERP');
+    service.want(['WLDUSDT_PERP']);
     await settle();
     expect(state.calls.filter((c) => c.path.startsWith('/coins/w'))).toHaveLength(1);
     state.now += 2 * DAY;
-    service.want('WLDUSDT_PERP');
+    service.want(['WLDUSDT_PERP']);
     await settle();
     expect(state.calls.filter((c) => c.path.startsWith('/coins/w'))).toHaveLength(2);
+  });
+
+  it('fetches the page of each overview coin', async () => {
+    const { service, state } = setup();
+    await service.tick();
+    service.want(['WLDUSDT_PERP', 'BTCUSDT_PERP']);
+    await settle();
+    await settle();
+    expect(state.calls.filter((c) => c.path === '/coins/worldcoin-wld' || c.path === '/coins/bitcoin').map((c) => c.path)).toEqual(['/coins/worldcoin-wld', '/coins/bitcoin']);
+    expect(record(service, 'BTC')!.website).toBe('https://www.pepe.vip/');
   });
 
   it.each([['javascript:alert(1)'], [''], ['not a url']])('stores no website for a homepage of %j', async (homepage) => {
     const { service, state } = setup();
     state.homepage = [homepage];
     await service.tick();
-    service.want('WLDUSDT_PERP');
+    service.want(['WLDUSDT_PERP']);
     await settle();
     expect(record(service, 'WLD')!.website).toBeNull();
   });
 
   it('fetches a wanted coin once it is mapped', async () => {
     const { service, state } = setup();
-    service.want('BTCUSDT_PERP');
+    service.want(['BTCUSDT_PERP']);
     await settle();
     expect(state.calls).toHaveLength(0);
     await service.tick();
@@ -270,7 +292,7 @@ describe('FundamentalsService website', () => {
     await first.service.tick();
     const loaded = { ...(first.state.saved as object), siteDay: { day, count: 40 } };
     const { service, state } = setup({ load: loaded });
-    service.want('WLDUSDT_PERP');
+    service.want(['WLDUSDT_PERP']);
     await settle();
     expect(state.calls).toHaveLength(0);
   });
@@ -280,7 +302,7 @@ describe('FundamentalsService persistence', () => {
   it('saves what a new service restores, so a restart costs no call', async () => {
     const first = setup();
     await first.service.tick();
-    first.service.want('WLDUSDT_PERP');
+    first.service.want(['WLDUSDT_PERP']);
     await settle();
     const { service, state } = setup({ load: first.state.saved });
     await service.tick();

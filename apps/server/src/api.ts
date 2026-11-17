@@ -50,7 +50,7 @@ export interface ApiDeps {
   /** Spot prices for the overview coins (spotPrices.ts). */
   spot: { setCoins(ids: string[]): void; onPrice(cb: (id: string, price: number | null) => void): void };
   /** The CoinGecko table (fundamentals.ts). */
-  fundamentals: { table(): Fundamentals[]; want(symbolId: string): void; onRecord(cb: (record: Fundamentals) => void): void };
+  fundamentals: { table(): Fundamentals[]; want(symbolIds: string[]): void; onRecord(cb: (record: Fundamentals) => void): void };
   /** Per-minute funding samples (fundingSampler.ts). */
   funding: { samples(id: string): FundingSample[] };
   /** The saved workspace (workspaceStore). */
@@ -161,7 +161,7 @@ export function buildApp(deps: ApiDeps): App {
     const overview = [...new Set(views.map((v) => v.overview).filter((id): id is string => id !== null))].slice(0, OVERVIEW_CAP);
     deps.depth.setCoins(overview);
     deps.spot.setCoins(overview);
-    for (const id of overview) deps.fundamentals.want(id);
+    deps.fundamentals.want(overview);
   };
 
   /** Reads a `view` message. Unknown symbols and intervals are dropped and named; the rest applies. */

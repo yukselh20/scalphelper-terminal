@@ -111,7 +111,8 @@ export class FundamentalsService {
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
   private siteBusy = false;
-  private wanted: string | null = null;
+  /** Bases of the overview coins (at most two). */
+  private wanted: string[] = [];
   private pausedUntil = 0;
   /** Set when an override changed the map: the new ids need a refresh at once. */
   private needRefresh = false;
@@ -149,10 +150,11 @@ export class FundamentalsService {
       .map((r) => this.withSite(r));
   }
 
-  /** The overview coin: fetches its website once (kept 30 days), at most 40 a day. */
-  want(symbolId: string): void {
-    const info = this.deps.symbols.all().find((s) => s.id === symbolId);
-    this.wanted = info && info.kind === 'crypto' ? info.base : null;
+  /** The overview coins: fetches each website once (kept 30 days), at most 40 a day. */
+  want(symbolIds: string[]): void {
+    const all = this.deps.symbols.all();
+    const infos = symbolIds.map((id) => all.find((s) => s.id === id));
+    this.wanted = [...new Set(infos.filter((s) => s?.kind === 'crypto').map((s) => s!.base))];
     void this.fetchSite();
   }
 
@@ -182,10 +184,10 @@ export class FundamentalsService {
           this.state.refreshedAt = this.now();
           this.needRefresh = false;
         }
-      } else if (this.wanted) {
-        const id = this.state.map[this.wanted];
-        if (id && this.now() - this.state.wantedRefreshedAt >= REFRESH_MS) {
-          await this.refresh([id]);
+      } else if (this.wanted.length > 0) {
+        const ids = this.wanted.map((base) => this.state.map[base]).filter((id): id is string => !!id);
+        if (ids.length > 0 && this.now() - this.state.wantedRefreshedAt >= REFRESH_MS) {
+          await this.refresh(ids);
           this.state.wantedRefreshedAt = this.now();
         }
       }
@@ -348,9 +350,18 @@ export class FundamentalsService {
     }
   }
 
+  /** One page at a time, for each wanted coin in turn. */
   private async fetchSite(): Promise<void> {
-    if (this.siteBusy || !this.wanted) return;
-    const base = this.wanted;
+    if (this.siteBusy) return;
+    this.siteBusy = true;
+    try {
+      for (const base of this.wanted) await this.fetchSiteOf(base);
+    } finally {
+      this.siteBusy = false;
+    }
+  }
+
+  private async fetchSiteOf(base: string): Promise<void> {
     const id = this.state.map[base];
     if (!id) return;
     const site = this.state.sites[id];
@@ -361,7 +372,6 @@ export class FundamentalsService {
     if (this.state.siteDay.day !== today) this.state.siteDay = { day: today, count: 0 };
     if (this.state.siteDay.count >= SITES_PER_DAY) return;
     this.state.siteDay.count++;
-    this.siteBusy = true;
     try {
       const body = await this.deps.cg.get(`/coins/${encodeURIComponent(id)}`, COIN_PAGE_QUERY);
       const page = isObject(body) ? body : {};
@@ -376,7 +386,6 @@ export class FundamentalsService {
     } catch (err) {
       this.deps.log?.(`CoinGecko: ${(err as Error).message}`);
     } finally {
-      this.siteBusy = false;
       this.save();
     }
   }

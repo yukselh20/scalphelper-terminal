@@ -107,7 +107,7 @@ function setup() {
     },
     fundamentals: {
       table: () => state.table,
-      want: (id) => state.wanted.push(id),
+      want: (ids) => (state.wanted = [...ids]),
       onRecord: (cb) => (state.recordCb = cb),
     },
     funding: { samples: (id) => (id === 'BTCUSDT_PERP' ? [{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }] : []) },
@@ -793,6 +793,18 @@ describe('fundamentals', () => {
     expect(res.json()).toEqual([rec('BTC'), rec('ETH')]);
     expect(res.body).not.toContain(KEY);
     expect((await app.inject('/api/v1/health')).body).not.toContain(KEY);
+  });
+
+  it('wants both overview coins at once when two windows show different coins', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    a.client.send(JSON.stringify({ type: 'view', charts: [], fast: [], preload: [], overview: 'ETHUSDT_PERP' }));
+    await a.waitFor(() => state.wanted.includes('ETHUSDT_PERP'));
+    b.client.send(JSON.stringify({ type: 'view', charts: [], fast: [], preload: [], overview: 'BTCUSDT_PERP' }));
+    await b.waitFor(() => state.wanted.includes('BTCUSDT_PERP'));
+    expect([...state.wanted].sort()).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
   });
 
   it('asks for the website of each overview coin, and sends a new record to every window', async () => {

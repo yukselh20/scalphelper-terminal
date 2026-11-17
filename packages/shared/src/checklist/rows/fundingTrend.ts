@@ -65,6 +65,9 @@ export const fundingTrend: CheckDef = {
     const hours = data.symbol?.fundingIntervalHours;
     if (!hours) return { lean: 'na', text: 'n/a · loading' };
     const window = params.window as number;
+    // Samples are on the minute; the quiet zones leave (minutes per period − 4) of them per period.
+    const longest = (hours * HOUR - QUIET_BEFORE_MS - QUIET_AFTER_MS) / 60_000 - 2;
+    if (window > longest) return { lean: 'na', text: `n/a · window over ${longest} min for ${hours}h funding` };
     const run = usableRun(data.fundingHist!, hours);
     if (run.length < window + 1) return { lean: 'na', text: `n/a · collecting (${Math.max(0, run.length - 1)} min)` };
 

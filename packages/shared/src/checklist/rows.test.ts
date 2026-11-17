@@ -594,6 +594,13 @@ describe('fundingTrend', () => {
     expect(trendOf(before, { hours: 1, start: Date.UTC(2026, 10, 17, 9, 31) })).toEqual({ lean: 'na', text: 'n/a · collecting (27 min)' });
   });
 
+  it('fundingTrend: says so when the window cannot fit between two settlements', () => {
+    // 1h interval: 03 to 58 past the hour is 56 samples, so 55 minutes at most.
+    expect(trendOf([], { hours: 1 }, { window: 56 })).toEqual({ lean: 'na', text: 'n/a · window over 55 min for 1h funding' });
+    expect(trendOf([], { hours: 1 }, { window: 55 })).toEqual({ lean: 'na', text: 'n/a · collecting (0 min)' });
+    expect(trendOf([], { hours: 8 }, { window: 120 })).toEqual({ lean: 'na', text: 'n/a · collecting (0 min)' });
+  });
+
   it('fundingTrend: collecting and loading', () => {
     expect(trendOf([])).toEqual({ lean: 'na', text: 'n/a · collecting (0 min)' });
     expect(trendOf(walk(0.01, times(5, -0.002)))).toEqual({ lean: 'na', text: 'n/a · collecting (5 min)' });

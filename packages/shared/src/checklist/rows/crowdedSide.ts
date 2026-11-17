@@ -1,6 +1,7 @@
 import { timeframeLabel, type TimeframeId } from '../../timeframes';
 import { missing } from '../missing';
-import type { CheckDef } from '../types';
+import type { Params } from '../../indicators/types';
+import type { CheckData, CheckDef } from '../types';
 import { crowdReading, percentileOpts } from './positioning';
 import { scaledThreshold } from './priceOi';
 import { ALL_TIMEFRAMES } from './trend';
@@ -12,6 +13,47 @@ const pct3 = (value: number) => `${value < 0 ? '−' : ''}${Math.abs(value).toFi
 /** '+32.6 %', '−4.1 %'. */
 const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)} %`;
 const round6 = (value: number) => Number(value.toFixed(6));
+
+/**
+ * Which side the crowd is on, from funding (at its thresholds, per 8 h) and the long/short accounts
+ * (the Long/short row's rule: majority side, confirmed by the percentile), without price. Funding
+ * never names the side the accounts are the minority on. n/a when neither is known.
+ */
+export function crowdedSideOf(data: CheckData, params: Params): { side: Side | 'none'; text: string } | { na: string } {
+  // Funding: names a side at its thresholds, read per 8 h. Missing funding names nothing.
+  let funding: { side: Side | null; text: string } | null = null;
+  const rate = data.row?.fundingRate;
+  const hours = data.symbol?.fundingIntervalHours;
+  if (rate != null && Number.isFinite(rate) && hours) {
+    const per8h = round6((rate * 8) / hours);
+    const side = per8h <= (params.shortsPayAt as number) ? 'shorts' : per8h >= (params.longsPayAt as number) ? 'longs' : null;
+    funding = { side, text: `${pct3(rate)} / ${hours}h` };
+  }
+
+  // Accounts: the Long/short row's rule (majority side, confirmed by the percentile).
+  let accounts: { side: Side | null; majority: Side | null; text: string } | null = null;
+  let accountsWhy = 'loading';
+  const ratioAbsent = missing(data, { kind: 'ratio', ratio: 'longShort', period: '5m' }) ?? missing(data, { kind: 'ratio', ratio: 'longShort', period: '1h' });
+  if (ratioAbsent) accountsWhy = ratioAbsent.text.replace(/^n\/a · /, '');
+  else {
+    const reading = crowdReading(data.ratios['longShort:5m']!, data.ratios['longShort:1h']!, percentileOpts(params));
+    if ('na' in reading) accountsWhy = reading.na;
+    else {
+      const majority = reading.value > 50 ? 'longs' : reading.value < 50 ? 'shorts' : null;
+      accounts = { side: reading.side === 'none' ? null : reading.side, majority, text: `${reading.value.toFixed(1)} % long` };
+    }
+  }
+
+  if (!funding && !accounts) return { na: accountsWhy };
+  const fSide = funding?.side ?? null;
+  const aSide = accounts?.side ?? null;
+  const majority = accounts?.majority ?? null;
+  if ((fSide && aSide && fSide !== aSide) || (fSide && majority && fSide !== majority)) return { side: 'none', text: 'funding and accounts disagree' };
+  const crowd = fSide ?? aSide;
+  if (!crowd) return { side: 'none', text: 'no crowded side' };
+  const why = fSide && aSide ? `funding ${funding!.text}, ${accounts!.text}` : fSide ? `funding only: ${funding!.text}` : `accounts only: ${accounts!.text}`;
+  return { side: crowd, text: `${crowd} crowded (${why})` };
+}
 
 /**
  * Which side the crowd is on, from funding and from the long/short accounts, against where price
@@ -44,41 +86,10 @@ export const crowdedSide: CheckDef = {
     const candlesAbsent = missing(data, { kind: 'candles', tf });
     if (candlesAbsent) return candlesAbsent;
 
-    // Funding: names a side at its thresholds, read per 8 h. Missing funding names nothing.
-    let funding: { side: Side | null; text: string } | null = null;
-    const rate = data.row?.fundingRate;
-    const hours = data.symbol?.fundingIntervalHours;
-    if (rate != null && Number.isFinite(rate) && hours) {
-      const per8h = round6((rate * 8) / hours);
-      const side = per8h <= (params.shortsPayAt as number) ? 'shorts' : per8h >= (params.longsPayAt as number) ? 'longs' : null;
-      funding = { side, text: `${pct3(rate)} / ${hours}h` };
-    }
-
-    // Accounts: the Long/short row's rule (majority side, confirmed by the percentile).
-    let accounts: { side: Side | null; majority: Side | null; text: string } | null = null;
-    let accountsWhy = 'loading';
-    const ratioAbsent = missing(data, { kind: 'ratio', ratio: 'longShort', period: '5m' }) ?? missing(data, { kind: 'ratio', ratio: 'longShort', period: '1h' });
-    if (ratioAbsent) accountsWhy = ratioAbsent.text.replace(/^n\/a · /, '');
-    else {
-      const reading = crowdReading(data.ratios['longShort:5m']!, data.ratios['longShort:1h']!, percentileOpts(params));
-      if ('na' in reading) accountsWhy = reading.na;
-      else {
-        const majority = reading.value > 50 ? 'longs' : reading.value < 50 ? 'shorts' : null;
-        accounts = { side: reading.side === 'none' ? null : reading.side, majority, text: `${reading.value.toFixed(1)} % long` };
-      }
-    }
-
-    if (!funding && !accounts) return { lean: 'na', text: `n/a · ${accountsWhy}` };
-    const fSide = funding?.side ?? null;
-    const aSide = accounts?.side ?? null;
-    // Funding never names the side the accounts are the minority on.
-    const majority = accounts?.majority ?? null;
-    if ((fSide && aSide && fSide !== aSide) || (fSide && majority && fSide !== majority)) return { lean: 'neutral', text: 'funding and accounts disagree' };
-    const crowd = fSide ?? aSide;
-    if (!crowd) return { lean: 'neutral', text: 'no crowded side' };
-    const why =
-      fSide && aSide ? `funding ${funding!.text}, ${accounts!.text}` : fSide ? `funding only: ${funding!.text}` : `accounts only: ${accounts!.text}`;
-    const head = `${crowd} crowded (${why})`;
+    const crowd = crowdedSideOf(data, params);
+    if ('na' in crowd) return { lean: 'na', text: `n/a · ${crowd.na}` };
+    if (crowd.side === 'none') return { lean: 'neutral', text: crowd.text };
+    const head = crowd.text;
 
     const closed = data.candles[tf]!.slice(0, -1);
     const bars = params.bars as number;
@@ -89,8 +100,8 @@ export const crowdedSide: CheckDef = {
     const change = (end.c / start.c - 1) * 100;
     const at = scaledThreshold(params.priceAt4h as number, tf);
     const move = change > at ? 'up' : change < -at ? 'down' : 'flat';
-    if (crowd === 'shorts' && move === 'up') return { lean: 'long', text: `${head} · price ${signed(change)} against them` };
-    if (crowd === 'longs' && move === 'down') return { lean: 'short', text: `${head} · price ${signed(change)} against them` };
+    if (crowd.side === 'shorts' && move === 'up') return { lean: 'long', text: `${head} · price ${signed(change)} against them` };
+    if (crowd.side === 'longs' && move === 'down') return { lean: 'short', text: `${head} · price ${signed(change)} against them` };
     return { lean: 'neutral', text: `${head} · price ${move === 'flat' ? 'flat' : 'with them'}` };
   },
 };

@@ -7,6 +7,7 @@ import { bullishCloses, fromCloses, randomWalk } from '../indicators/testSeries'
 import { timeframeMs, type TimeframeId } from '../timeframes';
 import type { Candle } from '../types';
 import { defaultChecklist, evaluateChecklist, getCheck } from './registry';
+import { crowdedSideOf } from './rows/crowdedSide';
 import { fundingText } from './rows/funding';
 import { usableRun } from './rows/fundingTrend';
 import { scaledThreshold } from './rows/priceOi';
@@ -446,6 +447,27 @@ const crowded = (options: { rate?: number | null; hours?: number; accounts?: num
     params,
   );
 };
+
+describe('crowdedSideOf', () => {
+  const params = () => cleanParams(getCheck('crowdedSide')!, {});
+  const data = (rate: number | null, accounts: number | null) =>
+    checkData({
+      row: rate === null ? null : watchRow({ fundingRate: rate }),
+      symbol: symbolInfo(),
+      ratios: accounts === null ? {} : { 'longShort:5m': ratioSeries([accounts], '5m'), 'longShort:1h': ratioSeries(RANGE, '1h') },
+    });
+
+  it('names the crowded side without needing candles', () => {
+    expect(crowdedSideOf(data(-0.03, 50), params())).toEqual({ side: 'shorts', text: 'shorts crowded (funding only: −0.030 % / 8h)' });
+    expect(crowdedSideOf(data(0.06, 90), params())).toEqual({ side: 'longs', text: 'longs crowded (funding 0.060 % / 8h, 90.0 % long)' });
+  });
+
+  it('none when nothing names a side or the measures disagree; n/a without funding and accounts', () => {
+    expect(crowdedSideOf(data(0.01, 50), params())).toEqual({ side: 'none', text: 'no crowded side' });
+    expect(crowdedSideOf(data(-0.03, 90), params())).toEqual({ side: 'none', text: 'funding and accounts disagree' });
+    expect(crowdedSideOf(data(null, null), params())).toEqual({ na: 'loading' });
+  });
+});
 
 describe('crowdedSide', () => {
   it('crowdedSide: shorts crowded and price up against them leans long', () => {

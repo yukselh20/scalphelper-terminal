@@ -1,0 +1,1736 @@
+[
+ {
+  "buySellRatio": "1.4269",
+  "sellVol": "900.9820",
+  "buyVol": "1285.6380",
+  "timestamp": 1794783600000
+ },
+ {
+  "buySellRatio": "0.6541",
+  "sellVol": "543.5160",
+  "buyVol": "355.5340",
+  "timestamp": 1794783900000
+ },
+ {
+  "buySellRatio": "0.7268",
+  "sellVol": "363.7880",
+  "buyVol": "264.4040",
+  "timestamp": 1794784200000
+ },
+ {
+  "buySellRatio": "0.6248",
+  "sellVol": "852.9800",
+  "buyVol": "532.9810",
+  "timestamp": 1794784500000
+ },
+ {
+  "buySellRatio": "1.7191",
+  "sellVol": "181.5920",
+  "buyVol": "312.1690",
+  "timestamp": 1794784800000
+ },
+ {
+  "buySellRatio": "1.0289",
+  "sellVol": "165.9660",
+  "buyVol": "170.7580",
+  "timestamp": 1794785100000
+ },
+ {
+  "buySellRatio": "0.7774",
+  "sellVol": "194.4290",
+  "buyVol": "151.1540",
+  "timestamp": 1794785400000
+ },
+ {
+  "buySellRatio": "1.7386",
+  "sellVol": "603.4060",
+  "buyVol": "1049.0770",
+  "timestamp": 1794785700000
+ },
+ {
+  "buySellRatio": "0.6749",
+  "sellVol": "246.9510",
+  "buyVol": "166.6780",
+  "timestamp": 1794786000000
+ },
+ {
+  "buySellRatio": "0.9890",
+  "sellVol": "124.5000",
+  "buyVol": "123.1330",
+  "timestamp": 1794786300000
+ },
+ {
+  "buySellRatio": "0.4493",
+  "sellVol": "301.7780",
+  "buyVol": "135.6000",
+  "timestamp": 1794786600000
+ },
+ {
+  "buySellRatio": "1.1191",
+  "sellVol": "149.9610",
+  "buyVol": "167.8170",
+  "timestamp": 1794786900000
+ },
+ {
+  "buySellRatio": "0.7660",
+  "sellVol": "392.6210",
+  "buyVol": "300.7380",
+  "timestamp": 1794787200000
+ },
+ {
+  "buySellRatio": "0.8377",
+  "sellVol": "203.3410",
+  "buyVol": "170.3330",
+  "timestamp": 1794787500000
+ },
+ {
+  "buySellRatio": "0.9292",
+  "sellVol": "184.8860",
+  "buyVol": "171.7990",
+  "timestamp": 1794787800000
+ },
+ {
+  "buySellRatio": "1.0258",
+  "sellVol": "209.3750",
+  "buyVol": "214.7850",
+  "timestamp": 1794788100000
+ },
+ {
+  "buySellRatio": "1.1215",
+  "sellVol": "109.5170",
+  "buyVol": "122.8240",
+  "timestamp": 1794788400000
+ },
+ {
+  "buySellRatio": "1.2145",
+  "sellVol": "385.2390",
+  "buyVol": "467.8720",
+  "timestamp": 1794788700000
+ },
+ {
+  "buySellRatio": "0.9124",
+  "sellVol": "208.1160",
+  "buyVol": "189.8850",
+  "timestamp": 1794789000000
+ },
+ {
+  "buySellRatio": "0.5467",
+  "sellVol": "348.3790",
+  "buyVol": "190.4550",
+  "timestamp": 1794789300000
+ },
+ {
+  "buySellRatio": "1.0250",
+  "sellVol": "579.1240",
+  "buyVol": "593.5900",
+  "timestamp": 1794789600000
+ },
+ {
+  "buySellRatio": "1.0349",
+  "sellVol": "304.7570",
+  "buyVol": "315.3990",
+  "timestamp": 1794789900000
+ },
+ {
+  "buySellRatio": "1.6478",
+  "sellVol": "144.1590",
+  "buyVol": "237.5410",
+  "timestamp": 1794790200000
+ },
+ {
+  "buySellRatio": "1.0765",
+  "sellVol": "113.3730",
+  "buyVol": "122.0510",
+  "timestamp": 1794790500000
+ },
+ {
+  "buySellRatio": "0.8382",
+  "sellVol": "288.7150",
+  "buyVol": "242.0060",
+  "timestamp": 1794790800000
+ },
+ {
+  "buySellRatio": "0.8999",
+  "sellVol": "232.6560",
+  "buyVol": "209.3670",
+  "timestamp": 1794791100000
+ },
+ {
+  "buySellRatio": "0.6866",
+  "sellVol": "254.9880",
+  "buyVol": "175.0840",
+  "timestamp": 1794791400000
+ },
+ {
+  "buySellRatio": "1.5205",
+  "sellVol": "174.8080",
+  "buyVol": "265.7890",
+  "timestamp": 1794791700000
+ },
+ {
+  "buySellRatio": "0.6456",
+  "sellVol": "297.7970",
+  "buyVol": "192.2430",
+  "timestamp": 1794792000000
+ },
+ {
+  "buySellRatio": "0.9910",
+  "sellVol": "223.1940",
+  "buyVol": "221.1770",
+  "timestamp": 1794792300000
+ },
+ {
+  "buySellRatio": "0.9916",
+  "sellVol": "205.4630",
+  "buyVol": "203.7380",
+  "timestamp": 1794792600000
+ },
+ {
+  "buySellRatio": "1.6604",
+  "sellVol": "116.3760",
+  "buyVol": "193.2290",
+  "timestamp": 1794792900000
+ },
+ {
+  "buySellRatio": "0.6709",
+  "sellVol": "176.5310",
+  "buyVol": "118.4310",
+  "timestamp": 1794793200000
+ },
+ {
+  "buySellRatio": "0.8463",
+  "sellVol": "164.1180",
+  "buyVol": "138.9010",
+  "timestamp": 1794793500000
+ },
+ {
+  "buySellRatio": "0.4328",
+  "sellVol": "168.3000",
+  "buyVol": "72.8330",
+  "timestamp": 1794793800000
+ },
+ {
+  "buySellRatio": "0.4329",
+  "sellVol": "626.8690",
+  "buyVol": "271.3970",
+  "timestamp": 1794794100000
+ },
+ {
+  "buySellRatio": "0.8622",
+  "sellVol": "449.0560",
+  "buyVol": "387.1540",
+  "timestamp": 1794794400000
+ },
+ {
+  "buySellRatio": "1.7966",
+  "sellVol": "176.2690",
+  "buyVol": "316.6890",
+  "timestamp": 1794794700000
+ },
+ {
+  "buySellRatio": "1.0021",
+  "sellVol": "249.7850",
+  "buyVol": "250.3000",
+  "timestamp": 1794795000000
+ },
+ {
+  "buySellRatio": "1.7845",
+  "sellVol": "246.4260",
+  "buyVol": "439.7500",
+  "timestamp": 1794795300000
+ },
+ {
+  "buySellRatio": "1.3029",
+  "sellVol": "369.4100",
+  "buyVol": "481.3170",
+  "timestamp": 1794795600000
+ },
+ {
+  "buySellRatio": "1.3378",
+  "sellVol": "487.9730",
+  "buyVol": "652.7890",
+  "timestamp": 1794795900000
+ },
+ {
+  "buySellRatio": "0.6979",
+  "sellVol": "333.7480",
+  "buyVol": "232.9190",
+  "timestamp": 1794796200000
+ },
+ {
+  "buySellRatio": "1.4601",
+  "sellVol": "292.2980",
+  "buyVol": "426.7720",
+  "timestamp": 1794796500000
+ },
+ {
+  "buySellRatio": "0.4733",
+  "sellVol": "481.5660",
+  "buyVol": "227.9160",
+  "timestamp": 1794796800000
+ },
+ {
+  "buySellRatio": "1.3793",
+  "sellVol": "173.1860",
+  "buyVol": "238.8760",
+  "timestamp": 1794797100000
+ },
+ {
+  "buySellRatio": "0.3890",
+  "sellVol": "437.9200",
+  "buyVol": "170.3580",
+  "timestamp": 1794797400000
+ },
+ {
+  "buySellRatio": "2.7660",
+  "sellVol": "158.4960",
+  "buyVol": "438.3970",
+  "timestamp": 1794797700000
+ },
+ {
+  "buySellRatio": "0.9099",
+  "sellVol": "171.0810",
+  "buyVol": "155.6650",
+  "timestamp": 1794798000000
+ },
+ {
+  "buySellRatio": "0.7090",
+  "sellVol": "126.4900",
+  "buyVol": "89.6820",
+  "timestamp": 1794798300000
+ },
+ {
+  "buySellRatio": "1.6441",
+  "sellVol": "132.1870",
+  "buyVol": "217.3350",
+  "timestamp": 1794798600000
+ },
+ {
+  "buySellRatio": "0.5054",
+  "sellVol": "125.9250",
+  "buyVol": "63.6400",
+  "timestamp": 1794798900000
+ },
+ {
+  "buySellRatio": "1.2230",
+  "sellVol": "94.8600",
+  "buyVol": "116.0160",
+  "timestamp": 1794799200000
+ },
+ {
+  "buySellRatio": "0.7445",
+  "sellVol": "118.9990",
+  "buyVol": "88.5900",
+  "timestamp": 1794799500000
+ },
+ {
+  "buySellRatio": "0.4315",
+  "sellVol": "346.6780",
+  "buyVol": "149.6000",
+  "timestamp": 1794799800000
+ },
+ {
+  "buySellRatio": "0.5147",
+  "sellVol": "272.2230",
+  "buyVol": "140.1040",
+  "timestamp": 1794800100000
+ },
+ {
+  "buySellRatio": "0.9979",
+  "sellVol": "157.0520",
+  "buyVol": "156.7220",
+  "timestamp": 1794800400000
+ },
+ {
+  "buySellRatio": "1.0141",
+  "sellVol": "188.7190",
+  "buyVol": "191.3790",
+  "timestamp": 1794800700000
+ },
+ {
+  "buySellRatio": "1.4513",
+  "sellVol": "119.9510",
+  "buyVol": "174.0890",
+  "timestamp": 1794801000000
+ },
+ {
+  "buySellRatio": "1.4459",
+  "sellVol": "163.9580",
+  "buyVol": "237.0730",
+  "timestamp": 1794801300000
+ },
+ {
+  "buySellRatio": "0.6323",
+  "sellVol": "233.2340",
+  "buyVol": "147.4820",
+  "timestamp": 1794801600000
+ },
+ {
+  "buySellRatio": "0.5773",
+  "sellVol": "397.2070",
+  "buyVol": "229.2890",
+  "timestamp": 1794801900000
+ },
+ {
+  "buySellRatio": "1.1731",
+  "sellVol": "182.8440",
+  "buyVol": "214.4940",
+  "timestamp": 1794802200000
+ },
+ {
+  "buySellRatio": "0.9377",
+  "sellVol": "74.5820",
+  "buyVol": "69.9360",
+  "timestamp": 1794802500000
+ },
+ {
+  "buySellRatio": "1.9316",
+  "sellVol": "117.8580",
+  "buyVol": "227.6560",
+  "timestamp": 1794802800000
+ },
+ {
+  "buySellRatio": "0.4630",
+  "sellVol": "176.5460",
+  "buyVol": "81.7490",
+  "timestamp": 1794803100000
+ },
+ {
+  "buySellRatio": "0.3848",
+  "sellVol": "179.7500",
+  "buyVol": "69.1710",
+  "timestamp": 1794803400000
+ },
+ {
+  "buySellRatio": "0.9690",
+  "sellVol": "57.8610",
+  "buyVol": "56.0660",
+  "timestamp": 1794803700000
+ },
+ {
+  "buySellRatio": "0.6216",
+  "sellVol": "151.5750",
+  "buyVol": "94.2200",
+  "timestamp": 1794804000000
+ },
+ {
+  "buySellRatio": "0.4640",
+  "sellVol": "227.8480",
+  "buyVol": "105.7130",
+  "timestamp": 1794804300000
+ },
+ {
+  "buySellRatio": "0.7752",
+  "sellVol": "151.2220",
+  "buyVol": "117.2270",
+  "timestamp": 1794804600000
+ },
+ {
+  "buySellRatio": "0.7534",
+  "sellVol": "84.7000",
+  "buyVol": "63.8100",
+  "timestamp": 1794804900000
+ },
+ {
+  "buySellRatio": "0.7796",
+  "sellVol": "513.0230",
+  "buyVol": "399.9310",
+  "timestamp": 1794805200000
+ },
+ {
+  "buySellRatio": "1.1488",
+  "sellVol": "201.7140",
+  "buyVol": "231.7330",
+  "timestamp": 1794805500000
+ },
+ {
+  "buySellRatio": "0.7054",
+  "sellVol": "231.3390",
+  "buyVol": "163.1850",
+  "timestamp": 1794805800000
+ },
+ {
+  "buySellRatio": "2.6835",
+  "sellVol": "128.6800",
+  "buyVol": "345.3160",
+  "timestamp": 1794806100000
+ },
+ {
+  "buySellRatio": "1.0844",
+  "sellVol": "180.5330",
+  "buyVol": "195.7680",
+  "timestamp": 1794806400000
+ },
+ {
+  "buySellRatio": "0.8064",
+  "sellVol": "106.8410",
+  "buyVol": "86.1560",
+  "timestamp": 1794806700000
+ },
+ {
+  "buySellRatio": "0.6667",
+  "sellVol": "377.7040",
+  "buyVol": "251.7980",
+  "timestamp": 1794807000000
+ },
+ {
+  "buySellRatio": "0.6257",
+  "sellVol": "221.4210",
+  "buyVol": "138.5390",
+  "timestamp": 1794807300000
+ },
+ {
+  "buySellRatio": "0.7549",
+  "sellVol": "244.1750",
+  "buyVol": "184.3390",
+  "timestamp": 1794807600000
+ },
+ {
+  "buySellRatio": "0.4585",
+  "sellVol": "272.5840",
+  "buyVol": "124.9780",
+  "timestamp": 1794807900000
+ },
+ {
+  "buySellRatio": "0.3610",
+  "sellVol": "1582.9360",
+  "buyVol": "571.3760",
+  "timestamp": 1794808200000
+ },
+ {
+  "buySellRatio": "0.5867",
+  "sellVol": "742.7030",
+  "buyVol": "435.7380",
+  "timestamp": 1794808500000
+ },
+ {
+  "buySellRatio": "1.0132",
+  "sellVol": "379.9610",
+  "buyVol": "384.9650",
+  "timestamp": 1794808800000
+ },
+ {
+  "buySellRatio": "0.6671",
+  "sellVol": "320.7400",
+  "buyVol": "213.9520",
+  "timestamp": 1794809100000
+ },
+ {
+  "buySellRatio": "1.3076",
+  "sellVol": "360.9340",
+  "buyVol": "471.9650",
+  "timestamp": 1794809400000
+ },
+ {
+  "buySellRatio": "0.8976",
+  "sellVol": "271.8020",
+  "buyVol": "243.9780",
+  "timestamp": 1794809700000
+ },
+ {
+  "buySellRatio": "0.9705",
+  "sellVol": "161.7780",
+  "buyVol": "156.9990",
+  "timestamp": 1794810000000
+ },
+ {
+  "buySellRatio": "0.9302",
+  "sellVol": "195.5850",
+  "buyVol": "181.9380",
+  "timestamp": 1794810300000
+ },
+ {
+  "buySellRatio": "1.9233",
+  "sellVol": "377.6160",
+  "buyVol": "726.2830",
+  "timestamp": 1794810600000
+ },
+ {
+  "buySellRatio": "0.5037",
+  "sellVol": "299.6560",
+  "buyVol": "150.9220",
+  "timestamp": 1794810900000
+ },
+ {
+  "buySellRatio": "0.5665",
+  "sellVol": "139.8970",
+  "buyVol": "79.2490",
+  "timestamp": 1794811200000
+ },
+ {
+  "buySellRatio": "1.0253",
+  "sellVol": "145.4730",
+  "buyVol": "149.1520",
+  "timestamp": 1794811500000
+ },
+ {
+  "buySellRatio": "2.0252",
+  "sellVol": "83.8380",
+  "buyVol": "169.7890",
+  "timestamp": 1794811800000
+ },
+ {
+  "buySellRatio": "1.4724",
+  "sellVol": "170.4230",
+  "buyVol": "250.9340",
+  "timestamp": 1794812100000
+ },
+ {
+  "buySellRatio": "1.4723",
+  "sellVol": "269.5660",
+  "buyVol": "396.8780",
+  "timestamp": 1794812400000
+ },
+ {
+  "buySellRatio": "0.4503",
+  "sellVol": "334.7600",
+  "buyVol": "150.7420",
+  "timestamp": 1794812700000
+ },
+ {
+  "buySellRatio": "0.4567",
+  "sellVol": "427.2740",
+  "buyVol": "195.1220",
+  "timestamp": 1794813000000
+ },
+ {
+  "buySellRatio": "0.8998",
+  "sellVol": "261.0170",
+  "buyVol": "234.8720",
+  "timestamp": 1794813300000
+ },
+ {
+  "buySellRatio": "1.2786",
+  "sellVol": "232.1010",
+  "buyVol": "296.7530",
+  "timestamp": 1794813600000
+ },
+ {
+  "buySellRatio": "1.4599",
+  "sellVol": "261.9220",
+  "buyVol": "382.3840",
+  "timestamp": 1794813900000
+ },
+ {
+  "buySellRatio": "2.2904",
+  "sellVol": "325.9810",
+  "buyVol": "746.6190",
+  "timestamp": 1794814200000
+ },
+ {
+  "buySellRatio": "0.8561",
+  "sellVol": "311.8010",
+  "buyVol": "266.9470",
+  "timestamp": 1794814500000
+ },
+ {
+  "buySellRatio": "1.2594",
+  "sellVol": "413.1610",
+  "buyVol": "520.3370",
+  "timestamp": 1794814800000
+ },
+ {
+  "buySellRatio": "0.9083",
+  "sellVol": "231.3590",
+  "buyVol": "210.1390",
+  "timestamp": 1794815100000
+ },
+ {
+  "buySellRatio": "1.2983",
+  "sellVol": "159.6130",
+  "buyVol": "207.2320",
+  "timestamp": 1794815400000
+ },
+ {
+  "buySellRatio": "0.5048",
+  "sellVol": "319.5290",
+  "buyVol": "161.2890",
+  "timestamp": 1794815700000
+ },
+ {
+  "buySellRatio": "0.3221",
+  "sellVol": "712.6130",
+  "buyVol": "229.5480",
+  "timestamp": 1794816000000
+ },
+ {
+  "buySellRatio": "1.0300",
+  "sellVol": "384.1570",
+  "buyVol": "395.7000",
+  "timestamp": 1794816300000
+ },
+ {
+  "buySellRatio": "0.8466",
+  "sellVol": "254.0900",
+  "buyVol": "215.1000",
+  "timestamp": 1794816600000
+ },
+ {
+  "buySellRatio": "0.4146",
+  "sellVol": "873.3770",
+  "buyVol": "362.1210",
+  "timestamp": 1794816900000
+ },
+ {
+  "buySellRatio": "1.5591",
+  "sellVol": "162.8730",
+  "buyVol": "253.9430",
+  "timestamp": 1794817200000
+ },
+ {
+  "buySellRatio": "0.6319",
+  "sellVol": "880.4890",
+  "buyVol": "556.3530",
+  "timestamp": 1794817500000
+ },
+ {
+  "buySellRatio": "0.7663",
+  "sellVol": "185.3190",
+  "buyVol": "142.0100",
+  "timestamp": 1794817800000
+ },
+ {
+  "buySellRatio": "0.9479",
+  "sellVol": "148.4340",
+  "buyVol": "140.7040",
+  "timestamp": 1794818100000
+ },
+ {
+  "buySellRatio": "1.3469",
+  "sellVol": "83.5450",
+  "buyVol": "112.5270",
+  "timestamp": 1794818400000
+ },
+ {
+  "buySellRatio": "1.2784",
+  "sellVol": "120.1510",
+  "buyVol": "153.5970",
+  "timestamp": 1794818700000
+ },
+ {
+  "buySellRatio": "0.5609",
+  "sellVol": "310.8550",
+  "buyVol": "174.3490",
+  "timestamp": 1794819000000
+ },
+ {
+  "buySellRatio": "0.8732",
+  "sellVol": "247.5080",
+  "buyVol": "216.1290",
+  "timestamp": 1794819300000
+ },
+ {
+  "buySellRatio": "1.8428",
+  "sellVol": "809.1950",
+  "buyVol": "1491.1900",
+  "timestamp": 1794819600000
+ },
+ {
+  "buySellRatio": "0.9777",
+  "sellVol": "342.3500",
+  "buyVol": "334.7150",
+  "timestamp": 1794819900000
+ },
+ {
+  "buySellRatio": "0.3728",
+  "sellVol": "1114.4030",
+  "buyVol": "415.4610",
+  "timestamp": 1794820200000
+ },
+ {
+  "buySellRatio": "0.8543",
+  "sellVol": "676.5890",
+  "buyVol": "577.9860",
+  "timestamp": 1794820500000
+ },
+ {
+  "buySellRatio": "2.2547",
+  "sellVol": "148.6530",
+  "buyVol": "335.1730",
+  "timestamp": 1794820800000
+ },
+ {
+  "buySellRatio": "1.1099",
+  "sellVol": "298.4220",
+  "buyVol": "331.2100",
+  "timestamp": 1794821100000
+ },
+ {
+  "buySellRatio": "1.4596",
+  "sellVol": "161.2280",
+  "buyVol": "235.3330",
+  "timestamp": 1794821400000
+ },
+ {
+  "buySellRatio": "0.6955",
+  "sellVol": "179.8240",
+  "buyVol": "125.0740",
+  "timestamp": 1794821700000
+ },
+ {
+  "buySellRatio": "1.2020",
+  "sellVol": "180.4900",
+  "buyVol": "216.9480",
+  "timestamp": 1794822000000
+ },
+ {
+  "buySellRatio": "0.8403",
+  "sellVol": "192.8760",
+  "buyVol": "162.0790",
+  "timestamp": 1794822300000
+ },
+ {
+  "buySellRatio": "1.0837",
+  "sellVol": "180.4100",
+  "buyVol": "195.5190",
+  "timestamp": 1794822600000
+ },
+ {
+  "buySellRatio": "0.5495",
+  "sellVol": "269.4980",
+  "buyVol": "148.0920",
+  "timestamp": 1794822900000
+ },
+ {
+  "buySellRatio": "1.1551",
+  "sellVol": "160.9750",
+  "buyVol": "185.9370",
+  "timestamp": 1794823200000
+ },
+ {
+  "buySellRatio": "0.8294",
+  "sellVol": "187.5220",
+  "buyVol": "155.5330",
+  "timestamp": 1794823500000
+ },
+ {
+  "buySellRatio": "1.6326",
+  "sellVol": "136.6480",
+  "buyVol": "223.0880",
+  "timestamp": 1794823800000
+ },
+ {
+  "buySellRatio": "0.8869",
+  "sellVol": "172.9170",
+  "buyVol": "153.3570",
+  "timestamp": 1794824100000
+ },
+ {
+  "buySellRatio": "1.0766",
+  "sellVol": "151.5900",
+  "buyVol": "163.2040",
+  "timestamp": 1794824400000
+ },
+ {
+  "buySellRatio": "1.4564",
+  "sellVol": "298.8300",
+  "buyVol": "435.2210",
+  "timestamp": 1794824700000
+ },
+ {
+  "buySellRatio": "0.6158",
+  "sellVol": "178.8960",
+  "buyVol": "110.1650",
+  "timestamp": 1794825000000
+ },
+ {
+  "buySellRatio": "1.0544",
+  "sellVol": "145.2700",
+  "buyVol": "153.1690",
+  "timestamp": 1794825300000
+ },
+ {
+  "buySellRatio": "0.6382",
+  "sellVol": "140.0850",
+  "buyVol": "89.3970",
+  "timestamp": 1794825600000
+ },
+ {
+  "buySellRatio": "0.7493",
+  "sellVol": "136.6800",
+  "buyVol": "102.4120",
+  "timestamp": 1794825900000
+ },
+ {
+  "buySellRatio": "0.7742",
+  "sellVol": "197.4020",
+  "buyVol": "152.8210",
+  "timestamp": 1794826200000
+ },
+ {
+  "buySellRatio": "1.5223",
+  "sellVol": "61.1280",
+  "buyVol": "93.0540",
+  "timestamp": 1794826500000
+ },
+ {
+  "buySellRatio": "0.9668",
+  "sellVol": "279.5100",
+  "buyVol": "270.2280",
+  "timestamp": 1794826800000
+ },
+ {
+  "buySellRatio": "1.0931",
+  "sellVol": "286.3380",
+  "buyVol": "312.9870",
+  "timestamp": 1794827100000
+ },
+ {
+  "buySellRatio": "0.5479",
+  "sellVol": "167.5210",
+  "buyVol": "91.7810",
+  "timestamp": 1794827400000
+ },
+ {
+  "buySellRatio": "1.8076",
+  "sellVol": "235.8480",
+  "buyVol": "426.3270",
+  "timestamp": 1794827700000
+ },
+ {
+  "buySellRatio": "0.9078",
+  "sellVol": "156.9130",
+  "buyVol": "142.4410",
+  "timestamp": 1794828000000
+ },
+ {
+  "buySellRatio": "0.6688",
+  "sellVol": "154.3410",
+  "buyVol": "103.2210",
+  "timestamp": 1794828300000
+ },
+ {
+  "buySellRatio": "1.2438",
+  "sellVol": "134.8190",
+  "buyVol": "167.6890",
+  "timestamp": 1794828600000
+ },
+ {
+  "buySellRatio": "1.2597",
+  "sellVol": "134.4130",
+  "buyVol": "169.3250",
+  "timestamp": 1794828900000
+ },
+ {
+  "buySellRatio": "0.6784",
+  "sellVol": "256.6080",
+  "buyVol": "174.0890",
+  "timestamp": 1794829200000
+ },
+ {
+  "buySellRatio": "0.7735",
+  "sellVol": "317.2890",
+  "buyVol": "245.4220",
+  "timestamp": 1794829500000
+ },
+ {
+  "buySellRatio": "0.7620",
+  "sellVol": "245.9070",
+  "buyVol": "187.3710",
+  "timestamp": 1794829800000
+ },
+ {
+  "buySellRatio": "0.5164",
+  "sellVol": "189.0120",
+  "buyVol": "97.5980",
+  "timestamp": 1794830100000
+ },
+ {
+  "buySellRatio": "0.8000",
+  "sellVol": "477.5180",
+  "buyVol": "382.0130",
+  "timestamp": 1794830400000
+ },
+ {
+  "buySellRatio": "0.6900",
+  "sellVol": "635.7120",
+  "buyVol": "438.6640",
+  "timestamp": 1794830700000
+ },
+ {
+  "buySellRatio": "0.7978",
+  "sellVol": "1222.8860",
+  "buyVol": "975.6680",
+  "timestamp": 1794831000000
+ },
+ {
+  "buySellRatio": "1.3728",
+  "sellVol": "425.8550",
+  "buyVol": "584.6180",
+  "timestamp": 1794831300000
+ },
+ {
+  "buySellRatio": "1.0332",
+  "sellVol": "443.2540",
+  "buyVol": "457.9720",
+  "timestamp": 1794831600000
+ },
+ {
+  "buySellRatio": "0.6279",
+  "sellVol": "542.3230",
+  "buyVol": "340.5020",
+  "timestamp": 1794831900000
+ },
+ {
+  "buySellRatio": "1.6417",
+  "sellVol": "310.1040",
+  "buyVol": "509.0880",
+  "timestamp": 1794832200000
+ },
+ {
+  "buySellRatio": "1.4033",
+  "sellVol": "289.4320",
+  "buyVol": "406.1460",
+  "timestamp": 1794832500000
+ },
+ {
+  "buySellRatio": "2.1944",
+  "sellVol": "361.7170",
+  "buyVol": "793.7500",
+  "timestamp": 1794832800000
+ },
+ {
+  "buySellRatio": "0.5403",
+  "sellVol": "844.6720",
+  "buyVol": "456.3480",
+  "timestamp": 1794833100000
+ },
+ {
+  "buySellRatio": "0.5629",
+  "sellVol": "664.0050",
+  "buyVol": "373.7960",
+  "timestamp": 1794833400000
+ },
+ {
+  "buySellRatio": "1.3123",
+  "sellVol": "227.1530",
+  "buyVol": "298.0980",
+  "timestamp": 1794833700000
+ },
+ {
+  "buySellRatio": "1.5373",
+  "sellVol": "283.0220",
+  "buyVol": "435.0770",
+  "timestamp": 1794834000000
+ },
+ {
+  "buySellRatio": "0.8308",
+  "sellVol": "212.1400",
+  "buyVol": "176.2450",
+  "timestamp": 1794834300000
+ },
+ {
+  "buySellRatio": "2.1950",
+  "sellVol": "250.1000",
+  "buyVol": "548.9770",
+  "timestamp": 1794834600000
+ },
+ {
+  "buySellRatio": "1.1514",
+  "sellVol": "238.8460",
+  "buyVol": "275.0050",
+  "timestamp": 1794834900000
+ },
+ {
+  "buySellRatio": "0.6715",
+  "sellVol": "204.2240",
+  "buyVol": "137.1370",
+  "timestamp": 1794835200000
+ },
+ {
+  "buySellRatio": "0.9585",
+  "sellVol": "201.2660",
+  "buyVol": "192.9150",
+  "timestamp": 1794835500000
+ },
+ {
+  "buySellRatio": "1.0853",
+  "sellVol": "905.6070",
+  "buyVol": "982.8860",
+  "timestamp": 1794835800000
+ },
+ {
+  "buySellRatio": "0.8159",
+  "sellVol": "150.9360",
+  "buyVol": "123.1480",
+  "timestamp": 1794836100000
+ },
+ {
+  "buySellRatio": "1.1681",
+  "sellVol": "217.8050",
+  "buyVol": "254.4220",
+  "timestamp": 1794836400000
+ },
+ {
+  "buySellRatio": "1.0895",
+  "sellVol": "232.5030",
+  "buyVol": "253.3010",
+  "timestamp": 1794836700000
+ },
+ {
+  "buySellRatio": "0.4442",
+  "sellVol": "612.7860",
+  "buyVol": "272.1740",
+  "timestamp": 1794837000000
+ },
+ {
+  "buySellRatio": "1.5076",
+  "sellVol": "171.1120",
+  "buyVol": "257.9750",
+  "timestamp": 1794837300000
+ },
+ {
+  "buySellRatio": "1.0397",
+  "sellVol": "199.1240",
+  "buyVol": "207.0330",
+  "timestamp": 1794837600000
+ },
+ {
+  "buySellRatio": "0.6644",
+  "sellVol": "246.7190",
+  "buyVol": "163.9280",
+  "timestamp": 1794837900000
+ },
+ {
+  "buySellRatio": "2.1832",
+  "sellVol": "491.4610",
+  "buyVol": "1072.9570",
+  "timestamp": 1794838200000
+ },
+ {
+  "buySellRatio": "1.1456",
+  "sellVol": "969.0380",
+  "buyVol": "1110.1050",
+  "timestamp": 1794838500000
+ },
+ {
+  "buySellRatio": "0.5075",
+  "sellVol": "334.7530",
+  "buyVol": "169.8950",
+  "timestamp": 1794838800000
+ },
+ {
+  "buySellRatio": "1.4542",
+  "sellVol": "301.8600",
+  "buyVol": "438.9650",
+  "timestamp": 1794839100000
+ },
+ {
+  "buySellRatio": "1.4981",
+  "sellVol": "2725.1220",
+  "buyVol": "4082.6230",
+  "timestamp": 1794839400000
+ },
+ {
+  "buySellRatio": "1.3286",
+  "sellVol": "2684.9850",
+  "buyVol": "3567.2730",
+  "timestamp": 1794839700000
+ },
+ {
+  "buySellRatio": "0.5980",
+  "sellVol": "1763.4950",
+  "buyVol": "1054.6040",
+  "timestamp": 1794840000000
+ },
+ {
+  "buySellRatio": "1.2821",
+  "sellVol": "906.7950",
+  "buyVol": "1162.5900",
+  "timestamp": 1794840300000
+ },
+ {
+  "buySellRatio": "0.9687",
+  "sellVol": "557.5550",
+  "buyVol": "540.1180",
+  "timestamp": 1794840600000
+ },
+ {
+  "buySellRatio": "0.8764",
+  "sellVol": "542.8940",
+  "buyVol": "475.7800",
+  "timestamp": 1794840900000
+ },
+ {
+  "buySellRatio": "0.6083",
+  "sellVol": "1379.5980",
+  "buyVol": "839.2320",
+  "timestamp": 1794841200000
+ },
+ {
+  "buySellRatio": "0.9154",
+  "sellVol": "1110.5800",
+  "buyVol": "1016.6300",
+  "timestamp": 1794841500000
+ },
+ {
+  "buySellRatio": "0.7409",
+  "sellVol": "1414.2670",
+  "buyVol": "1047.7620",
+  "timestamp": 1794841800000
+ },
+ {
+  "buySellRatio": "1.0677",
+  "sellVol": "1527.6880",
+  "buyVol": "1631.1600",
+  "timestamp": 1794842100000
+ },
+ {
+  "buySellRatio": "0.9227",
+  "sellVol": "579.3650",
+  "buyVol": "534.5520",
+  "timestamp": 1794842400000
+ },
+ {
+  "buySellRatio": "1.3442",
+  "sellVol": "449.6000",
+  "buyVol": "604.3570",
+  "timestamp": 1794842700000
+ },
+ {
+  "buySellRatio": "0.7884",
+  "sellVol": "547.4290",
+  "buyVol": "431.6020",
+  "timestamp": 1794843000000
+ },
+ {
+  "buySellRatio": "0.7575",
+  "sellVol": "413.6290",
+  "buyVol": "313.3080",
+  "timestamp": 1794843300000
+ },
+ {
+  "buySellRatio": "1.0709",
+  "sellVol": "1050.6710",
+  "buyVol": "1125.2030",
+  "timestamp": 1794843600000
+ },
+ {
+  "buySellRatio": "1.1795",
+  "sellVol": "637.7340",
+  "buyVol": "752.1950",
+  "timestamp": 1794843900000
+ },
+ {
+  "buySellRatio": "0.9839",
+  "sellVol": "375.4530",
+  "buyVol": "369.4170",
+  "timestamp": 1794844200000
+ },
+ {
+  "buySellRatio": "0.7107",
+  "sellVol": "345.9810",
+  "buyVol": "245.9050",
+  "timestamp": 1794844500000
+ },
+ {
+  "buySellRatio": "0.8383",
+  "sellVol": "377.8580",
+  "buyVol": "316.7600",
+  "timestamp": 1794844800000
+ },
+ {
+  "buySellRatio": "0.7108",
+  "sellVol": "362.8930",
+  "buyVol": "257.9560",
+  "timestamp": 1794845100000
+ },
+ {
+  "buySellRatio": "1.1059",
+  "sellVol": "286.7850",
+  "buyVol": "317.1480",
+  "timestamp": 1794845400000
+ },
+ {
+  "buySellRatio": "2.1279",
+  "sellVol": "218.1610",
+  "buyVol": "464.2290",
+  "timestamp": 1794845700000
+ },
+ {
+  "buySellRatio": "2.1100",
+  "sellVol": "397.2040",
+  "buyVol": "838.1050",
+  "timestamp": 1794846000000
+ },
+ {
+  "buySellRatio": "1.1788",
+  "sellVol": "317.2440",
+  "buyVol": "373.9540",
+  "timestamp": 1794846300000
+ },
+ {
+  "buySellRatio": "0.5355",
+  "sellVol": "296.5250",
+  "buyVol": "158.7770",
+  "timestamp": 1794846600000
+ },
+ {
+  "buySellRatio": "0.7666",
+  "sellVol": "279.8740",
+  "buyVol": "214.5470",
+  "timestamp": 1794846900000
+ },
+ {
+  "buySellRatio": "0.7403",
+  "sellVol": "204.1530",
+  "buyVol": "151.1340",
+  "timestamp": 1794847200000
+ },
+ {
+  "buySellRatio": "1.5277",
+  "sellVol": "177.3560",
+  "buyVol": "270.9460",
+  "timestamp": 1794847500000
+ },
+ {
+  "buySellRatio": "0.7269",
+  "sellVol": "144.9640",
+  "buyVol": "105.3750",
+  "timestamp": 1794847800000
+ },
+ {
+  "buySellRatio": "1.9508",
+  "sellVol": "326.6300",
+  "buyVol": "637.2010",
+  "timestamp": 1794848100000
+ },
+ {
+  "buySellRatio": "0.9502",
+  "sellVol": "369.0620",
+  "buyVol": "350.6650",
+  "timestamp": 1794848400000
+ },
+ {
+  "buySellRatio": "0.6809",
+  "sellVol": "195.8630",
+  "buyVol": "133.3570",
+  "timestamp": 1794848700000
+ },
+ {
+  "buySellRatio": "0.9217",
+  "sellVol": "298.7330",
+  "buyVol": "275.3320",
+  "timestamp": 1794849000000
+ },
+ {
+  "buySellRatio": "2.1181",
+  "sellVol": "419.7750",
+  "buyVol": "889.1400",
+  "timestamp": 1794849300000
+ },
+ {
+  "buySellRatio": "1.3188",
+  "sellVol": "241.4430",
+  "buyVol": "318.4260",
+  "timestamp": 1794849600000
+ },
+ {
+  "buySellRatio": "0.4714",
+  "sellVol": "532.8050",
+  "buyVol": "251.1440",
+  "timestamp": 1794849900000
+ },
+ {
+  "buySellRatio": "0.7865",
+  "sellVol": "360.6180",
+  "buyVol": "283.6360",
+  "timestamp": 1794850200000
+ },
+ {
+  "buySellRatio": "0.9671",
+  "sellVol": "179.5270",
+  "buyVol": "173.6180",
+  "timestamp": 1794850500000
+ },
+ {
+  "buySellRatio": "1.2282",
+  "sellVol": "204.0540",
+  "buyVol": "250.6140",
+  "timestamp": 1794850800000
+ },
+ {
+  "buySellRatio": "0.9857",
+  "sellVol": "165.9030",
+  "buyVol": "163.5280",
+  "timestamp": 1794851100000
+ },
+ {
+  "buySellRatio": "0.6212",
+  "sellVol": "199.2210",
+  "buyVol": "123.7500",
+  "timestamp": 1794851400000
+ },
+ {
+  "buySellRatio": "0.5687",
+  "sellVol": "211.9790",
+  "buyVol": "120.5560",
+  "timestamp": 1794851700000
+ },
+ {
+  "buySellRatio": "0.5025",
+  "sellVol": "459.2710",
+  "buyVol": "230.7670",
+  "timestamp": 1794852000000
+ },
+ {
+  "buySellRatio": "1.2697",
+  "sellVol": "220.9960",
+  "buyVol": "280.6010",
+  "timestamp": 1794852300000
+ },
+ {
+  "buySellRatio": "0.8866",
+  "sellVol": "137.4530",
+  "buyVol": "121.8620",
+  "timestamp": 1794852600000
+ },
+ {
+  "buySellRatio": "0.9614",
+  "sellVol": "126.4520",
+  "buyVol": "121.5670",
+  "timestamp": 1794852900000
+ },
+ {
+  "buySellRatio": "0.7444",
+  "sellVol": "159.7710",
+  "buyVol": "118.9350",
+  "timestamp": 1794853200000
+ },
+ {
+  "buySellRatio": "1.3893",
+  "sellVol": "118.3330",
+  "buyVol": "164.3950",
+  "timestamp": 1794853500000
+ },
+ {
+  "buySellRatio": "1.2533",
+  "sellVol": "155.5080",
+  "buyVol": "194.9020",
+  "timestamp": 1794853800000
+ },
+ {
+  "buySellRatio": "0.8832",
+  "sellVol": "298.3450",
+  "buyVol": "263.5020",
+  "timestamp": 1794854100000
+ },
+ {
+  "buySellRatio": "1.2998",
+  "sellVol": "261.1090",
+  "buyVol": "339.3980",
+  "timestamp": 1794854400000
+ },
+ {
+  "buySellRatio": "1.2078",
+  "sellVol": "166.3680",
+  "buyVol": "200.9400",
+  "timestamp": 1794854700000
+ },
+ {
+  "buySellRatio": "1.4036",
+  "sellVol": "289.0930",
+  "buyVol": "405.7750",
+  "timestamp": 1794855000000
+ },
+ {
+  "buySellRatio": "0.8182",
+  "sellVol": "202.7820",
+  "buyVol": "165.9220",
+  "timestamp": 1794855300000
+ },
+ {
+  "buySellRatio": "1.1413",
+  "sellVol": "133.9070",
+  "buyVol": "152.8340",
+  "timestamp": 1794855600000
+ },
+ {
+  "buySellRatio": "0.7752",
+  "sellVol": "158.5420",
+  "buyVol": "122.8990",
+  "timestamp": 1794855900000
+ },
+ {
+  "buySellRatio": "0.6631",
+  "sellVol": "207.7770",
+  "buyVol": "137.7730",
+  "timestamp": 1794856200000
+ },
+ {
+  "buySellRatio": "0.8737",
+  "sellVol": "175.7090",
+  "buyVol": "153.5150",
+  "timestamp": 1794856500000
+ },
+ {
+  "buySellRatio": "0.9725",
+  "sellVol": "152.7840",
+  "buyVol": "148.5780",
+  "timestamp": 1794856800000
+ },
+ {
+  "buySellRatio": "0.9178",
+  "sellVol": "157.6890",
+  "buyVol": "144.7260",
+  "timestamp": 1794857100000
+ },
+ {
+  "buySellRatio": "0.7714",
+  "sellVol": "123.8480",
+  "buyVol": "95.5380",
+  "timestamp": 1794857400000
+ },
+ {
+  "buySellRatio": "0.5210",
+  "sellVol": "138.4800",
+  "buyVol": "72.1510",
+  "timestamp": 1794857700000
+ },
+ {
+  "buySellRatio": "1.0891",
+  "sellVol": "95.1880",
+  "buyVol": "103.6710",
+  "timestamp": 1794858000000
+ },
+ {
+  "buySellRatio": "1.7580",
+  "sellVol": "117.5870",
+  "buyVol": "206.7170",
+  "timestamp": 1794858300000
+ },
+ {
+  "buySellRatio": "1.7424",
+  "sellVol": "119.3630",
+  "buyVol": "207.9730",
+  "timestamp": 1794858600000
+ },
+ {
+  "buySellRatio": "0.4571",
+  "sellVol": "136.3250",
+  "buyVol": "62.3110",
+  "timestamp": 1794858900000
+ },
+ {
+  "buySellRatio": "0.5482",
+  "sellVol": "121.8510",
+  "buyVol": "66.8020",
+  "timestamp": 1794859200000
+ },
+ {
+  "buySellRatio": "0.5448",
+  "sellVol": "185.3520",
+  "buyVol": "100.9870",
+  "timestamp": 1794859500000
+ },
+ {
+  "buySellRatio": "0.6104",
+  "sellVol": "185.2840",
+  "buyVol": "113.0940",
+  "timestamp": 1794859800000
+ },
+ {
+  "buySellRatio": "0.7717",
+  "sellVol": "137.3750",
+  "buyVol": "106.0100",
+  "timestamp": 1794860100000
+ },
+ {
+  "buySellRatio": "0.4088",
+  "sellVol": "225.3810",
+  "buyVol": "92.1270",
+  "timestamp": 1794860400000
+ },
+ {
+  "buySellRatio": "2.6675",
+  "sellVol": "221.5830",
+  "buyVol": "591.0620",
+  "timestamp": 1794860700000
+ },
+ {
+  "buySellRatio": "0.4066",
+  "sellVol": "172.5130",
+  "buyVol": "70.1440",
+  "timestamp": 1794861000000
+ },
+ {
+  "buySellRatio": "0.4735",
+  "sellVol": "413.7270",
+  "buyVol": "195.9060",
+  "timestamp": 1794861300000
+ },
+ {
+  "buySellRatio": "0.2798",
+  "sellVol": "581.8810",
+  "buyVol": "162.8200",
+  "timestamp": 1794861600000
+ },
+ {
+  "buySellRatio": "0.5324",
+  "sellVol": "207.9590",
+  "buyVol": "110.7230",
+  "timestamp": 1794861900000
+ },
+ {
+  "buySellRatio": "0.6134",
+  "sellVol": "237.3470",
+  "buyVol": "145.5790",
+  "timestamp": 1794862200000
+ },
+ {
+  "buySellRatio": "0.5521",
+  "sellVol": "460.6530",
+  "buyVol": "254.3120",
+  "timestamp": 1794862500000
+ },
+ {
+  "buySellRatio": "0.3684",
+  "sellVol": "615.7140",
+  "buyVol": "226.8520",
+  "timestamp": 1794862800000
+ },
+ {
+  "buySellRatio": "0.2441",
+  "sellVol": "232.4750",
+  "buyVol": "56.7500",
+  "timestamp": 1794863100000
+ },
+ {
+  "buySellRatio": "0.6593",
+  "sellVol": "232.9130",
+  "buyVol": "153.5680",
+  "timestamp": 1794863400000
+ },
+ {
+  "buySellRatio": "0.4369",
+  "sellVol": "68.0130",
+  "buyVol": "29.7120",
+  "timestamp": 1794863700000
+ },
+ {
+  "buySellRatio": "2.4566",
+  "sellVol": "186.6430",
+  "buyVol": "458.5160",
+  "timestamp": 1794864000000
+ },
+ {
+  "buySellRatio": "0.7580",
+  "sellVol": "370.0810",
+  "buyVol": "280.5220",
+  "timestamp": 1794864300000
+ },
+ {
+  "buySellRatio": "0.9723",
+  "sellVol": "94.5420",
+  "buyVol": "91.9200",
+  "timestamp": 1794864600000
+ },
+ {
+  "buySellRatio": "3.0659",
+  "sellVol": "81.2170",
+  "buyVol": "249.0010",
+  "timestamp": 1794864900000
+ },
+ {
+  "buySellRatio": "0.9783",
+  "sellVol": "130.9540",
+  "buyVol": "128.1130",
+  "timestamp": 1794865200000
+ },
+ {
+  "buySellRatio": "1.6315",
+  "sellVol": "127.2900",
+  "buyVol": "207.6680",
+  "timestamp": 1794865500000
+ },
+ {
+  "buySellRatio": "1.3290",
+  "sellVol": "139.6990",
+  "buyVol": "185.6650",
+  "timestamp": 1794865800000
+ },
+ {
+  "buySellRatio": "0.6899",
+  "sellVol": "425.8420",
+  "buyVol": "293.7830",
+  "timestamp": 1794866100000
+ },
+ {
+  "buySellRatio": "1.9813",
+  "sellVol": "234.0070",
+  "buyVol": "463.6380",
+  "timestamp": 1794866400000
+ },
+ {
+  "buySellRatio": "2.6876",
+  "sellVol": "113.3940",
+  "buyVol": "304.7530",
+  "timestamp": 1794866700000
+ },
+ {
+  "buySellRatio": "0.7615",
+  "sellVol": "208.5950",
+  "buyVol": "158.8510",
+  "timestamp": 1794867000000
+ },
+ {
+  "buySellRatio": "0.4300",
+  "sellVol": "274.9360",
+  "buyVol": "118.2250",
+  "timestamp": 1794867300000
+ },
+ {
+  "buySellRatio": "0.5047",
+  "sellVol": "231.1300",
+  "buyVol": "116.6610",
+  "timestamp": 1794867600000
+ },
+ {
+  "buySellRatio": "0.4680",
+  "sellVol": "249.5400",
+  "buyVol": "116.7840",
+  "timestamp": 1794867900000
+ },
+ {
+  "buySellRatio": "0.3545",
+  "sellVol": "223.1030",
+  "buyVol": "79.0860",
+  "timestamp": 1794868200000
+ },
+ {
+  "buySellRatio": "0.3372",
+  "sellVol": "270.1390",
+  "buyVol": "91.0850",
+  "timestamp": 1794868500000
+ },
+ {
+  "buySellRatio": "2.2676",
+  "sellVol": "175.7680",
+  "buyVol": "398.5680",
+  "timestamp": 1794868800000
+ },
+ {
+  "buySellRatio": "0.5785",
+  "sellVol": "178.0840",
+  "buyVol": "103.0150",
+  "timestamp": 1794869100000
+ },
+ {
+  "buySellRatio": "0.3828",
+  "sellVol": "175.8830",
+  "buyVol": "67.3340",
+  "timestamp": 1794869400000
+ },
+ {
+  "buySellRatio": "0.2011",
+  "sellVol": "233.5160",
+  "buyVol": "46.9650",
+  "timestamp": 1794869700000
+ },
+ {
+  "buySellRatio": "0.4807",
+  "sellVol": "545.5650",
+  "buyVol": "262.2740",
+  "timestamp": 1794870000000
+ }
+]

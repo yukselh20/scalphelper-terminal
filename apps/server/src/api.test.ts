@@ -1,7 +1,7 @@
-import { WORKSPACE_MAX_BYTES, defaultWorkspaceFile, validateWorkspaceFile, type BinanceStatus, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
+import { WORKSPACE_MAX_BYTES, defaultWorkspaceFile, validateWorkspaceFile, type BinanceStatus, type DepthReading, type Fundamentals, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { VIEW_CAPS, buildApp, type ApiDeps } from './api';
+import { OVERVIEW_CAP, VIEW_CAPS, buildApp, type ApiDeps } from './api';
 import { OiLimitError } from './candleCache';
 import type { KlineUpdate } from './feeds';
 import { MarketStore } from './store';
@@ -29,6 +29,16 @@ function setup() {
     oiCb: (_id: string, _t: number, _oi: number) => {},
     workspace: defaultWorkspaceFile(() => `w${Math.random()}`) as WorkspaceFile,
     puts: [] as unknown[],
+    ratioCalls: [] as any[],
+    ratioLimit: false,
+    depthCoins: [] as string[][],
+    depthCb: (_id: string, _r: DepthReading) => {},
+    spotCoins: [] as string[][],
+    wanted: [] as string[],
+    recordCb: (_r: Fundamentals) => {},
+    table: [] as Fundamentals[],
+    spotCb: (_id: string, _price: number | null) => {},
+    spotLast: new Map<string, number | null>(),
   };
   const deps: ApiDeps = {
     symbols: { all: () => list, has: (id) => list.some((s) => s.id === id) },
@@ -81,6 +91,32 @@ function setup() {
         return { status: 200, rev: rev + 1 };
       },
     },
+    ratios: {
+      series: async (id, kind, period, lane) => {
+        state.ratioCalls.push([id, kind, period, lane]);
+        if (state.ratioLimit) throw new OiLimitError(42_000);
+        return { data: [{ t: 1, long: 0.6, short: 0.4 }], cache: 'miss', upstreamMs: 5 };
+      },
+    },
+    depth: {
+      setCoins: (ids) => state.depthCoins.push(ids),
+      onReading: (cb) => (state.depthCb = cb),
+    },
+    spot: {
+      setCoins: (ids) => state.spotCoins.push(ids),
+      onPrice: (cb) =>
+        (state.spotCb = (id, price) => {
+          state.spotLast.set(id, price);
+          cb(id, price);
+        }),
+      current: (id) => (state.spotLast.has(id) ? state.spotLast.get(id)! : undefined),
+    },
+    fundamentals: {
+      table: () => state.table,
+      want: (ids) => (state.wanted = [...ids]),
+      onRecord: (cb) => (state.recordCb = cb),
+    },
+    funding: { samples: (id) => (id === 'BTCUSDT_PERP' ? [{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }] : []) },
     flushMs: 0,
     allowedOrigins: [ORIGIN, 'http://localhost:5173'],
     ownHosts: ['127.0.0.1', 'localhost'],
@@ -230,6 +266,63 @@ describe('REST API', () => {
     const res = await app.inject('/api/v1/candles?symbol=BTCUSDT_PERP&interval=1h');
     expect(res.statusCode).toBe(502);
     expect(res.json().error).toContain('binance down');
+  });
+});
+
+describe('funding-trend route', () => {
+  it('returns the samples of the symbol, oldest first', async () => {
+    const { app } = setup();
+    const res = await app.inject('/api/v1/funding-trend?symbol=BTCUSDT_PERP');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }]);
+  });
+
+  it('returns an empty list for an empty ring', async () => {
+    const { app } = setup();
+    expect((await app.inject('/api/v1/funding-trend?symbol=ETHUSDT_PERP')).json()).toEqual([]);
+  });
+
+  it('rejects an unknown symbol with 400', async () => {
+    const { app } = setup();
+    expect((await app.inject('/api/v1/funding-trend?symbol=NOPEUSDT_PERP')).statusCode).toBe(400);
+  });
+});
+
+describe('ratio route', () => {
+  it('serves a ratio series, always in the preload lane', async () => {
+    const { app, state } = setup();
+    const res = await app.inject('/api/v1/ratio?symbol=BTCUSDT_PERP&kind=longShort&period=5m&lane=active');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([{ t: 1, long: 0.6, short: 0.4 }]);
+    await app.inject('/api/v1/ratio?symbol=ETHUSDT_PERP&kind=topTraders&period=1h');
+    await app.inject('/api/v1/ratio?symbol=ETHUSDT_PERP&kind=exposure&period=5m');
+    expect(state.ratioCalls).toEqual([
+      ['BTCUSDT_PERP', 'longShort', '5m', 'preload'],
+      ['ETHUSDT_PERP', 'topTraders', '1h', 'preload'],
+      ['ETHUSDT_PERP', 'exposure', '5m', 'preload'],
+    ]);
+  });
+
+  it.each([
+    '/api/v1/ratio?symbol=BTCUSDT_PERP&kind=foo&period=5m',
+    '/api/v1/ratio?symbol=BTCUSDT_PERP&kind=longShort&period=4h',
+    '/api/v1/ratio?symbol=BTCUSDT_PERP&kind=exposure&period=1h',
+    '/api/v1/ratio?symbol=NOPEUSDT_PERP&kind=longShort&period=5m',
+    '/api/v1/ratio?kind=longShort&period=5m',
+  ])('rejects %s with 400', async (url) => {
+    const { app, state } = setup();
+    const res = await app.inject(url);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBeTruthy();
+    expect(state.ratioCalls).toHaveLength(0);
+  });
+
+  it('answers 503 with retryInMs at the limit', async () => {
+    const { app, state } = setup();
+    state.ratioLimit = true;
+    const res = await app.inject('/api/v1/ratio?symbol=BTCUSDT_PERP&kind=longShort&period=5m');
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'OI history waiting for Binance limit', retryInMs: 42_000 });
   });
 });
 
@@ -589,5 +682,169 @@ describe('WebSocket origin check', () => {
     const { state } = await attempt('https://evil.example');
     expect(state.pinned).toEqual([]);
     expect(state.fast).toEqual([]);
+  });
+});
+
+describe('overview coin', () => {
+  const overviewView = (client: WebSocket, symbol: string, overview?: unknown) =>
+    client.send(JSON.stringify({ type: 'view', charts: [P(symbol, '5m')], fast: [symbol], preload: [], ...(overview === undefined ? {} : { overview }) }));
+  const reading: DepthReading = { t: 1, bidPct: 59.9, avgBidPct: 58, bandPct: 1 };
+
+  it('hands the overview coin to the depth feed', async () => {
+    const { app, state } = setup();
+    const { client, waitFor } = await connect(app);
+    overviewView(client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await waitFor(() => state.depthCoins.length > 0 && state.depthCoins.at(-1)!.length === 1);
+    expect(state.depthCoins.at(-1)).toEqual(['ETHUSDT_PERP']);
+  });
+
+  it('ignores an unknown overview coin without an error message', async () => {
+    const { app, state } = setup();
+    const { client, messages, waitFor, settle } = await connect(app);
+    overviewView(client, 'ETHUSDT_PERP', 'NOPEUSDT_PERP');
+    await waitFor(() => state.pinned.length === 1);
+    await settle();
+    expect(state.depthCoins.at(-1)).toEqual([]);
+    expect(messages.some((m) => m.type === 'error')).toBe(false);
+  });
+
+  it('merges windows naming the same coin, and caps the list', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    const c = await join(port);
+    overviewView(a.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await a.waitFor(() => state.pinned.length === 1);
+    overviewView(b.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await b.waitFor(() => state.pinned.length === 2);
+    expect(state.depthCoins.at(-1)).toEqual(['ETHUSDT_PERP']);
+    overviewView(b.client, 'SOLUSDT_PERP', 'SOLUSDT_PERP');
+    overviewView(c.client, 'BTCUSDT_PERP', 'BTCUSDT_PERP');
+    await c.waitFor(() => state.pinned.length === 4);
+    expect(OVERVIEW_CAP).toBe(2);
+    expect(state.depthCoins.at(-1)).toEqual(['ETHUSDT_PERP', 'SOLUSDT_PERP']);
+  });
+
+  it('sends a reading only to the windows showing that coin', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    overviewView(a.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await a.waitFor(() => state.pinned.length === 1);
+    overviewView(b.client, 'SOLUSDT_PERP', 'SOLUSDT_PERP');
+    await b.waitFor(() => state.pinned.length === 2);
+    const beforeB = b.messages.length;
+    state.depthCb('ETHUSDT_PERP', reading);
+    await a.waitFor(() => a.messages.some((m) => m.type === 'depth'));
+    await b.settle();
+    expect(a.messages.filter((m) => m.type === 'depth')).toEqual([{ type: 'depth', symbol: 'ETHUSDT_PERP', ...reading }]);
+    expect(b.messages.slice(beforeB).some((m) => m.type === 'depth')).toBe(false);
+  });
+
+  it('gives the spot poller the same coins, and sends a spot price only to the matching window', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    overviewView(a.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await a.waitFor(() => state.pinned.length === 1);
+    overviewView(b.client, 'SOLUSDT_PERP', 'SOLUSDT_PERP');
+    await b.waitFor(() => state.pinned.length === 2);
+    expect(state.spotCoins.at(-1)).toEqual(state.depthCoins.at(-1));
+    expect(state.spotCoins.at(-1)).toEqual(['ETHUSDT_PERP', 'SOLUSDT_PERP']);
+    const beforeA = a.messages.length;
+    state.spotCb('SOLUSDT_PERP', 150.5);
+    await b.waitFor(() => b.messages.some((m) => m.type === 'spot'));
+    await a.settle();
+    expect(b.messages.filter((m) => m.type === 'spot')).toEqual([{ type: 'spot', symbol: 'SOLUSDT_PERP', price: 150.5 }]);
+    expect(a.messages.slice(beforeA).some((m) => m.type === 'spot')).toBe(false);
+  });
+
+  it('sends a window that turns to a coin already served its last spot value at once, null included', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    overviewView(a.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await a.waitFor(() => state.pinned.length === 1);
+    state.spotCb('ETHUSDT_PERP', null);
+    await a.waitFor(() => a.messages.some((m) => m.type === 'spot'));
+    overviewView(b.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await b.waitFor(() => b.messages.some((m) => m.type === 'spot'));
+    expect(b.messages.filter((m) => m.type === 'spot')).toEqual([{ type: 'spot', symbol: 'ETHUSDT_PERP', price: null }]);
+    // The same view again sends nothing more.
+    overviewView(b.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await b.waitFor(() => state.pinned.length === 3);
+    await b.settle();
+    expect(b.messages.filter((m) => m.type === 'spot')).toHaveLength(1);
+    expect(a.messages.filter((m) => m.type === 'spot')).toHaveLength(1);
+  });
+
+  it('releases the coin when its window closes', async () => {
+    const { app, state } = setup();
+    const { client, waitFor } = await connect(app);
+    overviewView(client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await waitFor(() => state.depthCoins.at(-1)?.length === 1);
+    client.close();
+    await waitFor(() => state.depthCoins.at(-1)?.length === 0);
+    expect(state.depthCoins.at(-1)).toEqual([]);
+  });
+});
+
+describe('fundamentals', () => {
+  const KEY = 'SECRET123';
+  const rec = (base: string): Fundamentals => ({
+    base,
+    id: base.toLowerCase(),
+    name: base,
+    category: null,
+    website: 'https://example.test/',
+    marketCap: 1,
+    marketCapChgPct: null,
+    volume24h: 2,
+    circulating: null,
+    total: null,
+    max: null,
+    fdv: null,
+    updatedAt: 5,
+  });
+
+  it('serves the table', async () => {
+    const { app, state } = setup();
+    state.table = [rec('BTC'), rec('ETH')];
+    const res = await app.inject('/api/v1/fundamentals');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([rec('BTC'), rec('ETH')]);
+    expect(res.body).not.toContain(KEY);
+    expect((await app.inject('/api/v1/health')).body).not.toContain(KEY);
+  });
+
+  it('wants both overview coins at once when two windows show different coins', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    a.client.send(JSON.stringify({ type: 'view', charts: [], fast: [], preload: [], overview: 'ETHUSDT_PERP' }));
+    await a.waitFor(() => state.wanted.includes('ETHUSDT_PERP'));
+    b.client.send(JSON.stringify({ type: 'view', charts: [], fast: [], preload: [], overview: 'BTCUSDT_PERP' }));
+    await b.waitFor(() => state.wanted.includes('BTCUSDT_PERP'));
+    expect([...state.wanted].sort()).toEqual(['BTCUSDT_PERP', 'ETHUSDT_PERP']);
+  });
+
+  it('asks for the website of each overview coin, and sends a new record to every window', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    a.client.send(JSON.stringify({ type: 'view', charts: [], fast: [], preload: [], overview: 'ETHUSDT_PERP' }));
+    await a.waitFor(() => state.wanted.includes('ETHUSDT_PERP'));
+    state.recordCb(rec('ETH'));
+    await a.waitFor(() => a.messages.some((m) => m.type === 'fundamentals'));
+    await b.waitFor(() => b.messages.some((m) => m.type === 'fundamentals'));
+    const message = b.messages.find((m) => m.type === 'fundamentals')!;
+    expect(message).toEqual({ type: 'fundamentals', record: rec('ETH') });
+    expect(JSON.stringify(message)).not.toContain(KEY);
   });
 });

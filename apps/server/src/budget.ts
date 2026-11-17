@@ -27,6 +27,17 @@ interface Options {
 interface Job {
   cost: Cost;
   start: () => void;
+  /** Asked when the job's turn comes; false drops it unsent and uncounted. */
+  wanted?: () => boolean;
+  drop: () => void;
+}
+
+export interface RunOptions {
+  /**
+   * For a request that may wait in its lane: asked when its turn comes. When it answers false the
+   * request is not sent, costs nothing, and the promise rejects.
+   */
+  wanted?: () => boolean;
 }
 
 const MINUTE = 60_000;
@@ -68,7 +79,7 @@ export class Budget {
   }
 
   /** Waits for room in the lane, then runs `fn`. */
-  run<T>(lane: Lane, cost: Cost, fn: () => Promise<T>): Promise<T> {
+  run<T>(lane: Lane, cost: Cost, fn: () => Promise<T>, options: RunOptions = {}): Promise<T> {
     if (this.ceiling(lane, cost) === null) {
       return Promise.reject(new Error(`The ${lane} lane has no ${cost.budget} budget`));
     }
@@ -91,7 +102,8 @@ export class Budget {
             this.pump();
           });
       };
-      this.queues[lane].push({ cost, start });
+      const drop = () => reject(new Error(`Dropped: the ${lane} request is no longer wanted`));
+      this.queues[lane].push({ cost, start, drop, ...(options.wanted ? { wanted: options.wanted } : {}) });
       this.pump();
     });
   }
@@ -173,7 +185,8 @@ export class Budget {
         const job = queue[i]!;
         if (!blocked.has(job.cost.budget) && this.hasRoom(lane, job.cost)) {
           queue.splice(i, 1);
-          job.start();
+          if (job.wanted && !job.wanted()) job.drop();
+          else job.start();
         } else {
           blocked.add(job.cost.budget);
           wake = Math.min(wake, this.retryInMs(lane, job.cost));

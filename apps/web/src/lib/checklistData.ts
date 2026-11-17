@@ -1,9 +1,22 @@
-import { FIRST_LOAD_BARS, needKey, timeframeMs, type Candle, type CheckData, type Need, type OiPoint, type TimeframeId } from '@scalphelper/shared';
+import {
+  FIRST_LOAD_BARS,
+  needKey,
+  ratioKey,
+  timeframeMs,
+  type Candle,
+  type CheckData,
+  type FundingSample,
+  type Need,
+  type OiPoint,
+  type RatioPoint,
+  type TimeframeId,
+} from '@scalphelper/shared';
 import { ApiError, type apiTimed } from './api';
 
 // What the checklist panel reads for the active coin beyond the watchlist: candles and OI history
-// of the timeframes its rows name. Everything goes through the server's background lanes, after
-// the coin switch has painted, so the checklist never slows a switch down.
+// of the timeframes its rows name, positioning ratios and funding samples. Everything goes through
+// the server's background lanes, after the coin switch has painted, so the checklist never slows a
+// switch down. Depth is pushed by the server and never fetched here.
 
 export interface ChecklistFeed {
   /** The coin these candles and OI belong to. */
@@ -13,6 +26,8 @@ export interface ChecklistFeed {
   candles: CheckData['candles'];
   oi: CheckData['oi'];
   reasons: CheckData['reasons'];
+  ratios: CheckData['ratios'];
+  fundingHist: FundingSample[] | null;
 }
 
 interface Deps {
@@ -36,13 +51,38 @@ const LIMIT_RETRY_MIN_MS = 5000;
 const OI_WAIT_MS = 10_000;
 /** Asks for that point at most this many times, then the row says there is no OI for the window. */
 const OI_WAIT_TRIES = 3;
+/** The 1h ratio series are asked only once a coin has stayed this long: a coin stepped past never costs them. */
+export const RATIO_1H_DELAY_MS = 2000;
+/** Ratio points are fetched again this long after their period ends (the server waits 20 s for Binance). */
+const RATIO_AFTER_MS = 25_000;
+/** Funding samples are taken at each full minute; fetched again this long after it. */
+const FUNDING_AFTER_MS = 2000;
+const RATIO_PERIOD_MS = { '5m': 300_000, '1h': 3_600_000 } as const;
 
-type FetchNeed = Exclude<Need, { kind: 'row' }>;
+/** Everything fetched here: all needs but the watchlist row and the pushed depth. */
+type FetchNeed = Exclude<Need, { kind: 'row' } | { kind: 'depth' }>;
+type BarNeed = Extract<Need, { kind: 'candles' | 'oi' }>;
+const isBarNeed = (need: FetchNeed): need is BarNeed => need.kind === 'candles' || need.kind === 'oi';
+const isHourly = (need: FetchNeed) => need.kind === 'ratio' && need.period === '1h';
+/** First-fetch order: candles and OI, then the 5m ratios, then funding samples. */
+const rank = (need: FetchNeed) => (isBarNeed(need) ? 0 : need.kind === 'ratio' ? 1 : 2);
 
-const pathOf = (symbolId: string, need: FetchNeed) =>
-  need.kind === 'candles'
-    ? `/api/v1/candles?symbol=${encodeURIComponent(symbolId)}&interval=${need.tf}&limit=${FIRST_LOAD_BARS}&bg=1`
-    : `/api/v1/oi-history?symbol=${encodeURIComponent(symbolId)}&interval=${need.tf}&lane=preload&raw=1`;
+const pathOf = (symbolId: string, need: FetchNeed) => {
+  const symbol = encodeURIComponent(symbolId);
+  switch (need.kind) {
+    case 'candles':
+      return `/api/v1/candles?symbol=${symbol}&interval=${need.tf}&limit=${FIRST_LOAD_BARS}&bg=1`;
+    case 'oi':
+      return `/api/v1/oi-history?symbol=${symbol}&interval=${need.tf}&lane=preload&raw=1`;
+    case 'ratio':
+      return `/api/v1/ratio?symbol=${symbol}&kind=${need.ratio}&period=${need.period}`;
+    case 'fundingHist':
+      return `/api/v1/funding-trend?symbol=${symbol}`;
+  }
+};
+
+/** The first `step` mark plus `after` that comes after `at`. */
+const nextMark = (at: number, step: number, after: number) => Math.floor((at - after) / step) * step + step + after;
 
 /** Start of the next bar of `tf` after `now`, for a timeframe with no bars yet: multiples of its length (UTC). */
 const nextClose = (tf: TimeframeId, now: number) => (Math.floor(now / timeframeMs(tf)) + 1) * timeframeMs(tf);
@@ -55,13 +95,21 @@ const closeOf = (tf: TimeframeId, openSec: number) => {
 };
 
 export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) => void): { show(symbolId: string, needs: Need[]): void; dispose(): void } {
-  let feed: ChecklistFeed = { symbolId: null, stale: false, candles: {}, oi: {}, reasons: {} };
+  let feed: ChecklistFeed = { symbolId: null, stale: false, candles: {}, oi: {}, reasons: {}, ratios: {}, fundingHist: null };
   let symbolId: string | null = null;
   let needs = new Map<string, FetchNeed>();
   /** The wanted coin's data as it arrives; becomes the feed once every need has settled once. */
   let candles: CheckData['candles'] = {};
   let oi: CheckData['oi'] = {};
+  let ratios: CheckData['ratios'] = {};
+  let fundingHist: FundingSample[] | null = null;
   let reasons: Record<string, string> = {};
+  /** When each ratio or funding need was last asked for: its next refetch follows from it. */
+  const askedAt = new Map<string, number>();
+  /** When the coin was named; its 1h ratio series are asked RATIO_1H_DELAY_MS later. */
+  let shownAt = 0;
+  let hourlyOpen = false;
+  let hourlyTimer: unknown = null;
   let ready = false;
   const settled = new Set<string>();
   const inFlight = new Map<string, AbortController>();
@@ -74,12 +122,13 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
   let disposed = false;
 
   const emit = () => {
-    feed = { symbolId, stale: false, candles: { ...candles }, oi: { ...oi }, reasons: { ...reasons } };
+    feed = { symbolId, stale: false, candles: { ...candles }, oi: { ...oi }, reasons: { ...reasons }, ratios: { ...ratios }, fundingHist };
     onChange(feed);
   };
   const maybeReady = () => {
     if (ready) return emit();
-    if ([...needs.keys()].every((key) => settled.has(key))) {
+    // The 1h ratio series arrive later on purpose; readiness does not wait for them.
+    if ([...needs].every(([key, need]) => isHourly(need) || settled.has(key))) {
       ready = true;
       emit();
     }
@@ -112,26 +161,29 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
     inFlight.set(key, controller);
     const coin = symbolId;
     const current = () => !disposed && !controller.signal.aborted && coin === symbolId && needs.get(key) === need;
-    deps.fetch<Candle[] | OiPoint[]>(pathOf(coin, need), controller.signal).then(
+    if (!isBarNeed(need)) askedAt.set(key, deps.now());
+    deps.fetch<unknown>(pathOf(coin, need), controller.signal).then(
       ({ body }) => {
         if (!current()) return;
         inFlight.delete(key);
         failures.delete(key);
         if (need.kind === 'candles') candles[need.tf] = body as Candle[];
-        else oi[need.tf] = body as OiPoint[];
+        else if (need.kind === 'oi') oi[need.tf] = body as OiPoint[];
+        else if (need.kind === 'ratio') ratios[ratioKey(need.ratio, need.period)] = body as RatioPoint[];
+        else fundingHist = body as FundingSample[];
         delete reasons[key];
-        checkOi(need.tf);
+        if (isBarNeed(need)) checkOi(need.tf);
         settled.add(key);
         maybeReady();
-        // The last bar decides the next close.
-        if (need.kind === 'candles' && startTimer === null) scheduleRefresh();
+        // The last bar decides the next close; a ratio or funding need its own next mark.
+        if (startTimer === null) scheduleRefresh();
       },
       (err: unknown) => {
         if (!current()) return;
         inFlight.delete(key);
         const failed = (failures.get(key) ?? 0) + 1;
         failures.set(key, failed);
-        if (err instanceof ApiError && err.status === 503 && need.kind === 'oi') {
+        if (err instanceof ApiError && err.status === 503 && (need.kind === 'oi' || need.kind === 'ratio')) {
           reasons[key] = 'waiting for Binance limit';
           later(key, Math.max(err.retryInMs ?? LIMIT_RETRY_MIN_MS, LIMIT_RETRY_MIN_MS));
         } else {
@@ -175,15 +227,23 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
     return last ? closeOf(tf, last.t) : nextClose(tf, deps.now());
   };
 
+  /** When `need` is due again: bars after their close, ratios after their period, funding each minute. */
+  const nextDue = (key: string, need: FetchNeed): number | false => {
+    if (isBarNeed(need)) return closeAt(need.tf) + AFTER_CLOSE_MS;
+    const asked = askedAt.get(key);
+    if (asked === undefined) return false;
+    return need.kind === 'ratio' ? nextMark(asked, RATIO_PERIOD_MS[need.period], RATIO_AFTER_MS) : nextMark(asked, 60_000, FUNDING_AFTER_MS);
+  };
+
   /**
-   * One timer for the earliest bar close among the needed timeframes. A need whose last request
-   * failed is left to its own retry. When the close has passed but the bars do not show it yet,
-   * asks again after SAME_BAR_RETRY_MS.
+   * One timer for the earliest time any need is due. A need whose last request failed is left to its
+   * own retry. When a bar close has passed but the bars do not show it yet, asks again after
+   * SAME_BAR_RETRY_MS.
    */
   const scheduleRefresh = () => {
     if (refreshTimer !== null) deps.clearTimer(refreshTimer);
     refreshTimer = null;
-    const due = (key: string, need: FetchNeed) => !failures.has(key) && !retries.has(key) && closeAt(need.tf) + AFTER_CLOSE_MS;
+    const due = (key: string, need: FetchNeed) => !failures.has(key) && !retries.has(key) && nextDue(key, need);
     const times = [...needs].map(([key, need]) => due(key, need)).filter((t): t is number => t !== false);
     if (times.length === 0) return;
     const wait = Math.min(...times) - deps.now();
@@ -203,7 +263,23 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
 
   const start = () => {
     startTimer = null;
-    for (const [key, need] of needs) load(key, need);
+    const first = [...needs].filter(([, need]) => !isHourly(need) || hourlyOpen).sort((a, b) => rank(a[1]) - rank(b[1]));
+    for (const [key, need] of first) load(key, need);
+    scheduleRefresh();
+  };
+
+  /** Arms the 1h timer when a 1h need is wanted and the coin has not been shown long enough yet. */
+  const armHourly = () => {
+    if (hourlyOpen || hourlyTimer !== null || ![...needs.values()].some(isHourly)) return;
+    hourlyTimer = deps.setTimer(openHourly, Math.max(0, shownAt + RATIO_1H_DELAY_MS - deps.now()));
+  };
+
+  const openHourly = () => {
+    hourlyTimer = null;
+    hourlyOpen = true;
+    // The start delay is shorter; if it has not run yet, start() takes them.
+    if (startTimer !== null) return;
+    for (const [key, need] of needs) if (isHourly(need) && !inFlight.has(key) && !settled.has(key)) load(key, need);
     scheduleRefresh();
   };
 
@@ -211,15 +287,17 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
     for (const key of new Set([...inFlight.keys(), ...retries.keys()])) cancel(key);
     if (startTimer !== null) deps.clearTimer(startTimer);
     if (refreshTimer !== null) deps.clearTimer(refreshTimer);
+    if (hourlyTimer !== null) deps.clearTimer(hourlyTimer);
     startTimer = null;
     refreshTimer = null;
+    hourlyTimer = null;
   };
 
   return {
     show(nextSymbol, nextNeeds) {
       if (disposed) return;
       const wanted = new Map<string, FetchNeed>();
-      for (const need of nextNeeds) if (need.kind !== 'row') wanted.set(needKey(need), need);
+      for (const need of nextNeeds) if (need.kind !== 'row' && need.kind !== 'depth') wanted.set(needKey(need), need);
 
       if (nextSymbol !== symbolId) {
         clearAll();
@@ -227,10 +305,16 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
         needs = wanted;
         candles = {};
         oi = {};
+        ratios = {};
+        fundingHist = null;
         reasons = {};
         settled.clear();
         oiWaits.clear();
+        askedAt.clear();
         ready = false;
+        hourlyOpen = false;
+        shownAt = deps.now();
+        armHourly();
         // The previous coin's rows stay up, dimmed, until this coin's data is in.
         feed = { ...feed, stale: true };
         onChange(feed);
@@ -248,16 +332,18 @@ export function createChecklistData(deps: Deps, onChange: (feed: ChecklistFeed) 
         cancel(key);
         settled.delete(key);
         oiWaits.delete(key);
+        askedAt.delete(key);
         delete reasons[key];
-        const [kind, tf] = key.split(':') as ['candles' | 'oi', TimeframeId];
-        if (![...wanted.values()].some((n) => n.kind === kind && n.tf === tf)) {
-          if (kind === 'candles') delete candles[tf];
-          else delete oi[tf];
-        }
+        const [kind, a, b] = key.split(':') as [FetchNeed['kind'], string, string];
+        if (kind === 'candles') delete candles[a as TimeframeId];
+        else if (kind === 'oi') delete oi[a as TimeframeId];
+        else if (kind === 'ratio') delete ratios[`${a}:${b}`];
+        else fundingHist = null;
       }
+      armHourly();
       // Still waiting for the start delay: the new needs are fetched then.
       if (startTimer !== null) return;
-      for (const [key, need] of added) load(key, need);
+      for (const [key, need] of added) if (!isHourly(need) || hourlyOpen) load(key, need);
       scheduleRefresh();
       if (ready && removed.length > 0) emit();
     },

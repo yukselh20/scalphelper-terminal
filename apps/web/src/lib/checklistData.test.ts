@@ -1,7 +1,7 @@
 import type { Need } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { CHECKLIST_START_DELAY_MS, createChecklistData, type ChecklistFeed } from './checklistData';
+import { CHECKLIST_START_DELAY_MS, RATIO_1H_DELAY_MS, createChecklistData, type ChecklistFeed } from './checklistData';
 
 interface Call {
   path: string;
@@ -102,7 +102,7 @@ describe('checklistData', () => {
     t.call('/oi-history').resolve([{ t: 0, oi: 5 }]);
     await t.flush();
     const a = t.feeds.at(-1)!;
-    expect(a).toEqual({ symbolId: 'AUSDT_PERP', stale: false, candles: { '4h': bars(3) }, oi: { '4h': [{ t: 0, oi: 5 }] }, reasons: {} });
+    expect(a).toEqual({ symbolId: 'AUSDT_PERP', stale: false, candles: { '4h': bars(3) }, oi: { '4h': [{ t: 0, oi: 5 }] }, reasons: {}, ratios: {}, fundingHist: null });
 
     t.data.show('BUSDT_PERP', [C4H, OI4H]);
     expect(t.feeds.at(-1)).toEqual({ ...a, stale: true });
@@ -112,7 +112,7 @@ describe('checklistData', () => {
     expect(t.feeds.at(-1)!.symbolId).toBe('AUSDT_PERP');
     t.call('/oi-history?symbol=BUSDT_PERP').resolve([]);
     await t.flush();
-    expect(t.feeds.at(-1)).toEqual({ symbolId: 'BUSDT_PERP', stale: false, candles: { '4h': bars(2) }, oi: { '4h': [] }, reasons: {} });
+    expect(t.feeds.at(-1)).toEqual({ symbolId: 'BUSDT_PERP', stale: false, candles: { '4h': bars(2) }, oi: { '4h': [] }, reasons: {}, ratios: {}, fundingHist: null });
   });
 
   it('drops a reply that arrives for the previous coin', async () => {
@@ -155,7 +155,7 @@ describe('checklistData', () => {
     t.call('/candles').resolve(bars(3));
     t.call('/oi-history').reject(new ApiError('OI history waiting for Binance limit', 503, 42_000));
     await t.flush();
-    expect(t.feeds.at(-1)).toEqual({ symbolId: 'AUSDT_PERP', stale: false, candles: { '4h': bars(3) }, oi: {}, reasons: { 'oi:4h': 'waiting for Binance limit' } });
+    expect(t.feeds.at(-1)).toEqual({ symbolId: 'AUSDT_PERP', stale: false, candles: { '4h': bars(3) }, oi: {}, reasons: { 'oi:4h': 'waiting for Binance limit' }, ratios: {}, fundingHist: null });
     const before = t.calls.length;
     await t.advance(41_999);
     expect(t.calls.length).toBe(before);
@@ -348,5 +348,162 @@ describe('checklistData', () => {
     t.data.show('AUSDT_PERP', [{ kind: 'candles', tf: '1h' }]);
     expect(t.calls.filter((c) => c.path.includes('interval=1h&lane')).every((c) => c.signal.aborted)).toBe(true);
     expect(t.feeds.at(-1)!.candles).not.toHaveProperty('4h');
+  });
+});
+
+const LS5: Need = { kind: 'ratio', ratio: 'longShort', period: '5m' };
+const LS1H: Need = { kind: 'ratio', ratio: 'longShort', period: '1h' };
+const TT5: Need = { kind: 'ratio', ratio: 'topTraders', period: '5m' };
+const TT1H: Need = { kind: 'ratio', ratio: 'topTraders', period: '1h' };
+const EX5: Need = { kind: 'ratio', ratio: 'exposure', period: '5m' };
+const FH: Need = { kind: 'fundingHist' };
+const DEPTH: Need = { kind: 'depth' };
+const points = [{ t: 1, long: 0.6, short: 0.4 }];
+/** 12:03:09.700 UTC: the start delay ends at 12:03:10. */
+const T120310 = Date.UTC(2026, 10, 16, 12, 3, 10) - CHECKLIST_START_DELAY_MS;
+
+describe('checklistData: Milestone 3 needs', () => {
+  it('fetches a ratio need after the start delay into feed.ratios', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [LS5]);
+    await t.advance(CHECKLIST_START_DELAY_MS - 1);
+    expect(t.calls).toHaveLength(0);
+    await t.advance(1);
+    expect(t.calls.map((c) => c.path)).toEqual(['/api/v1/ratio?symbol=AUSDT_PERP&kind=longShort&period=5m']);
+    t.calls[0]!.resolve(points);
+    await t.flush();
+    expect(t.feeds.at(-1)).toMatchObject({ symbolId: 'AUSDT_PERP', stale: false, ratios: { 'longShort:5m': points } });
+  });
+
+  it('fetches funding samples into feed.fundingHist, and never fetches depth', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [FH, DEPTH]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    expect(t.calls.map((c) => c.path)).toEqual(['/api/v1/funding-trend?symbol=AUSDT_PERP']);
+    t.calls[0]!.resolve([{ t: 60_000, rate: 0.01 }]);
+    await t.flush();
+    expect(t.feeds.at(-1)).toMatchObject({ symbolId: 'AUSDT_PERP', fundingHist: [{ t: 60_000, rate: 0.01 }] });
+  });
+
+  it('first fetches go candles and OI, then 5m ratios, then funding samples', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [FH, EX5, OI4H, LS5, C4H, ROW, DEPTH]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    expect(t.calls.map((c) => c.path.split('?')[0] + ' ' + (c.path.match(/kind=\w+/)?.[0] ?? ''))).toEqual([
+      '/api/v1/oi-history ',
+      '/api/v1/candles ',
+      '/api/v1/ratio kind=exposure',
+      '/api/v1/ratio kind=longShort',
+      '/api/v1/funding-trend ',
+    ]);
+  });
+
+  it('refetches a 5m ratio at the next 5-minute mark + 25 s, a 1h one at the next hour + 25 s', async () => {
+    const t = setup(T120310);
+    t.data.show('AUSDT_PERP', [LS5, LS1H]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('period=5m').resolve(points);
+    await t.flush();
+    await t.advance(Date.UTC(2026, 10, 16, 12, 3, 11, 700) - t.now()); // 2 s after show
+    t.call('period=1h').resolve(points);
+    await t.flush();
+    const count = (part: string) => t.calls.filter((c) => c.path.includes(part)).length;
+    await t.advance(Date.UTC(2026, 10, 16, 12, 5, 25) - 1 - t.now());
+    expect(count('period=5m')).toBe(1);
+    await t.advance(1);
+    expect(count('period=5m')).toBe(2);
+    t.call('period=5m').resolve(points);
+    await t.flush();
+    await t.advance(Date.UTC(2026, 10, 16, 13, 0, 25) - 1 - t.now());
+    expect(count('period=1h')).toBe(1);
+    await t.advance(1);
+    expect(count('period=1h')).toBe(2);
+  });
+
+  it('refetches funding samples at the next minute + 2 s', async () => {
+    const t = setup(T120310);
+    t.data.show('AUSDT_PERP', [FH]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('funding-trend').resolve([]);
+    await t.flush();
+    await t.advance(Date.UTC(2026, 10, 16, 12, 4, 2) - 1 - t.now());
+    expect(t.calls).toHaveLength(1);
+    await t.advance(1);
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it('a 503 on a ratio says why and retries after retryInMs', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [LS5]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.calls[0]!.reject(new ApiError('limit', 503, 8000));
+    await t.flush();
+    expect(t.feeds.at(-1)!.reasons).toEqual({ 'ratio:longShort:5m': 'waiting for Binance limit' });
+    await t.advance(7999);
+    expect(t.calls).toHaveLength(1);
+    await t.advance(1);
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it('asks for the 1h series only 2 s after the coin was shown, both at once', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [LS5, LS1H, TT5, TT1H]);
+    await t.advance(RATIO_1H_DELAY_MS - 1);
+    expect(t.calls.filter((c) => c.path.includes('period=1h'))).toHaveLength(0);
+    await t.advance(1);
+    expect(t.calls.filter((c) => c.path.includes('period=1h')).map((c) => c.path)).toEqual([
+      '/api/v1/ratio?symbol=AUSDT_PERP&kind=longShort&period=1h',
+      '/api/v1/ratio?symbol=AUSDT_PERP&kind=topTraders&period=1h',
+    ]);
+  });
+
+  it('never asks for the 1h series of a coin left within 2 s', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [LS5, LS1H]);
+    await t.advance(1900);
+    t.data.show('BUSDT_PERP', [LS5, LS1H]);
+    await t.advance(5000);
+    expect(t.calls.filter((c) => c.path.includes('AUSDT_PERP') && c.path.includes('period=1h'))).toHaveLength(0);
+    expect(t.calls.filter((c) => c.path.includes('BUSDT_PERP') && c.path.includes('period=1h'))).toHaveLength(1);
+  });
+
+  it('is ready without the 1h series, and adds them when they arrive', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [LS5, LS1H]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('period=5m').resolve(points);
+    await t.flush();
+    expect(t.feeds.at(-1)).toMatchObject({ symbolId: 'AUSDT_PERP', stale: false, ratios: { 'longShort:5m': points } });
+    expect(t.feeds.at(-1)!.ratios).not.toHaveProperty('longShort:1h');
+    await t.advance(RATIO_1H_DELAY_MS);
+    t.call('period=1h').resolve(points);
+    await t.flush();
+    expect(t.feeds.at(-1)!.ratios).toEqual({ 'longShort:5m': points, 'longShort:1h': points });
+  });
+
+  it('drops the data of a removed ratio need', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [LS5, EX5]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    t.call('kind=longShort').resolve(points);
+    t.call('kind=exposure').resolve(points);
+    await t.flush();
+    t.data.show('AUSDT_PERP', [EX5]);
+    expect(t.feeds.at(-1)!.ratios).toEqual({ 'exposure:5m': points });
+  });
+
+  it('never shows a ratio reply for the coin just left, and leaves no timer for it', async () => {
+    const t = setup();
+    t.data.show('AUSDT_PERP', [LS5, FH]);
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    const late = t.call('kind=longShort');
+    t.data.show('BUSDT_PERP', [LS5, FH]);
+    expect(late.signal.aborted).toBe(true);
+    late.resolve([{ t: 9, long: 0.9, short: 0.1 }]);
+    await t.flush();
+    for (const feed of t.feeds) expect(JSON.stringify(feed.ratios ?? {})).not.toContain('0.9');
+    await t.advance(CHECKLIST_START_DELAY_MS);
+    await t.advance(10 * 60_000);
+    expect(t.calls.filter((c) => c.path.includes('AUSDT_PERP'))).toHaveLength(2);
   });
 });

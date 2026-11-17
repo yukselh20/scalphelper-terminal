@@ -4,8 +4,14 @@ import {
   type BinanceStatus,
   type Candle,
   type ChartPair,
+  type DepthReading,
+  type FundingSample,
+  type Fundamentals,
   type Health,
   type OiPoint,
+  type RatioKind,
+  type RatioPeriod,
+  type RatioPoint,
   type ServerMsg,
   type SymbolInfo,
   type TimeframeId,
@@ -37,6 +43,16 @@ export interface ApiDeps {
     status(): BinanceStatus;
   };
   health: () => Health;
+  /** Positioning ratio series (ratios.ts). */
+  ratios: { series(id: string, kind: RatioKind, period: RatioPeriod, lane: Lane): Promise<Timed<RatioPoint[]>> };
+  /** Order book readings for the overview coins (depthFeed.ts). */
+  depth: { setCoins(ids: string[]): void; onReading(cb: (id: string, reading: DepthReading) => void): void };
+  /** Spot prices for the overview coins (spotPrices.ts). */
+  spot: { setCoins(ids: string[]): void; onPrice(cb: (id: string, price: number | null) => void): void; current(id: string): number | null | undefined };
+  /** The CoinGecko table (fundamentals.ts). */
+  fundamentals: { table(): Fundamentals[]; want(symbolIds: string[]): void; onRecord(cb: (record: Fundamentals) => void): void };
+  /** Per-minute funding samples (fundingSampler.ts). */
+  funding: { samples(id: string): FundingSample[] };
   /** The saved workspace (workspaceStore). */
   workspace: { get(): WorkspaceFile; put(raw: unknown): PutResult };
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
@@ -59,6 +75,8 @@ const MAX_CANDLES = 1500;
 const WORKSPACE_BODY_LIMIT = 1_048_576;
 /** Per-client caps on a `view` message. */
 export const VIEW_CAPS = { charts: 32, fast: 4, preload: 200 };
+/** Overview coins served at once across all windows (depth book, spot, website). */
+export const OVERVIEW_CAP = 2;
 
 /** What one browser window shows and wants kept warm. */
 interface View {
@@ -68,9 +86,13 @@ interface View {
   preload: ChartPair[];
   /** Symbols this window shows only in reference panels. */
   reference: Set<string>;
+  /** The coin this window's Market Overview panel shows. */
+  overview: string | null;
 }
 
 const pairKey = (symbol: string, interval: string) => `${symbol}|${interval}`;
+const RATIO_KINDS: readonly unknown[] = ['longShort', 'topTraders', 'exposure'] satisfies RatioKind[];
+const RATIO_PERIODS: readonly unknown[] = ['5m', '1h'] satisfies RatioPeriod[];
 
 export function buildApp(deps: ApiDeps): App {
   const app = Fastify({ logger: false, routerOptions: { ignoreTrailingSlash: true } });
@@ -136,6 +158,10 @@ export function buildApp(deps: ApiDeps): App {
     }
     deps.cache.setPinned([...charts.values()], preload, referenceOnly);
     deps.poller.setFast([...fast], referenceOnly);
+    const overview = [...new Set(views.map((v) => v.overview).filter((id): id is string => id !== null))].slice(0, OVERVIEW_CAP);
+    deps.depth.setCoins(overview);
+    deps.spot.setCoins(overview);
+    deps.fundamentals.want(overview);
   };
 
   /** Reads a `view` message. Unknown symbols and intervals are dropped and named; the rest applies. */
@@ -168,7 +194,9 @@ export function buildApp(deps: ApiDeps): App {
     }
     // Optional; unknown entries are ignored silently, since they only choose a lane.
     const reference = new Set<string>(Array.isArray(message.reference) ? message.reference.filter((id: unknown) => typeof id === 'string' && deps.symbols.has(id)).slice(0, VIEW_CAPS.charts) : []);
-    return { view: { charts, chartKeys: new Set(charts.map((p) => pairKey(p.symbol, p.interval))), fast, preload, reference }, dropped };
+    // Optional; an unknown coin is ignored silently, like `reference`.
+    const overview = typeof message.overview === 'string' && deps.symbols.has(message.overview) ? message.overview : null;
+    return { view: { charts, chartKeys: new Set(charts.map((p) => pairKey(p.symbol, p.interval))), fast, preload, reference, overview }, dropped };
   };
 
   deps.stream.onKline((update) => {
@@ -177,6 +205,9 @@ export function buildApp(deps: ApiDeps): App {
   });
   deps.stream.onStatus((status) => broadcast({ type: 'status', binance: status }));
   deps.poller.onFastOi((id, t, oi) => broadcast({ type: 'oi', symbol: id, t, oi }, (v) => v?.fast.has(id) ?? false));
+  deps.depth.onReading((id, reading) => broadcast({ type: 'depth', symbol: id, ...reading }, (v) => v?.overview === id));
+  deps.spot.onPrice((id, price) => broadcast({ type: 'spot', symbol: id, price }, (v) => v?.overview === id));
+  deps.fundamentals.onRecord((record) => broadcast({ type: 'fundamentals', record }));
 
   const flush = () => {
     const removed = deps.store.takeRemoved();
@@ -186,9 +217,9 @@ export function buildApp(deps: ApiDeps): App {
   };
 
   const bad = (reply: FastifyReply, message: string) => reply.code(400).send({ error: message });
-  const parseChartQuery = (query: any, reply: FastifyReply): ChartPair | null => {
+  /** The `symbol` query parameter when it is a listed symbol; otherwise the reply is sent (503 or 400). */
+  const parseSymbol = (query: any, reply: FastifyReply): string | null => {
     const symbol = typeof query?.symbol === 'string' ? query.symbol : '';
-    const interval = typeof query?.interval === 'string' ? query.interval : '';
     if (deps.symbols.all().length === 0) {
       reply.code(503).send({ error: 'The backend is still loading the symbol list from Binance. Retrying shortly.' });
       return null;
@@ -197,6 +228,12 @@ export function buildApp(deps: ApiDeps): App {
       bad(reply, `Unknown symbol: ${symbol || '(missing)'}`);
       return null;
     }
+    return symbol;
+  };
+  const parseChartQuery = (query: any, reply: FastifyReply): ChartPair | null => {
+    const symbol = parseSymbol(query, reply);
+    if (symbol === null) return null;
+    const interval = typeof query?.interval === 'string' ? query.interval : '';
     if (!isTimeframeId(interval)) {
       bad(reply, `Unknown interval: ${interval || '(missing)'}`);
       return null;
@@ -210,6 +247,7 @@ export function buildApp(deps: ApiDeps): App {
 
   app.get('/api/v1/health', async () => deps.health());
   app.get('/api/v1/symbols', async () => deps.symbols.all());
+  app.get('/api/v1/fundamentals', async () => deps.fundamentals.table());
 
   app.get('/api/v1/candles', async (request, reply) => {
     const query = request.query as any;
@@ -246,6 +284,33 @@ export function buildApp(deps: ApiDeps): App {
     const raw = query.raw === '1';
     try {
       const result = await deps.cache.oiHistory(chart.symbol, chart.interval, lane, { afterDeepen, ...(raw ? { raw } : {}) });
+      timing(reply, result);
+      return result.data;
+    } catch (err) {
+      if (err instanceof OiLimitError) return reply.code(503).send({ error: err.message, retryInMs: err.retryInMs });
+      return upstreamFailed(reply, err);
+    }
+  });
+
+  // Per-minute funding samples. Memory only: no lane, no Binance request.
+  app.get('/api/v1/funding-trend', async (request, reply) => {
+    const symbol = parseSymbol(request.query, reply);
+    if (symbol === null) return reply;
+    return deps.funding.samples(symbol);
+  });
+
+  // Positioning ratios for the Market Overview. Always background work: the preload lane.
+  app.get('/api/v1/ratio', async (request, reply) => {
+    const query = request.query as any;
+    const symbol = parseSymbol(query, reply);
+    if (symbol === null) return reply;
+    const kind = query.kind;
+    const period = query.period;
+    if (!RATIO_KINDS.includes(kind)) return bad(reply, `Unknown kind: ${String(kind ?? '(missing)').slice(0, 20)}`);
+    if (!RATIO_PERIODS.includes(period)) return bad(reply, `Unknown period: ${String(period ?? '(missing)').slice(0, 20)}`);
+    if (kind === 'exposure' && period === '1h') return bad(reply, 'exposure is served at period 5m only');
+    try {
+      const result = await deps.ratios.series(symbol, kind, period, 'preload');
       timing(reply, result);
       return result.data;
     } catch (err) {
@@ -302,8 +367,13 @@ export function buildApp(deps: ApiDeps): App {
         if (!message || message.type !== 'view') return send(socket, { type: 'error', message: 'Unknown message type' });
         const parsed = parseView(message);
         if (!parsed) return send(socket, { type: 'error', message: 'A view message needs the lists charts, fast and preload' });
+        const overview = parsed.view.overview;
+        const turned = overview !== null && clients.get(socket)?.overview !== overview;
+        // A coin already served is not reported again until its value changes: send what it was.
+        const known = turned ? deps.spot.current(overview) : undefined;
         clients.set(socket, parsed.view);
         applyViews();
+        if (known !== undefined) send(socket, { type: 'spot', symbol: overview!, price: known });
         if (parsed.dropped.length > 0) {
           const named = parsed.dropped.slice(0, 10).join(', ');
           send(socket, { type: 'error', message: `Ignored ${parsed.dropped.length} unknown view entries: ${named}${parsed.dropped.length > 10 ? ', …' : ''}` });

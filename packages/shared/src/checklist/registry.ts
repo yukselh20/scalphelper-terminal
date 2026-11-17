@@ -1,6 +1,11 @@
 import { cleanParams } from '../indicators/registry';
+import { depth } from './rows/depth';
+import { crowdedSide } from './rows/crowdedSide';
 import { rsiDiv, stochDiv } from './rows/divergence';
+import { exposure } from './rows/exposure';
 import { funding } from './rows/funding';
+import { fundingTrend } from './rows/fundingTrend';
+import { longShort, topTraders } from './rows/positioning';
 import { priceOi } from './rows/priceOi';
 import { trend } from './rows/trend';
 import { volume } from './rows/volume';
@@ -10,7 +15,7 @@ import { missing } from './missing';
 
 export { missing };
 
-const DEFS: CheckDef[] = [volume, funding, priceOi, trend, rsiDiv, stochDiv];
+const DEFS: CheckDef[] = [volume, funding, fundingTrend, longShort, topTraders, crowdedSide, priceOi, exposure, depth, trend, rsiDiv, stochDiv];
 const byId = new Map(DEFS.map((def) => [def.id, def]));
 
 export function getCheck(defId: string): CheckDef | undefined {
@@ -25,7 +30,13 @@ export function listChecks(): CheckDef[] {
 const DEFAULT_ROWS: Omit<ChecklistRow, 'id'>[] = [
   { defId: 'volume', params: {} },
   { defId: 'funding', params: {} },
+  { defId: 'fundingTrend', params: {} },
+  { defId: 'longShort', params: {} },
+  { defId: 'topTraders', params: {} },
+  { defId: 'crowdedSide', params: { tf: '4h' } },
   { defId: 'priceOi', params: { tf: '4h' } },
+  { defId: 'exposure', params: {} },
+  { defId: 'depth', params: {} },
   { defId: 'trend', params: { tf: '4h' } },
   { defId: 'trend', params: { tf: '1d' } },
   { defId: 'rsiDiv', params: { tf: '4h' } },

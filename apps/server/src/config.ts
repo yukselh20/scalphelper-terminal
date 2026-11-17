@@ -19,6 +19,16 @@ export interface Config {
   ceilings: Ceilings;
   /** Where workspace.json and its backup live. Env: DATA_DIR. */
   dataDir: string;
+  /** The futures socket base that serves depth streams. Env: BINANCE_WS_PUBLIC. */
+  publicWsBase: string;
+  /** Binance spot REST base, for the spot price list. Env: BINANCE_SPOT_REST. */
+  spotRestBase: string;
+  /** CoinGecko Demo key, sent only as a request header and never logged. Env: COINGECKO_API_KEY. */
+  coingeckoApiKey: string | undefined;
+  /** Our own monthly CoinGecko call cap. Env: COINGECKO_MONTHLY_CAP. */
+  coingeckoMonthlyCap: number;
+  /** Half-width of the order book band in percent of mid. Env: DEPTH_BAND_PCT. */
+  depthBandPct: number;
 }
 
 /** `<repo>/.data`, next to the `.cache` folder of the OI cache. */
@@ -90,5 +100,11 @@ export function loadConfig(env: Env): Config {
     allowedOrigins: originList(env.ALLOWED_ORIGINS),
     ceilings: ceilings(env),
     dataDir: env.DATA_DIR || DEFAULT_DATA_DIR,
+    // Depth and bookTicker streams are sent only on /public, never on /market.
+    publicWsBase: env.BINANCE_WS_PUBLIC || 'wss://fstream.binance.com/public',
+    depthBandPct: positive(env.DEPTH_BAND_PCT, 1),
+    spotRestBase: env.BINANCE_SPOT_REST || 'https://api.binance.com',
+    coingeckoApiKey: env.COINGECKO_API_KEY || undefined,
+    coingeckoMonthlyCap: positive(env.COINGECKO_MONTHLY_CAP, 8000),
   };
 }

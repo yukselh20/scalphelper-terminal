@@ -10,5 +10,6 @@ export * from './workspace';
 export * from './workspaceFile';
 export * from './lists';
 export * from './seriesFormat';
+export * from './overview';
 export * from './checklist/types';
 export * from './checklist/registry';

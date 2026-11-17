@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bullishCloses, fromCloses } from '../../../../packages/shared/src/indicators/testSeries';
 import type { ChecklistFeed, createChecklistData } from '../lib/checklistData';
+import { useOverviewStore } from '../stores/overviewStore';
 import { createTabsStore } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
 import { ChecklistPanel } from './ChecklistPanel';
@@ -22,6 +23,8 @@ vi.mock('../stores/watchlistStore', async (importOriginal) => {
 afterEach(() => {
   cleanup();
   useWatchlistStore.getState().reset();
+  useOverviewStore.getState().reset();
+  vi.useRealTimers();
 });
 
 const A = 'AUSDT_PERP';
@@ -59,7 +62,15 @@ const closes4h = [...new Array<number>(10).fill(bullishCloses()[0]!), ...bullish
 closes4h[70] = emaOf(closes4h.slice(0, 70), 50)[69]!;
 const C4H = fromCloses(closes4h);
 const C1D = fromCloses(new Array(80).fill(100));
-const feedFor = (symbolId: string, candles: Partial<Record<string, Candle[]>> = { '4h': C4H, '1d': C1D }): ChecklistFeed => ({ symbolId, stale: false, candles, oi: {}, reasons: { 'oi:4h': 'waiting for Binance limit' } });
+const feedFor = (symbolId: string, candles: Partial<Record<string, Candle[]>> = { '4h': C4H, '1d': C1D }): ChecklistFeed => ({
+  symbolId,
+  stale: false,
+  candles,
+  oi: {},
+  reasons: { 'oi:4h': 'waiting for Binance limit' },
+  ratios: {},
+  fundingHist: null,
+});
 
 beforeEach(() => {
   useWatchlistStore.getState().setSymbols([symbol(A), symbol(B), symbol('CUSDT_PERP')]);
@@ -67,16 +78,22 @@ beforeEach(() => {
 });
 
 const rowsShown = () => screen.getAllByRole('listitem').map((li) => li.textContent);
-const header = () => screen.getByRole('heading', { level: 2 }).closest('header')!.textContent!;
+const header = () => screen.getByText(/^Lean:/).closest('header')!.textContent!;
 
 describe('ChecklistPanel', () => {
-  it('shows the nine default rows with their icons and texts for the active coin', () => {
+  it('shows the 15 default rows with their icons and texts for the active coin', () => {
     const { data } = setup();
     data.emit(feedFor(A));
     expect(rowsShown()).toEqual([
-      '◆Volume$412M 24h · #2 of 3 · 4h bar 1.0× avg',
+      '◆Volume$412M 24h · #2 of 3 crypto · 4h bar 1.0× avg',
       '–Funding0.010 % / 8h',
+      'Funding trendn/a · loading',
+      'Long/shortn/a · loading',
+      'Top tradersn/a · loading',
+      '–Crowded side 4hno crowded side',
       'Price / OI 4hn/a · waiting for Binance limit',
+      'Exposuren/a · loading',
+      'Depthn/a · loading',
       '–Trend 4hat EMA 50 · last candle green',
       '–Trend Dat EMA 50 · last candle flat',
       '▲RSI div 4hbullish · confirmed 3 bars ago',
@@ -84,7 +101,9 @@ describe('ChecklistPanel', () => {
       '▲Stoch div 4hbullish · confirmed 3 bars ago',
       '–Stoch div Dnone in the last 12 bars',
     ]);
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AUSDT');
+    // The card above names the coin; the checklist has no name line of its own.
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(document.querySelector('.overview-name')!.textContent).toBe('AUSDT');
   });
 
   it('counts RSI and Stoch divergence on the same timeframe as one vote', () => {
@@ -139,11 +158,11 @@ describe('ChecklistPanel', () => {
     data.emit({ ...feedFor(A), stale: true });
     const panel = screen.getByRole('region', { name: 'Scalp checklist' });
     expect(panel.querySelector('.checklist-stale')).not.toBeNull();
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AUSDT');
+    expect(header()).toContain('loading BUSDT…');
     expect(rowsShown()[0]).toContain('$412M');
     data.emit(feedFor(B));
     expect(panel.querySelector('.checklist-stale')).toBeNull();
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('BUSDT');
+    expect(header()).not.toContain('loading');
     expect(rowsShown()[0]).toContain('$900M 24h · #1 of 3');
   });
 
@@ -163,22 +182,103 @@ describe('ChecklistPanel', () => {
   it('asks checklistData for the active coin and again when the active tab changes coin', () => {
     const { store, data } = setup();
     expect(data.shows.at(-1)!.symbolId).toBe(A);
-    expect(data.shows.at(-1)!.needs.map(needKey)).toEqual(['row', 'candles:4h', 'oi:4h', 'candles:1d']);
+    expect(data.shows.at(-1)!.needs.map(needKey)).toEqual([
+      'row',
+      'candles:4h',
+      'fundingHist',
+      'candles:1m',
+      'ratio:longShort:5m',
+      'ratio:longShort:1h',
+      'ratio:topTraders:5m',
+      'ratio:topTraders:1h',
+      'oi:4h',
+      'ratio:exposure:5m',
+      'depth',
+      'candles:1d',
+    ]);
     act(() => store.getState().loadCoin(B));
     expect(data.shows.at(-1)!.symbolId).toBe(B);
   });
 
+  it('asks for the card’s data even with no rows', () => {
+    const { data } = setup([]);
+    const keys = data.shows.at(-1)!.needs.map(needKey);
+    for (const key of ['ratio:longShort:5m', 'ratio:topTraders:5m', 'ratio:exposure:5m', 'depth']) expect(keys).toContain(key);
+  });
+
+  it('re-evaluates the rows for a new depth reading at most once per 5 s', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { data } = setup();
+    act(() => useOverviewStore.getState().setOverview(A));
+    data.emit(feedFor(A));
+    work.evaluate = 0;
+    for (let i = 0; i < 10; i++) {
+      act(() => useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: i, bidPct: 50 + i, avgBidPct: 50 + i, bandPct: 1 }));
+      act(() => vi.advanceTimersByTime(1000));
+    }
+    expect(work.evaluate).toBeGreaterThan(0);
+    expect(work.evaluate).toBeLessThanOrEqual(3);
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('within ±1 %');
+  });
+
+  it('shows the Depth row as stale once the last reading is over 3 s old', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { data } = setup();
+    act(() => useOverviewStore.getState().setOverview(A));
+    data.emit(feedFor(A));
+    act(() => useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: 0, bidPct: 55, avgBidPct: 55, bandPct: 1 }));
+    act(() => vi.advanceTimersByTime(3000));
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('within ±1 %');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(rowsShown().find((r) => r.includes('Depth'))).toBe('Depthn/a · stale');
+    act(() => useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: 0, bidPct: 56, avgBidPct: 56, bandPct: 1 }));
+    // Fresh again at once; the throttle lets the new value through 5 s after the last one.
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('bids 55.0 %');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('bids 56.0 %');
+  });
+
+  it('passes the feed’s ratios and funding samples to the rows', () => {
+    const { data } = setup([
+      { id: 'ls', defId: 'longShort', params: {} },
+      { id: 'ft', defId: 'fundingTrend', params: { window: 10 } },
+    ]);
+    const HOUR = 3_600_000;
+    const start = Date.UTC(2026, 10, 17, 1);
+    // 48 hourly points from 50.0 % to 54.7 % long; the newest 5m point is 60 %: longs crowded.
+    const hourly = Array.from({ length: 48 }, (_, i) => ({ t: start - (48 - i) * HOUR, long: 0.5 + i * 0.001, short: 0.5 - i * 0.001 }));
+    // Predicted funding falling 0.01 % a minute for 10 minutes, inside one 8h period.
+    const samples = Array.from({ length: 11 }, (_, i) => ({ t: start + i * 60_000, rate: 0.01 - i * 0.01 }));
+    data.emit({
+      ...feedFor(A),
+      ratios: { 'longShort:5m': [{ t: start, long: 0.6, short: 0.4 }], 'longShort:1h': hourly },
+      fundingHist: samples,
+    });
+    const [longShortRow, trendRow] = rowsShown();
+    expect(longShortRow).toMatch(/^▼Long\/short60\.0 % long · 7d p20 .* · accounts crowded long$/);
+    expect(trendRow).toBe('▲Funding trendfalling −0.100 % / 8h over 10 min · 10 of 10 steps down');
+  });
+
   it('shows an unknown row as unavailable', () => {
-    setup([{ id: 'x', defId: 'longShort', params: {} }, { id: 'f', defId: 'funding', params: {} }]);
-    expect(rowsShown()[0]).toBe('longShort · unavailable');
+    setup([{ id: 'x', defId: 'someFutureRow', params: {} }, { id: 'f', defId: 'funding', params: {} }]);
+    expect(rowsShown()[0]).toBe('someFutureRow · unavailable');
   });
 
   it('shows the coin and no data when the symbol is not listed', () => {
     const { store } = setup();
     act(() => store.getState().loadCoin('GONEUSDT_PERP'));
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('GONEUSDT');
+    expect(document.querySelector('.overview-name')!.textContent).toBe('GONEUSDT');
     expect(screen.getByText('no data')).toBeTruthy();
     expect(screen.queryAllByRole('listitem')).toEqual([]);
+  });
+
+  it('ranks volume within the watchlist’s market filter and names it', () => {
+    useWatchlistStore.getState().setSymbols([symbol(A), symbol(B), symbol('CUSDT_PERP', { kind: 'tradfi' })]);
+    const { store, data } = setup();
+    data.emit(feedFor(A));
+    expect(rowsShown()[0]).toContain('#2 of 2 crypto');
+    act(() => store.getState().setMarketFilter('all'));
+    expect(rowsShown()[0]).toContain('#2 of all 3');
   });
 
   it('funding and volume update from the watchlist store without a new fetch', () => {
@@ -199,7 +299,7 @@ describe('ChecklistPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
     const saved = store.getState().file.settings.checklist!;
     expect(saved.find((r) => r.defId === 'priceOi')!.params.tf).toBe('1h');
-    expect(saved).toHaveLength(9);
+    expect(saved).toHaveLength(15);
     expect(onChange).toHaveBeenCalled();
     const needs = data.shows.at(-1)!.needs.map(needKey);
     expect(needs).toContain('candles:1h');
@@ -217,7 +317,13 @@ describe('ChecklistPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(store.getState().file.settings.checklist!.map((r) => `${r.defId}:${r.params.tf ?? ''}`)).toEqual([
       'funding:',
+      'fundingTrend:',
+      'longShort:',
+      'topTraders:',
+      'crowdedSide:4h',
       'priceOi:4h',
+      'exposure:',
+      'depth:',
       'trend:1d',
       'trend:4h',
       'rsiDiv:4h',
@@ -233,7 +339,7 @@ describe('ChecklistPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Checklist settings' }));
     await userEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     expect(store.getState().file.settings).not.toHaveProperty('checklist');
-    expect(rowsShown()).toHaveLength(9);
+    expect(rowsShown()).toHaveLength(15);
   });
 
   it('settings: Cancel and Escape change nothing', async () => {

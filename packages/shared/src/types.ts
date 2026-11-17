@@ -1,3 +1,4 @@
+import type { DepthReading, Fundamentals } from './overview';
 import type { TimeframeId } from './timeframes';
 
 export interface SymbolInfo {
@@ -64,7 +65,13 @@ export type ServerMsg =
   | { type: 'kline'; symbol: string; interval: TimeframeId; bar: Candle }
   | { type: 'oi'; symbol: string; t: number; oi: number }
   | { type: 'status'; binance: BinanceStatus }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** Once a second for the window's overview coin. */
+  | ({ type: 'depth'; symbol: string } & DepthReading)
+  /** On change for the window's overview coin, in the futures contract's units; null = no spot market. */
+  | { type: 'spot'; symbol: string; price: number | null }
+  /** One CoinGecko record, sent to every window when it changes outside the table refresh. */
+  | { type: 'fundamentals'; record: Fundamentals };
 
 export interface ChartPair {
   symbol: string;
@@ -88,4 +95,6 @@ export type ClientMsg = {
    * is polled and refreshed in the reference lane. Missing = none.
    */
   reference?: string[];
+  /** The coin the Market Overview panel shows: depth, spot and its website are served for it. */
+  overview?: string;
 };

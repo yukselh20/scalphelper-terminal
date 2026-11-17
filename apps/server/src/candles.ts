@@ -1,6 +1,6 @@
 import { toBinanceInterval, toBinanceSymbol, type Candle, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
 import type { BinanceRest } from './binanceRest';
-import type { Budget, Lane } from './budget';
+import type { Budget, Lane, RunOptions } from './budget';
 import { costOf } from './weights';
 
 /** Binance kline rows -> candles (`t` = open time in seconds). */
@@ -53,8 +53,8 @@ export function oiAtClose(candleTimesSec: number[], barSec: number, points: { tM
 export const OI_HIST_PAGE = 500;
 
 /** A Binance GET that waits for room in the caller's lane first. */
-export function budgetedGet<T = unknown>(rest: BinanceRest, budget: Budget, lane: Lane, path: string, params?: Record<string, string | number>): Promise<T> {
-  return budget.run(lane, costOf(path, params), () => rest.get<T>(path, params));
+export function budgetedGet<T = unknown>(rest: BinanceRest, budget: Budget, lane: Lane, path: string, params?: Record<string, string | number>, options?: RunOptions): Promise<T> {
+  return budget.run(lane, costOf(path, params), () => rest.get<T>(path, params), options);
 }
 
 /** Candle and OI-history requests to Binance. The caller's lane decides who waits when the budget is tight. */

@@ -11,6 +11,8 @@ import WebSocket from 'ws';
 
 const REST = process.env.BINANCE_REST ?? 'https://fapi.binance.com';
 const WS = process.env.BINANCE_WS ?? 'wss://fstream.binance.com/market';
+const WS_PUBLIC = process.env.BINANCE_WS_PUBLIC ?? 'wss://fstream.binance.com/public';
+const SPOT_REST = process.env.BINANCE_SPOT_REST ?? 'https://api.binance.com';
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy || undefined;
 const record = process.argv.includes('--record');
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
@@ -28,19 +30,21 @@ function save(name: string, data: unknown) {
   writeFileSync(join(fixturesDir, name), JSON.stringify(data, null, 1) + '\n');
 }
 
-async function rest(label: string, path: string): Promise<any> {
+async function rest(label: string, path: string, base = REST): Promise<any> {
   const started = Date.now();
   try {
-    const res = await undiciFetch(REST + path, { dispatcher, signal: AbortSignal.timeout(20000) });
+    const res = await undiciFetch(base + path, { dispatcher, signal: AbortSignal.timeout(20000) });
     const body = await res.text();
     const ms = Date.now() - started;
     if (!res.ok) throw new Error(`HTTP ${res.status} ${body.slice(0, 120)}`);
     const header = res.headers.get('x-mbx-used-weight-1m');
     const used = header == null ? null : Number(header);
     const [pathname, query = ''] = path.split('?');
-    weightCalls.push({ path: pathname!, params: Object.fromEntries(new URLSearchParams(query)), usedBefore: used == null ? null : lastUsed, usedAfter: used });
-    const delta = used != null && lastUsed != null ? ` (+${used - lastUsed})` : '';
-    if (used != null) lastUsed = used;
+    // Spot weight is a separate limit: never mix it into the futures deltas.
+    const futures = base === REST;
+    if (futures) weightCalls.push({ path: pathname!, params: Object.fromEntries(new URLSearchParams(query)), usedBefore: used == null ? null : lastUsed, usedAfter: used });
+    const delta = futures && used != null && lastUsed != null ? ` (+${used - lastUsed})` : '';
+    if (futures && used != null) lastUsed = used;
     console.log(`OK    ${label.padEnd(18)} ${res.status} ${ms} ms  weight=${header ?? '-'}${delta}`);
     return JSON.parse(body);
   } catch (err) {
@@ -105,7 +109,61 @@ async function wsCheck(names: string[]) {
   }
 }
 
-console.log(`REST ${REST}\nWS   ${WS}\nproxy ${proxy ?? '(none)'}\n`);
+/**
+ * Order book: open the `/public` diff stream first, then ask for the snapshot, so the fixture holds
+ * events from both sides of it (the 5 before the request and the first 40 after).
+ */
+async function depthCheck() {
+  const stream = '1000pepeusdt@depth@500ms';
+  const url = `${WS_PUBLIC}/stream?streams=${stream}`;
+  const events: any[] = [];
+  let requestedAt = -1;
+  let snapshot: any = null;
+  await new Promise<void>((resolve) => {
+    const socket = new WebSocket(url, { agent: proxy ? new HttpsProxyAgent(proxy) : undefined });
+    const timer = setTimeout(() => socket.close(), 40000);
+    socket.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.stream !== stream) return;
+      events.push(msg.data);
+      if (events.length === 5 && requestedAt < 0) {
+        requestedAt = events.length;
+        const before = lastUsed;
+        void rest('depth snapshot', '/fapi/v1/depth?symbol=1000PEPEUSDT&limit=1000').then((body) => {
+          snapshot = body;
+          if (body && lastUsed != null && before != null) console.log(`      depth limit=1000 weight +${lastUsed - before}`);
+        });
+      }
+      if (requestedAt >= 0 && events.length >= requestedAt + 40 && snapshot) socket.close();
+    });
+    socket.on('error', (err) => console.log(`      ws error: ${err.message}`));
+    socket.on('close', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  const kept = events.slice(Math.max(0, requestedAt - 5), requestedAt + 40);
+  const id = Number(snapshot?.lastUpdateId);
+  // Binance: the first event to apply has U <= lastUpdateId and u >= lastUpdateId.
+  const bridged = kept.some((e) => e.U <= id && e.u >= id);
+  if (!snapshot || kept.length < 45 || !bridged) failed = true;
+  console.log(
+    `${snapshot && kept.length >= 45 && bridged ? 'OK  ' : 'FAIL'}  ws ${stream.padEnd(18)} ${kept.length} events kept, snapshot ${snapshot ? `${snapshot.bids.length}/${snapshot.asks.length} levels` : 'missing'}, ${bridged ? 'an event bridges the snapshot' : 'no event bridges the snapshot'} (${url})`,
+  );
+  if (snapshot) save('depth.snapshot.1000PEPEUSDT.json', snapshot);
+  if (kept.length > 0) save('ws.depth.1000PEPEUSDT.json', { events: kept });
+}
+
+const SPOT_KEEP = ['BTCUSDT', 'ETHUSDT', 'PEPEUSDT', 'SOLUSDT', 'WLDUSDT'];
+
+async function spotCheck() {
+  const prices = await rest('spot ticker/price', '/api/v3/ticker/price', SPOT_REST);
+  if (!Array.isArray(prices)) return;
+  console.log(`      ${prices.length} spot symbols`);
+  save('spot.tickerPrice.json', prices.filter((p: any) => SPOT_KEEP.includes(p.symbol)));
+}
+
+console.log(`REST ${REST}\nWS   ${WS}\nWS public ${WS_PUBLIC}\nspot ${SPOT_REST}\nproxy ${proxy ?? '(none)'}\n`);
 await rest('ping', '/fapi/v1/ping');
 const info = await rest('exchangeInfo', '/fapi/v1/exchangeInfo');
 let names = KEEP;
@@ -147,9 +205,29 @@ if (Array.isArray(page) && page.length > 0) {
     console.log(`${ok ? 'OK  ' : 'FAIL'}  older OI page: ${older.length} points, newest ${new Date(newest).toISOString()} (want ${new Date(first - 300_000).toISOString()})`);
   }
 }
+// Milestone 3: positioning ratios (all /futures/data/*, one limit of 1,000 requests per 5 minutes).
+const RATIO_PATHS = {
+  longShort: '/futures/data/globalLongShortAccountRatio',
+  topTraders: '/futures/data/topLongShortPositionRatio',
+  exposure: '/futures/data/takerlongshortRatio',
+} as const;
+for (const [kind, path] of Object.entries(RATIO_PATHS)) {
+  const points = await rest(`ratio ${kind} 5m`, `${path}?symbol=BTCUSDT&period=5m&limit=289`);
+  if (Array.isArray(points)) {
+    console.log(`      ${points.length} points`);
+    save(`ratio.${kind}.BTCUSDT.5m.json`, points);
+  }
+}
+const hourly = await rest('ratio longShort 1h', `${RATIO_PATHS.longShort}?symbol=BTCUSDT&period=1h&limit=168`);
+if (Array.isArray(hourly)) {
+  console.log(`      ${hourly.length} points`);
+  save('ratio.longShort.BTCUSDT.1h.json', hourly);
+}
 const limitRule = info?.rateLimits?.find((r: any) => r.rateLimitType === 'REQUEST_WEIGHT' && r.interval === 'MINUTE');
 save('weights.json', { recordedAt: new Date().toISOString(), limit: limitRule?.limit ?? null, calls: weightCalls.filter((c) => c.usedBefore != null || c.usedAfter == null) });
 await wsCheck(names);
+await depthCheck();
+await spotCheck();
 
 console.log(failed ? '\nSome checks FAILED.' : `\nAll checks OK.${record ? ' Fixtures written to fixtures/.' : ''}`);
 process.exit(failed ? 1 : 0);

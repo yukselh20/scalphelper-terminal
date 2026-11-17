@@ -1,11 +1,27 @@
-import { checklistNeeds, evaluateChecklist, toBinanceSymbol, type CheckData, type EvaluatedRow, type Lean } from '@scalphelper/shared';
+import {
+  checklistNeeds,
+  cleanParams,
+  evaluateChecklist,
+  getCheck,
+  needKey,
+  toBinanceSymbol,
+  type CheckData,
+  type ChecklistRow,
+  type DepthReading,
+  type EvaluatedRow,
+  type Lean,
+  type Need,
+} from '@scalphelper/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type StoreApi } from 'zustand';
 import { apiTimed } from '../lib/api';
 import { createChecklistData, type ChecklistFeed } from '../lib/checklistData';
+import { useNow } from '../lib/useNow';
+import { isDepthStale, useOverviewStore } from '../stores/overviewStore';
 import { checklistRows, tabsStore, type TabsState } from '../stores/tabsStore';
 import { selectVisibleRows, useWatchlistStore } from '../stores/watchlistStore';
 import { ChecklistSettings } from './ChecklistSettings';
+import { CARD_NEEDS, OverviewCard } from './OverviewCard';
 
 interface Props {
   store?: StoreApi<TabsState>;
@@ -14,8 +30,58 @@ interface Props {
 }
 
 const FOOTER = 'Evidence only, not a signal. Closed bars only.';
-const EMPTY_FEED: ChecklistFeed = { symbolId: null, stale: false, candles: {}, oi: {}, reasons: {} };
+const EMPTY_FEED: ChecklistFeed = { symbolId: null, stale: false, candles: {}, oi: {}, reasons: {}, ratios: {}, fundingHist: null };
 const LEAN_WORDS: Record<Lean['lean'], string> = { long: 'LONG', short: 'SHORT', mixed: 'MIXED', none: 'not enough data' };
+/** The bar shows every depth reading; the rows get a new one at most this often, so divergences are not recomputed each second. */
+const DEPTH_ROWS_EVERY_MS = 5000;
+const DEFAULT_EXPOSURE_POINTS = 12;
+
+/** Each need once: the rows' needs first, then what the card reads. */
+function withCardNeeds(rows: Need[]): Need[] {
+  const out = new Map<string, Need>();
+  for (const need of [...rows, ...CARD_NEEDS]) if (!out.has(needKey(need))) out.set(needKey(need), need);
+  return [...out.values()];
+}
+
+/** The exposure bar sums as many points as the first Exposure row does. */
+function exposurePointsOf(rows: ChecklistRow[]): number {
+  const row = rows.find((r) => r.defId === 'exposure');
+  const def = getCheck('exposure');
+  if (!row || !def) return DEFAULT_EXPOSURE_POINTS;
+  const points = cleanParams(def, row.params).points;
+  return typeof points === 'number' ? points : DEFAULT_EXPOSURE_POINTS;
+}
+
+/** The latest depth reading of `symbolId` for the rows, taken at most every DEPTH_ROWS_EVERY_MS. */
+function useThrottledDepth(symbolId: string): DepthReading | null {
+  const pick = () => {
+    const depth = useOverviewStore.getState().depth;
+    return depth && depth.symbol === symbolId ? depth.reading : null;
+  };
+  const [value, setValue] = useState<DepthReading | null>(pick);
+  const lastAt = useRef(-Infinity);
+  useEffect(() => {
+    setValue(pick());
+    let timer: number | null = null;
+    const apply = () => {
+      timer = null;
+      lastAt.current = Date.now();
+      setValue(pick());
+    };
+    const unsubscribe = useOverviewStore.subscribe((state, previous) => {
+      if (state.depth === previous.depth || timer !== null) return;
+      const wait = lastAt.current + DEPTH_ROWS_EVERY_MS - Date.now();
+      if (wait <= 0) apply();
+      else timer = window.setTimeout(apply, wait);
+    });
+    return () => {
+      unsubscribe();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbolId]);
+  return value;
+}
 
 /** ▲ leans long, ▼ short, – neutral, ◆ a condition; no icon when the data is missing. */
 function icon(row: EvaluatedRow): { glyph: string; className: string } | null {
@@ -48,8 +114,8 @@ function useRank(symbolId: string | null, marketFilter: TabsState['file']['setti
   return useMemo(() => {
     if (!key) return null;
     const [position, of] = key.split('/').map(Number);
-    return { position: position!, of: of! };
-  }, [key]);
+    return { position: position!, of: of!, market: marketFilter };
+  }, [key, marketFilter]);
 }
 
 /**
@@ -61,7 +127,8 @@ export function ChecklistPanel({ store = tabsStore, createData = createChecklist
   const settings = useStore(store, (s) => s.file.settings);
   const setChecklist = useStore(store, (s) => s.setChecklist);
   const rows = useMemo(() => checklistRows(settings), [settings]);
-  const needs = useMemo(() => checklistNeeds(rows), [rows]);
+  const needs = useMemo(() => withCardNeeds(checklistNeeds(rows)), [rows]);
+  const exposurePoints = useMemo(() => exposurePointsOf(rows), [rows]);
   const [feed, setFeed] = useState<ChecklistFeed>(EMPTY_FEED);
   const [editing, setEditing] = useState(false);
 
@@ -88,19 +155,27 @@ export function ChecklistPanel({ store = tabsStore, createData = createChecklist
   const row = useWatchlistStore((s) => s.rows[shownId] ?? null);
   const symbol = useWatchlistStore((s) => s.symbols[shownId] ?? null);
   const rank = useRank(shownId, settings.marketFilter);
+  const throttledDepth = useThrottledDepth(shownId);
+  const now = useNow(1000);
+  const depthReceivedAt = useOverviewStore((s) => (s.depth?.symbol === shownId ? s.depth.receivedAt : null));
+  const depthStale = depthReceivedAt !== null && isDepthStale(depthReceivedAt, now);
+  const depth = depthStale ? null : throttledDepth;
 
   // On a coin switch the feed only turns stale, with the same data: nothing is evaluated again.
-  const { candles, oi, reasons } = feed;
-  const evaluated = useMemo(() => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons }), [rows, candles, oi, reasons, row, symbol, rank]);
+  const { candles, oi, ratios, fundingHist } = feed;
+  const reasons = useMemo(() => (depthStale ? { ...feed.reasons, depth: 'stale' } : feed.reasons), [feed.reasons, depthStale]);
+  const evaluated = useMemo(
+    () => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons, ratios, fundingHist, depth }),
+    [rows, candles, oi, reasons, ratios, fundingHist, depth, row, symbol, rank],
+  );
 
   const unlisted = symbolsLoaded && !activeListed;
-  const name = toBinanceSymbol(unlisted ? activeId : shownId);
   const { lean } = evaluated;
 
   return (
     <section className="checklist" aria-label="Scalp checklist">
+      <OverviewCard activeId={activeId} feed={feed} exposurePoints={exposurePoints} />
       <header className="checklist-header">
-        <h2>{name}</h2>
         {!unlisted && (
           <>
             <span className={`checklist-lean lean-${lean.lean}`}>Lean: {LEAN_WORDS[lean.lean]}</span>

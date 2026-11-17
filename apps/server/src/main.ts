@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { toBinanceSymbol } from '@scalphelper/shared';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { buildApp } from './api';
 import { createBinanceRest, makeProxyFetch } from './binanceRest';
@@ -9,30 +10,53 @@ import { ALL_MARKET_STREAMS, BinanceStream } from './binanceStream';
 import { Budget } from './budget';
 import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
+import { createCoinGecko } from './coingecko';
+import { openCoinGeckoFile } from './coingeckoFile';
 import { loadConfig, redactUrl } from './config';
+import type { DepthSnapshot } from './depthBook';
+import { DepthFeed } from './depthFeed';
+import { loadEnvFile } from './env';
+import { FundamentalsService } from './fundamentals';
+import { FundingSampler } from './fundingSampler';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
+import { RatioService } from './ratios';
 import { ReconnectingSocket } from './reconnectingSocket';
+import { SpotPrices } from './spotPrices';
 import { ownOrigins } from './staticWeb';
 import { MarketStore } from './store';
 import { SymbolService } from './symbols';
+import { WeightLog } from './weightLog';
 import { WorkspaceStore } from './workspaceStore';
 
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 
+// `<repo>/.env` (gitignored) may hold settings such as COINGECKO_API_KEY; real variables win.
+loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)), process.env);
 const config = loadConfig(process.env);
 // Every Binance REST call goes through the budget, which keeps us under Binance's limits and
 // makes background work wait before the coin on screen ever has to.
 const budget = new Budget({ ceilings: config.ceilings, concurrency: config.sweepConcurrency });
-const rest = createBinanceRest({
+// WEIGHT_LOG=1: one line a minute with the request weight per endpoint (diagnostics).
+const weightLog = process.env.WEIGHT_LOG === '1' ? new WeightLog() : null;
+const rawRest = createBinanceRest({
   baseUrl: config.restBase,
   fetch: makeProxyFetch(config.httpsProxy),
-  onUsedWeight: (used, startedAt) => budget.noteHeader(used, startedAt),
+  onUsedWeight: (used, startedAt) => {
+    budget.noteHeader(used, startedAt);
+    weightLog?.noteHeader(used, startedAt);
+  },
   onBackoff: (status, path, seconds) => {
     const { weight, oiHist } = budget.snapshot();
     log(`Budget bug: Binance answered ${status} for ${path}. All Binance calls pause for ${seconds} s. Counted weight ${weight.used}/${weight.limit}, OI history ${oiHist.used}/${oiHist.limit}.`);
   },
 });
+const rest = weightLog ? weightLog.wrap(rawRest) : rawRest;
+const weightLogTimer = weightLog
+  ? setInterval(() => {
+      for (const minute of weightLog.take()) log(WeightLog.format(minute));
+    }, 10_000)
+  : null;
 const store = new MarketStore();
 const symbols = new SymbolService({ get: (path, params) => budgetedGet(rest, budget, 'active', path, params), pausedUntil: () => rest.pausedUntil() });
 symbols.onWeightLimit((limit) => budget.setWeightLimit(limit));
@@ -72,6 +96,66 @@ const cache = new CandleCache({
   stream,
   log,
 });
+// Positioning ratios: on demand for the coin the Market Overview shows, counted against `oiHist`.
+const ratios = new RatioService({
+  get: (path, params, lane) => budgetedGet(rest, budget, lane, path, params),
+  room: (lane) => ({ ok: budget.hasRoom(lane, { budget: 'oiHist' }), retryInMs: budget.retryInMs(lane, { budget: 'oiHist' }) }),
+});
+// Order books for the Market Overview coins: a second upstream socket, open only while one is shown.
+const publicSocket = new ReconnectingSocket({
+  url: `${config.publicWsBase}/stream`,
+  agent: config.httpsProxy ? new HttpsProxyAgent(config.httpsProxy) : undefined,
+});
+publicSocket.on('status', (status) => log(`Binance depth stream: ${status}`));
+const depth = new DepthFeed({
+  socket: publicSocket,
+  snapshot: (id, wanted) => budgetedGet<DepthSnapshot>(rest, budget, 'preload', '/fapi/v1/depth', { symbol: toBinanceSymbol(id), limit: 1000 }, { wanted }),
+  bandPct: config.depthBandPct,
+});
+// Spot prices for the overview coins: one all-symbols call every 5 s while a coin is shown.
+const spot = new SpotPrices({
+  fetch: makeProxyFetch(config.httpsProxy),
+  baseUrl: config.spotRestBase,
+  symbols,
+  futuresPrice: (id) => store.price(id),
+  log,
+});
+// CoinGecko fundamentals: one file holds the monthly call count and the table, so a restart costs
+// no call. The key is only ever handed to the client, which sends it as a header.
+const readJson = (path: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const cgFile = openCoinGeckoFile(config.dataDir, { log });
+const coingecko = createCoinGecko({
+  fetch: makeProxyFetch(config.httpsProxy),
+  apiKey: config.coingeckoApiKey,
+  monthlyCap: config.coingeckoMonthlyCap,
+  usage: cgFile.usage,
+  onUsage: (usage) => cgFile.saveUsage(usage),
+  log,
+});
+const cgOverrides = readJson(join(config.dataDir, 'coingecko-map.json'));
+const cgSymbolsFixture = readJson(fileURLToPath(new URL('../../../fixtures/coingecko.symbols.json', import.meta.url))) as { supported?: unknown } | null;
+const fundamentals = new FundamentalsService({
+  cg: coingecko,
+  symbols,
+  futuresPrice: (id) => store.price(id),
+  load: () => cgFile.saved,
+  save: (data) => cgFile.saveTable(data),
+  overrides:
+    cgOverrides && typeof cgOverrides === 'object' && !Array.isArray(cgOverrides)
+      ? Object.fromEntries(Object.entries(cgOverrides).filter(([, v]) => typeof v === 'string' || v === null))
+      : {},
+  symbolsLookup: cgSymbolsFixture?.supported === true,
+  log,
+});
+log(config.coingeckoApiKey ? 'CoinGecko: key set' : 'CoinGecko: no key, keyless');
+// Per-minute funding samples for the Funding trend row, from the mark-price stream. No REST.
+const fundingSampler = new FundingSampler({ store, symbols });
 // The saved workspace: read before the server answers anything, so the first GET is the real one.
 const workspace = new WorkspaceStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
 workspace.load();
@@ -88,6 +172,11 @@ const app = buildApp({
   poller,
   stream,
   workspace,
+  ratios,
+  funding: fundingSampler,
+  depth,
+  spot,
+  fundamentals,
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -126,13 +215,20 @@ stream.start();
 await loadSymbolsWithRetry();
 symbols.startRefreshing((err) => log(`Symbol refresh failed: ${(err as Error).message}`));
 poller.start();
+fundingSampler.start();
+fundamentals.start();
 cache.start();
 const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
 const shutdown = () => {
   clearInterval(cacheTimer);
+  if (weightLogTimer) clearInterval(weightLogTimer);
   saveCache();
   poller.stop();
+  fundingSampler.stop();
+  depth.stop();
+  spot.stop();
+  fundamentals.stop();
   cache.stop();
   symbols.stop();
   stream.stop();

@@ -7,6 +7,7 @@ import { bullishCloses, fromCloses, randomWalk } from '../indicators/testSeries'
 import { timeframeMs, type TimeframeId } from '../timeframes';
 import type { Candle } from '../types';
 import { defaultChecklist, evaluateChecklist, getCheck } from './registry';
+import { fundingText } from './rows/funding';
 import { usableRun } from './rows/fundingTrend';
 import { scaledThreshold } from './rows/priceOi';
 import { checkData, ratioSeries, symbolInfo, watchRow } from './testData';
@@ -71,6 +72,11 @@ describe('funding', () => {
     expect(evaluate('funding', at(-0.165, 1))).toEqual({ lean: 'long', text: '−0.165 % / 1h (−1.320 % / 8h) · shorts pay' });
     expect(evaluate('funding', at(0.001, 4))).toEqual({ lean: 'neutral', text: '0.001 % / 4h (0.002 % / 8h)' });
     expect(evaluate('funding', at(0.02, 1)).lean).toBe('short');
+  });
+
+  it('fundingText: native rate first, the 8 h figure after; an 8 h coin shows one figure', () => {
+    expect(fundingText(-0.00104 * 100, 1)).toBe('−0.104 % / 1h (−0.832 % / 8h)');
+    expect(fundingText(0.01, 8)).toBe('0.010 % / 8h');
   });
 
   it('funding: null rate is n/a', () => {

@@ -13,3 +13,5 @@ export * from './seriesFormat';
 export * from './overview';
 export * from './checklist/types';
 export * from './checklist/registry';
+export { fundingText } from './checklist/rows/funding';
+export * from './alerts';

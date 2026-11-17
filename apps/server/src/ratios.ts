@@ -104,7 +104,11 @@ export class RatioService {
       for (const p of fresh) byT.set(p.t, p);
       points = [...byT.values()].sort((a, b) => a.t - b.t).slice(-max);
     }
-    const entry: Entry = { points, validUntil: Math.floor(startedAt / periodMs) * periodMs + periodMs + PUBLISH_DELAY_MS };
+    // Valid until the next point is due: 20 s after the next boundary, or after this one when the
+    // call started before this boundary's point was published.
+    const boundary = Math.floor(startedAt / periodMs) * periodMs;
+    const validUntil = boundary + (startedAt - boundary < PUBLISH_DELAY_MS ? 0 : periodMs) + PUBLISH_DELAY_MS;
+    const entry: Entry = { points, validUntil };
     // The coin may have been evicted while the request ran; keep the answer only if it is still held.
     this.coins.get(id)?.set(ratioKey(kind, period), entry);
     return { data: points, cache: 'miss', upstreamMs: this.now() - startedAt };

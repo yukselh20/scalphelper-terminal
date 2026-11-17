@@ -110,6 +110,8 @@ describe('RatioService, 5m', () => {
 
   it('answers from the cache until 20 s after the next 5-minute boundary', async () => {
     const { service, state } = setup();
+    // 12:30:30: the 12:30 point is out.
+    state.now = Date.UTC(2026, 10, 17, 12, 30, 30);
     await service.series('BTCUSDT_PERP', 'longShort', '5m', 'preload');
     state.now = Date.UTC(2026, 10, 17, 12, 35, 19);
     const again = await service.series('BTCUSDT_PERP', 'longShort', '5m', 'preload');
@@ -119,6 +121,17 @@ describe('RatioService, 5m', () => {
     expect((await service.series('BTCUSDT_PERP', 'longShort', '5m', 'preload')).cache).toBe('miss');
     expect(state.calls).toHaveLength(2);
     expect(state.calls[1]!.params.limit).toBe(289);
+  });
+
+  it('asks again 20 s after the boundary when fetched before the new point was published', async () => {
+    const { service, state } = setup();
+    state.now = Date.UTC(2026, 10, 17, 12, 35, 10);
+    await service.series('BTCUSDT_PERP', 'longShort', '5m', 'preload');
+    state.now = Date.UTC(2026, 10, 17, 12, 35, 19);
+    expect((await service.series('BTCUSDT_PERP', 'longShort', '5m', 'preload')).cache).toBe('hit');
+    state.now = Date.UTC(2026, 10, 17, 12, 35, 21);
+    expect((await service.series('BTCUSDT_PERP', 'longShort', '5m', 'preload')).cache).toBe('miss');
+    expect(state.calls).toHaveLength(2);
   });
 
   it('throws OiLimitError with the wait and asks nothing when the lane has no room', async () => {

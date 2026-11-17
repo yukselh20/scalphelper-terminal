@@ -28,6 +28,11 @@ import { MarketStore } from './store';
 import { SymbolService } from './symbols';
 import { WeightLog } from './weightLog';
 import { WorkspaceStore } from './workspaceStore';
+import { AlertEngine } from './alertEngine';
+import { AlertHistory } from './alertHistory';
+import { AlertStore } from './alertStore';
+import { SetupScanner } from './setupScanner';
+import { TabAlerts } from './tabAlerts';
 
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 
@@ -160,6 +165,15 @@ const fundingSampler = new FundingSampler({ store, symbols });
 const workspace = new WorkspaceStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
 workspace.load();
 
+// Alerts: rules and their state in alerts.json, the history in alert-history.jsonl (DATA_DIR).
+const alertStore = new AlertStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
+alertStore.load();
+const alertHistory = new AlertHistory({ dir: config.dataDir, log });
+alertHistory.load();
+const alertCtx = () => ({ symbols: new Set(symbols.all().map((s) => s.id)), lists: new Set(workspace.get().lists.map((l) => l.id)) });
+// The checkers are built after the app, which owns the delivery to the browser windows.
+let alertStatus: () => import('@scalphelper/shared').AlertStatus[] = () => [];
+
 let restOk = false;
 // `npm start` passes --web: the backend then also serves the production build of the web app,
 // so the app runs on this one address without the Vite dev server.
@@ -177,6 +191,7 @@ const app = buildApp({
   depth,
   spot,
   fundamentals,
+  alerts: { store: alertStore, history: alertHistory, status: () => alertStatus(), ctx: alertCtx },
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -190,6 +205,45 @@ const app = buildApp({
     ...budget.snapshot(),
     sweep: poller.sweepStats(),
   }),
+});
+
+// Free alerts (price, OI change, funding level and trend): no Binance request.
+const alertEngine = new AlertEngine({
+  store,
+  symbols,
+  tickerAgeMs: () => stream.tickerAgeMs(),
+  oi: history,
+  funding: fundingSampler,
+  rules: alertStore,
+  history: alertHistory,
+  workspace,
+  delivery: app.delivery,
+  log,
+});
+const record = alertEngine.record.bind(alertEngine);
+// The setup funnel: stage 1 free, the short list in the alerts lane (after the browser's preloads).
+const setupScanner = new SetupScanner({
+  store,
+  symbols,
+  tickerAgeMs: () => stream.tickerAgeMs(),
+  ratios,
+  candles: cache,
+  dayOpen: async (id) => {
+    const raw = await budgetedGet<unknown[][]>(rest, budget, 'alerts', '/fapi/v1/klines', { symbol: toBinanceSymbol(id), interval: '1d', limit: 1 });
+    const bar = Array.isArray(raw) ? raw[raw.length - 1] : undefined;
+    return { openTime: Number(bar?.[0]), open: Number(bar?.[1]) };
+  },
+  rules: alertStore,
+  record,
+  log,
+});
+// Lean and crowded side of the open tabs, once a minute after the funding sample.
+const tabAlerts = new TabAlerts({ workspace, store, symbols, funding: fundingSampler, ratios, candles: cache, rules: alertStore, record, log });
+alertStatus = () => [...setupScanner.status(), ...alertEngine.status(), ...tabAlerts.status()];
+poller.onSweep(() => alertEngine.checkOi());
+fundingSampler.onSample(() => {
+  alertEngine.checkFundingTrend();
+  tabAlerts.check().catch((err) => log(`Alerts: tab check failed: ${(err as Error).message}`));
 });
 
 async function loadSymbolsWithRetry(): Promise<void> {
@@ -218,6 +272,9 @@ poller.start();
 fundingSampler.start();
 fundamentals.start();
 cache.start();
+alertHistory.start();
+alertEngine.start();
+setupScanner.start();
 const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
 const shutdown = () => {
@@ -230,6 +287,10 @@ const shutdown = () => {
   spot.stop();
   fundamentals.stop();
   cache.stop();
+  alertEngine.stop();
+  setupScanner.stop();
+  alertHistory.stop();
+  alertStore.flush();
   symbols.stop();
   stream.stop();
   void app.close().finally(() => process.exit(0));

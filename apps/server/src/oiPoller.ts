@@ -37,6 +37,7 @@ export class OiPoller {
   private fast: string[] = [];
   /** Fast symbols that only reference panels show. */
   private reference = new Set<string>();
+  private readonly sweepListeners: Array<() => void> = [];
   private sweeping = false;
   private readonly polling = new Set<string>();
   private timers: NodeJS.Timeout[] = [];
@@ -89,6 +90,22 @@ export class OiPoller {
       this.expireStale();
     } finally {
       this.sweeping = false;
+    }
+    this.tellSweep();
+  }
+
+  /** Called after each sweep and each fast poll: the OI history has new samples (OI change alerts). */
+  onSweep(cb: () => void): void {
+    this.sweepListeners.push(cb);
+  }
+
+  private tellSweep(): void {
+    for (const cb of this.sweepListeners) {
+      try {
+        cb();
+      } catch (err) {
+        this.deps.log?.(`OI listener failed: ${(err as Error).message}`);
+      }
     }
   }
 
@@ -149,7 +166,9 @@ export class OiPoller {
   }
 
   async pollFast(): Promise<void> {
+    if (this.fast.length === 0) return;
     await Promise.all(this.fast.map((id) => this.pollOne(id)));
+    this.tellSweep();
   }
 
   private async pollOne(id: string): Promise<void> {

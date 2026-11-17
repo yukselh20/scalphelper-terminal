@@ -85,7 +85,8 @@ Both REST calls and WebSocket connections go through the proxy.
 | `BINANCE_REST` | `https://fapi.binance.com` | Futures REST base |
 | `BINANCE_WS` | `wss://fstream.binance.com/market` | Futures WebSocket base |
 | `OI_CACHE_FILE` | `.cache/oi-history.json` | Where recent OI samples are kept between restarts |
-| `DATA_DIR` | `.data` (in the project folder) | Where the workspace is saved (`workspace.json`, `workspace.bak.json`) |
+| `DATA_DIR` | `.data` (in the project folder) | Where the workspace is saved (`workspace.json`, `workspace.bak.json`), and the alerts: rules and their cooldowns in `alerts.json` (backup `alerts.bak.json`), the alert history in `alert-history.jsonl` (newest 2,000 entries of the last 30 days) |
+| `CEIL_WEIGHT_ALERTS`, `CEIL_OIHIST_ALERTS` | `85`, `60` | How far alert requests (setup short list, tab alerts) may fill Binance's request weight and OI-history limits, in percent. Alert requests wait behind the browser's own preloads. The same `CEIL_WEIGHT_<LANE>` / `CEIL_OIHIST_<LANE>` form works for the other lanes |
 | `WEIGHT_LOG` | off | `1`: the backend logs one line a minute with Binance's used-weight header and the request weight per endpoint |
 
 ## How the data works

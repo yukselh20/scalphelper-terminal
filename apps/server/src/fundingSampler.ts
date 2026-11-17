@@ -19,6 +19,7 @@ interface Deps {
  */
 export class FundingSampler {
   private readonly rings = new Map<string, FundingSample[]>();
+  private readonly listeners: Array<() => void> = [];
   private readonly now: () => number;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
   private interval: ReturnType<typeof setInterval> | null = null;
@@ -42,6 +43,12 @@ export class FundingSampler {
       if (ring.length > FUNDING_SAMPLES) ring.splice(0, ring.length - FUNDING_SAMPLES);
     }
     for (const id of [...this.rings.keys()]) if (!listed.has(id)) this.rings.delete(id);
+    for (const cb of this.listeners) cb();
+  }
+
+  /** Called after each sample (funding trend, lean and crowd alerts run then). */
+  onSample(cb: () => void): void {
+    this.listeners.push(cb);
   }
 
   /** Oldest first, a copy. */

@@ -12,10 +12,19 @@ const SLACK_MS = 6 * 60_000;
 export class OiHistory {
   private readonly bySymbol = new Map<string, OiSample[]>();
 
+  private retentionMs: number;
+
   constructor(
     private readonly windowMs: number,
-    private readonly retentionMs: number,
-  ) {}
+    private readonly minRetentionMs: number,
+  ) {
+    this.retentionMs = minRetentionMs;
+  }
+
+  /** Keeps samples this long (alert windows longer than the column's); never below the constructor's value. */
+  setRetention(ms: number): void {
+    if (Number.isFinite(ms)) this.retentionMs = Math.max(this.minRetentionMs, ms);
+  }
 
   add(id: string, t: number, oi: number): void {
     if (!Number.isFinite(t) || !Number.isFinite(oi)) return;
@@ -40,10 +49,10 @@ export class OiHistory {
   }
 
   /** Newest sample at or before `now - window`, if it is close enough to that moment to be meaningful. */
-  private base(id: string, now: number): OiSample | null {
+  private base(id: string, now: number, windowMs = this.windowMs): OiSample | null {
     const list = this.bySymbol.get(id);
     if (!list) return null;
-    const cutoff = now - this.windowMs;
+    const cutoff = now - windowMs;
     for (let i = list.length - 1; i >= 0; i--) {
       const sample = list[i]!;
       if (sample.t <= cutoff) return sample.t >= cutoff - SLACK_MS ? sample : null;
@@ -64,10 +73,15 @@ export class OiHistory {
 
   /** Percent change of the latest sample against the one a window ago; null when either is missing. */
   changePct(id: string, now: number): number | null {
+    return this.changePctOver(id, now, this.windowMs);
+  }
+
+  /** As changePct, over any window (alerts); null when the history does not reach back that far. */
+  changePctOver(id: string, now: number, windowMs: number): number | null {
     const list = this.bySymbol.get(id);
     const latest = list?.[list.length - 1];
     if (!latest || latest.t < now - SLACK_MS) return null;
-    const base = this.base(id, now);
+    const base = this.base(id, now, windowMs);
     if (!base || base.oi === 0) return null;
     return (latest.oi / base.oi - 1) * 100;
   }

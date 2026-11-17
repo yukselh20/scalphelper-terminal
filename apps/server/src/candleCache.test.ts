@@ -200,6 +200,42 @@ describe('CandleCache: candles', () => {
     expect(state.streams).toEqual(['ausdt@kline_1m', 'busdt@kline_1m', 'cusdt@kline_1m', 'dusdt@kline_1m', 'eusdt@kline_1m']);
   });
 
+  it('extra pins are kept live: they survive setPinned([], []) and eviction', async () => {
+    const { cache, state } = setup({ maxLive: 2 });
+    cache.setExtraPins('setup', [pair('AUSDT_PERP', '4h'), pair('BUSDT_PERP', '4h')]);
+    cache.setExtraPins('tabs', [pair('CUSDT_PERP', '4h')]);
+    cache.setPinned([pair('DUSDT_PERP')], []);
+    cache.setPinned([], []);
+    await cache.candles('EUSDT_PERP', '1m', 10, 'active');
+    await cache.candles('FUSDT_PERP', '1m', 10, 'active');
+    expect(state.streams).toEqual(expect.arrayContaining(['ausdt@kline_4h', 'busdt@kline_4h', 'cusdt@kline_4h']));
+    // Extra pins are not fetched by the cache: their owner reads them.
+    expect(state.candleCalls.map((c) => c[0])).toEqual(['EUSDT_PERP', 'FUSDT_PERP']);
+  });
+
+  it('setExtraPins(owner, []) removes only the pins of that owner', async () => {
+    const { cache, state } = setup({ maxLive: 1 });
+    cache.setExtraPins('setup', [pair('AUSDT_PERP', '4h')]);
+    cache.setExtraPins('tabs', [pair('CUSDT_PERP', '4h')]);
+    cache.setExtraPins('setup', []);
+    expect(state.streams).toEqual(['cusdt@kline_4h']);
+    // Unpinned, C is an ordinary entry again: the next read evicts it.
+    cache.setExtraPins('tabs', []);
+    await cache.candles('DUSDT_PERP', '1m', 10, 'active');
+    expect(state.streams).toEqual(['dusdt@kline_1m']);
+  });
+
+  it('extra pins count after window pairs against the hard cap, and before preload pairs', async () => {
+    const { cache, state } = setup({ maxLive: 1, hardCap: 3 });
+    cache.setExtraPins('setup', [pair('X1USDT_PERP', '4h'), pair('X2USDT_PERP', '4h')]);
+    cache.setPinned([pair('AUSDT_PERP'), pair('BUSDT_PERP')], [pair('PUSDT_PERP')]);
+    await flush();
+    expect(state.streams).toEqual(['ausdt@kline_1m', 'busdt@kline_1m', 'x1usdt@kline_4h']);
+    cache.setPinned([pair('AUSDT_PERP')], [pair('PUSDT_PERP')]);
+    await flush();
+    expect(state.streams).toEqual(['ausdt@kline_1m', 'x1usdt@kline_4h', 'x2usdt@kline_4h']);
+  });
+
   it('warms a preload pair once, at the preload lane, with candles and OI history', async () => {
     const { cache, state } = setup();
     cache.setPinned([], [pair('ETHUSDT_PERP', '5m')]);

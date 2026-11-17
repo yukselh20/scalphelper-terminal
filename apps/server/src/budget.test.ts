@@ -31,8 +31,35 @@ describe('Budget', () => {
   }
 
   it('has the design ceilings by default', () => {
-    expect(ceilings.weight).toEqual({ active: 0.95, reference: 0.9, preload: 0.85, sweep: 0.8, backfill: null });
-    expect(ceilings.oiHist).toEqual({ active: 0.9, reference: 0.85, preload: 0.6, sweep: null, backfill: 0.4 });
+    expect(ceilings.weight).toEqual({ active: 0.95, reference: 0.9, preload: 0.85, alerts: 0.85, sweep: 0.8, backfill: null });
+    expect(ceilings.oiHist).toEqual({ active: 0.9, reference: 0.85, preload: 0.6, alerts: 0.6, sweep: null, backfill: 0.4 });
+  });
+
+  it('reads the alerts lane ceilings from the environment too', () => {
+    const custom = loadConfig({ CEIL_WEIGHT_ALERTS: '50', CEIL_OIHIST_ALERTS: '30' }).ceilings;
+    expect(custom.weight.alerts).toBe(0.5);
+    expect(custom.oiHist.alerts).toBe(0.3);
+  });
+
+  it('starts a queued alerts request after a preload request queued later', async () => {
+    const budget = make(1);
+    const gate = deferred();
+    void budget.run('active', W(1), () => gate.promise);
+    await tick();
+    const order: Lane[] = [];
+    const alerts = budget.run('alerts', W(1), async () => void order.push('alerts'));
+    const preload = budget.run('preload', W(1), async () => void order.push('preload'));
+    gate.resolve();
+    await Promise.all([alerts, preload]);
+    expect(order).toEqual(['preload', 'alerts']);
+  });
+
+  it('the alerts lane stops at 60 % of the OI-history limit', async () => {
+    const budget = make(2000);
+    for (let i = 0; i < 600; i++) await budget.run('alerts', OI, async () => {});
+    expect(budget.hasRoom('alerts', OI)).toBe(false);
+    expect(budget.hasRoom('active', OI)).toBe(true);
+    expect(budget.hasRoom('alerts', W(1))).toBe(true);
   });
 
   it('reads ceilings from the environment, in percent', () => {

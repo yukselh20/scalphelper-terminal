@@ -98,7 +98,7 @@ const cache = new CandleCache({
 });
 // Positioning ratios: on demand for the coin the Market Overview shows, counted against `oiHist`.
 const ratios = new RatioService({
-  get: (path, params, lane) => budgetedGet(rest, budget, lane, path, params),
+  get: (path, params, lane, options) => budgetedGet(rest, budget, lane, path, params, options),
   room: (lane) => ({ ok: budget.hasRoom(lane, { budget: 'oiHist' }), retryInMs: budget.retryInMs(lane, { budget: 'oiHist' }) }),
 });
 // Order books for the Market Overview coins: a second upstream socket, open only while one is shown.

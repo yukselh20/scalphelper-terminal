@@ -1,7 +1,7 @@
 import type { Cost } from './weights';
 
 /** Who is asking. Listed from most to least important; background lanes are throttled first. */
-export const LANES = ['active', 'reference', 'preload', 'sweep', 'backfill'] as const;
+export const LANES = ['active', 'reference', 'preload', 'alerts', 'sweep', 'backfill'] as const;
 export type Lane = (typeof LANES)[number];
 
 /** Fractions of each limit a lane may fill; null = the lane never uses that budget. */
@@ -67,7 +67,7 @@ export class Budget {
   private oiStarts: number[] = [];
 
   private running = 0;
-  private readonly queues: Record<Lane, Job[]> = { active: [], reference: [], preload: [], sweep: [], backfill: [] };
+  private readonly queues: Record<Lane, Job[]> = { active: [], reference: [], preload: [], alerts: [], sweep: [], backfill: [] };
   private timer: NodeJS.Timeout | null = null;
 
   constructor(options: Options) {

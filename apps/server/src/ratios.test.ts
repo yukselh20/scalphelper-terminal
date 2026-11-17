@@ -1,6 +1,6 @@
 import type { RatioPoint } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import type { Lane } from './budget';
+import type { Lane, RunOptions } from './budget';
 import { OiLimitError } from './candleCache';
 import { RatioService, parseRatio } from './ratios';
 import { fixture } from './testFixtures';
@@ -65,6 +65,7 @@ function setup(options: { room?: boolean } = {}) {
     now: T0,
     room: options.room ?? true,
     calls: [] as { path: string; params: Record<string, string | number>; lane: Lane }[],
+    options: [] as (RunOptions | undefined)[],
     fail: false,
     /** When set, `get` waits for this before answering. */
     gate: null as Promise<void> | null,
@@ -72,7 +73,10 @@ function setup(options: { room?: boolean } = {}) {
     hourlyValue: 0.6,
   };
   const service = new RatioService({
-    get: async (path, params, lane) => {
+    get: async (path, params, lane, options) => {
+      state.options.push(options);
+      // Like Budget.run: a request no longer wanted when its turn comes is not sent.
+      if (options?.wanted && !options.wanted()) throw new Error('Dropped: the request is no longer wanted');
       state.calls.push({ path, params, lane });
       if (state.gate) await state.gate;
       if (state.fail) throw new Error('binance down');
@@ -163,12 +167,33 @@ describe('RatioService, 5m', () => {
     expect(state.calls).toHaveLength(2);
   });
 
-  it('keeps the 50 most recently used coins', async () => {
+  it('passes `wanted` to the request; a dropped request rejects and caches nothing', async () => {
     const { service, state } = setup();
-    for (let i = 0; i < 50; i++) await service.series(`C${i}USDT_PERP`, 'longShort', '5m', 'preload');
+    let wanted = false;
+    const options = { wanted: () => wanted };
+    await expect(service.series('BTCUSDT_PERP', 'longShort', '5m', 'alerts', options)).rejects.toThrow('no longer wanted');
+    expect(state.options[0]).toBe(options);
+    expect(state.calls).toHaveLength(0);
+    wanted = true;
+    const result = await service.series('BTCUSDT_PERP', 'longShort', '5m', 'alerts', options);
+    expect(result.cache).toBe('miss');
+    expect(state.calls).toEqual([{ path: '/futures/data/globalLongShortAccountRatio', params: { symbol: 'BTCUSDT', period: '5m', limit: 289 }, lane: 'alerts' }]);
+  });
+
+  it('keeps 60 coins cached (a full short list and the tabs)', async () => {
+    const { service, state } = setup();
+    for (let i = 0; i < 60; i++) await service.series(`C${i}USDT_PERP`, 'longShort', '5m', 'preload');
+    const before = state.calls.length;
+    for (let i = 0; i < 60; i++) expect((await service.series(`C${i}USDT_PERP`, 'longShort', '5m', 'preload')).cache).toBe('hit');
+    expect(state.calls.length).toBe(before);
+  });
+
+  it('keeps the 100 most recently used coins', async () => {
+    const { service, state } = setup();
+    for (let i = 0; i < 100; i++) await service.series(`C${i}USDT_PERP`, 'longShort', '5m', 'preload');
     // C0 used again: C1 is now the least recently used.
     await service.series('C0USDT_PERP', 'longShort', '5m', 'preload');
-    await service.series('C50USDT_PERP', 'longShort', '5m', 'preload');
+    await service.series('C100USDT_PERP', 'longShort', '5m', 'preload');
     const before = state.calls.length;
     expect((await service.series('C0USDT_PERP', 'longShort', '5m', 'preload')).cache).toBe('hit');
     expect((await service.series('C1USDT_PERP', 'longShort', '5m', 'preload')).cache).toBe('miss');

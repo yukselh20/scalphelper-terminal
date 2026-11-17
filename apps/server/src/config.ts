@@ -52,8 +52,9 @@ function originList(value: string | undefined): string[] {
 }
 
 const DEFAULT_CEILINGS: Ceilings = {
-  weight: { active: 0.95, reference: 0.9, preload: 0.85, sweep: 0.8, backfill: null },
-  oiHist: { active: 0.9, reference: 0.85, preload: 0.6, sweep: null, backfill: 0.4 },
+  // Alert fetches have the preload lane's ceilings and wait behind the browser's own preloads.
+  weight: { active: 0.95, reference: 0.9, preload: 0.85, alerts: 0.85, sweep: 0.8, backfill: null },
+  oiHist: { active: 0.9, reference: 0.85, preload: 0.6, alerts: 0.6, sweep: null, backfill: 0.4 },
 };
 
 function ceilings(env: Env): Ceilings {

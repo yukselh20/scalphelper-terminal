@@ -168,7 +168,7 @@ workspace.load();
 // Alerts: rules and their state in alerts.json, the history in alert-history.jsonl (DATA_DIR).
 const alertStore = new AlertStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
 alertStore.load();
-const alertHistory = new AlertHistory({ dir: config.dataDir, log });
+const alertHistory = new AlertHistory({ dir: config.dataDir, log, counter: alertStore });
 alertHistory.load();
 const alertCtx = () => ({ symbols: new Set(symbols.all().map((s) => s.id)), lists: new Set(workspace.get().lists.map((l) => l.id)) });
 // The checkers are built after the app, which owns the delivery to the browser windows.

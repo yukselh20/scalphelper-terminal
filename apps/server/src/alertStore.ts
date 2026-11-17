@@ -32,6 +32,8 @@ interface AlertsFile {
   cooldowns: Cooldowns;
   seen: Seen;
   ackSeq: number;
+  /** The last history `seq` given out: the history counter, kept here so it survives a trimmed or lost history file. */
+  lastSeq: number;
 }
 export type Ctx = { symbols: Set<string>; lists: Set<string> };
 export type RuleResult = { status: 200; rule: AlertRule } | { status: 400; error: string } | { status: 404; error: string };
@@ -100,7 +102,7 @@ export class AlertStore {
   }
 
   private defaults(): AlertsFile {
-    return { version: 1, rev: 0, rules: defaultSetupRules(this.now()), cooldowns: {}, seen: {}, ackSeq: 0 };
+    return { version: 1, rev: 0, rules: defaultSetupRules(this.now()), cooldowns: {}, seen: {}, ackSeq: 0, lastSeq: 0 };
   }
 
   private parse = (raw: unknown): { value: AlertsFile } | { error: string } => {
@@ -123,6 +125,7 @@ export class AlertStore {
         cooldowns,
         seen: parseSeen(raw.seen, cooldowns),
         ackSeq: finite(raw.ackSeq) ? raw.ackSeq : 0,
+        lastSeq: Math.max(finite(raw.lastSeq) ? raw.lastSeq : 0, finite(raw.ackSeq) ? raw.ackSeq : 0),
       },
     };
   };
@@ -312,8 +315,22 @@ export class AlertStore {
     return this.file.ackSeq;
   }
 
+  lastSeq(): number {
+    return this.file.lastSeq;
+  }
+
+  /** Written at once: a history number is never given out twice. */
+  setLastSeq(seq: number): void {
+    if (!finite(seq) || seq <= this.file.lastSeq) return;
+    this.file = { ...this.file, lastSeq: seq };
+    this.save();
+  }
+
+  /** Never beyond the newest history entry. */
   ack(seq: number): void {
-    if (!finite(seq) || seq <= this.file.ackSeq) return;
+    if (!finite(seq)) return;
+    seq = Math.min(seq, this.file.lastSeq);
+    if (seq <= this.file.ackSeq) return;
     this.file = { ...this.file, ackSeq: seq };
     this.save();
   }

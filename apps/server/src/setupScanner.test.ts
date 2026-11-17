@@ -339,7 +339,7 @@ describe('SetupScanner', () => {
     expect(first.state.fired).toHaveLength(1);
     first.rules.flush();
     vi.advanceTimersByTime(5 * HOUR);
-    first.rules.ack(1); // any write after the cooldown ended
+    first.rules.setLastSeq(1); // any write after the cooldown ended
     const second = setup({ dir: first.dir });
     second.market(ids(1));
     await second.check();

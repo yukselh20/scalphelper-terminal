@@ -38,7 +38,7 @@ function setup() {
   const logs: string[] = [];
   const store = new AlertStore({ dir, log: (m) => logs.push(m), newId: () => `r${++n}` });
   store.load();
-  const history = new AlertHistory({ dir, log: (m) => logs.push(m) });
+  const history = new AlertHistory({ dir, log: (m) => logs.push(m), counter: store });
   history.load();
   const state = {
     symbols: [sym('HUMAUSDT_PERP', { priceDecimals: 5, fundingIntervalHours: 1 }), ...COINS.map((id) => sym(id)), sym('XAUUSDT_PERP', { kind: 'tradfi' })],

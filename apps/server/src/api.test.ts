@@ -22,7 +22,7 @@ function setup(options: { badAlertsFile?: boolean } = {}) {
   let ruleIds = 0;
   const alertStore = new AlertStore({ dir, log: () => {}, newId: () => `r${++ruleIds}` });
   alertStore.load();
-  const alertHistory = new AlertHistory({ dir, log: () => {} });
+  const alertHistory = new AlertHistory({ dir, log: () => {}, counter: alertStore });
   alertHistory.load();
   const list = [sym('BTCUSDT_PERP'), sym('ETHUSDT_PERP'), sym('SOLUSDT_PERP')];
   const store = new MarketStore();
@@ -959,6 +959,7 @@ describe('alert routes', () => {
 
   it('POST ack stores the seq; a bad one is 400', async () => {
     const { app, alertStore } = setup();
+    alertStore.setLastSeq(7);
     expect((await send(app, 'POST', '/api/v1/alerts/ack', { seq: 7 })).statusCode).toBe(200);
     expect(alertStore.ackSeq()).toBe(7);
     expect((await send(app, 'POST', '/api/v1/alerts/ack', { seq: 'x' })).statusCode).toBe(400);

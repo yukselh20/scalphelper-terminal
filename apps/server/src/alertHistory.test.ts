@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AlertHistory } from './alertHistory';
+import { AlertStore } from './alertStore';
 
 const NOW = Date.UTC(2026, 10, 17, 9, 0, 0);
 const DAY = 86_400_000;
@@ -20,7 +21,9 @@ function setup(fs?: ConstructorParameters<typeof AlertHistory>[0]['fs']) {
   const dir = mkdtempSync(join(tmpdir(), 'scalphelper-history-'));
   dirs.push(dir);
   const logs: string[] = [];
-  const make = () => new AlertHistory({ dir, log: (m) => logs.push(m), now: () => Date.now(), ...(fs ? { fs } : {}) });
+  let last = 0;
+  const counter = { lastSeq: () => last, setLastSeq: (seq: number) => (last = seq) };
+  const make = () => new AlertHistory({ dir, log: (m) => logs.push(m), counter, now: () => Date.now(), ...(fs ? { fs } : {}) });
   const lines = () => readFileSync(join(dir, FILE), 'utf8').split('\n').filter((l) => l !== '');
   return { dir, logs, make, lines };
 }
@@ -55,6 +58,28 @@ describe('AlertHistory', () => {
     again.load();
     expect(again.page().map((e) => e.seq)).toEqual([2, 1]);
     expect(again.append(entry()).seq).toBe(3);
+  });
+
+  it('seq comes from the counter in alerts.json: a lost or emptied history file never reuses numbers; missed shows new entries', () => {
+    const { dir } = setup();
+    const storeOf = () => {
+      const s = new AlertStore({ dir, log: () => {}, newId: () => 'x', now: () => Date.now() });
+      s.load();
+      return s;
+    };
+    const store = storeOf();
+    const history = new AlertHistory({ dir, log: () => {}, now: () => Date.now(), counter: store });
+    history.load();
+    history.append(entry());
+    history.append(entry());
+    expect(history.append(entry()).seq).toBe(3);
+    store.ack(3);
+    rmSync(join(dir, FILE)); // lost, or trimmed empty after 30 quiet days
+    const store2 = storeOf();
+    const again = new AlertHistory({ dir, log: () => {}, now: () => Date.now(), counter: store2 });
+    again.load();
+    expect(again.append(entry({ delivered: false })).seq).toBe(4);
+    expect(again.missed(store2.ackSeq()).map((e) => e.seq)).toEqual([4]);
   });
 
   it('skips a truncated last line, logs once, and the next seq is larger than every good one', () => {

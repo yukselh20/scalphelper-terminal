@@ -90,6 +90,7 @@ describe('AlertStore', () => {
     if (created.status !== 200) throw new Error('not created');
     store.setCooldown(SETUP_LONG_ID, 'HUMAUSDT_PERP', NOW + 4 * HOUR, 'bull:1:2');
     store.setCooldown(created.rule.id, 'HUMAUSDT_PERP', NOW + HOUR);
+    store.setLastSeq(17);
     store.ack(17);
     store.flush();
     const again = make();
@@ -231,6 +232,7 @@ describe('AlertStore', () => {
     store.setSeen(SETUP_LONG_ID, 'HUMAUSDT_PERP', 'hiddenBull:111:222');
     store.flush();
     vi.advanceTimersByTime(2 * HOUR);
+    store.setLastSeq(1);
     store.ack(1);
     expect(file().cooldowns).toEqual({});
     const again = make();
@@ -257,15 +259,31 @@ describe('AlertStore', () => {
     expect(store.seen(SETUP_LONG_ID, 'HUMAUSDT_PERP')).toBe('bull:1:2');
   });
 
+  it('the history counter is written at once and kept; ack is clamped to it', () => {
+    const { make } = setup();
+    const store = make();
+    store.load();
+    expect(store.lastSeq()).toBe(0);
+    store.setLastSeq(5);
+    store.ack(99);
+    expect(store.ackSeq()).toBe(5);
+    const again = make();
+    again.load();
+    expect(again.lastSeq()).toBe(5);
+    expect(again.ackSeq()).toBe(5);
+  });
+
   it('ack only moves forward and is written at once', () => {
     const { fs, counter } = countingFs();
     const { make } = setup({ fs });
     const store = make();
     store.load();
+    store.setLastSeq(10);
+    expect(counter.writes).toBe(1);
     store.ack(10);
     store.ack(4);
     expect(store.ackSeq()).toBe(10);
-    expect(counter.writes).toBe(1);
+    expect(counter.writes).toBe(2);
   });
 
   it('imports: adds, replaces by id, refuses bad rules; setup ids kept; no cooldowns', () => {

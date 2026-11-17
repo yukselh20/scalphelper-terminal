@@ -2,6 +2,7 @@ import type { InputSpec, Params } from '../indicators/types';
 import { ratioKey, type DepthReading, type FundingSample, type RatioKind, type RatioPeriod, type RatioPoint } from '../overview';
 import type { TimeframeId } from '../timeframes';
 import type { Candle, OiPoint, SymbolInfo, WatchRow } from '../types';
+import type { MarketFilter } from '../workspace';
 
 /** What a checklist row reads. */
 export type Need =
@@ -34,8 +35,8 @@ export interface CheckData {
   /** The coin's watchlist row. */
   row: WatchRow | null;
   symbol: SymbolInfo | null;
-  /** By 24h USD volume within the current market filter. */
-  rank: { position: number; of: number } | null;
+  /** By 24h USD volume among the coins of the watchlist's market filter (`market`). */
+  rank: { position: number; of: number; market: MarketFilter } | null;
   /** needKey → why it is missing, e.g. 'waiting for Binance limit'. */
   reasons: Record<string, string>;
   /** By `ratioKey`, e.g. 'longShort:5m'. Absent while not loaded. */

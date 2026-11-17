@@ -114,8 +114,8 @@ function useRank(symbolId: string | null, marketFilter: TabsState['file']['setti
   return useMemo(() => {
     if (!key) return null;
     const [position, of] = key.split('/').map(Number);
-    return { position: position!, of: of! };
-  }, [key]);
+    return { position: position!, of: of!, market: marketFilter };
+  }, [key, marketFilter]);
 }
 
 /**

@@ -22,12 +22,18 @@ const volumes = (count: number, v: number, last: number, forming = 999): Candle[
 
 describe('volume', () => {
   it('volume: text has the 24h volume, the rank and the 4h bar against its 20-bar average, and never leans', () => {
-    const data = checkData({ row: watchRow(), rank: { position: 9, of: 380 }, candles: { '4h': volumes(20, 10, 18) } });
-    expect(evaluate('volume', data)).toEqual({ lean: 'neutral', text: '$412M 24h · #9 of 380 · 4h bar 1.8× avg' });
+    const data = checkData({ row: watchRow(), rank: { position: 9, of: 380, market: 'crypto' }, candles: { '4h': volumes(20, 10, 18) } });
+    expect(evaluate('volume', data)).toEqual({ lean: 'neutral', text: '$412M 24h · #9 of 380 crypto · 4h bar 1.8× avg' });
     expect(evaluate('volume', { ...data, rank: null }).text).toBe('$412M 24h · 4h bar 1.8× avg');
-    expect(evaluate('volume', { ...data, candles: { '4h': volumes(19, 10, 18) } }).text).toBe('$412M 24h · #9 of 380');
-    expect(evaluate('volume', { ...data, candles: {} }).text).toBe('$412M 24h · #9 of 380');
+    expect(evaluate('volume', { ...data, candles: { '4h': volumes(19, 10, 18) } }).text).toBe('$412M 24h · #9 of 380 crypto');
+    expect(evaluate('volume', { ...data, candles: {} }).text).toBe('$412M 24h · #9 of 380 crypto');
     expect(getCheck('volume')!.role).toBe('condition');
+  });
+
+  it('volume: the rank names the set it counts, which is the watchlist’s market filter', () => {
+    const data = checkData({ row: watchRow() });
+    expect(evaluate('volume', { ...data, rank: { position: 3, of: 236, market: 'tradfi' } }).text).toBe('$412M 24h · #3 of 236 TradFi');
+    expect(evaluate('volume', { ...data, rank: { position: 18, of: 758, market: 'all' } }).text).toBe('$412M 24h · #18 of all 758');
   });
 
   it('volume: the forming bar is not the "last bar"', () => {

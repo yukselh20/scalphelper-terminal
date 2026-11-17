@@ -85,7 +85,7 @@ describe('ChecklistPanel', () => {
     const { data } = setup();
     data.emit(feedFor(A));
     expect(rowsShown()).toEqual([
-      '◆Volume$412M 24h · #2 of 3 · 4h bar 1.0× avg',
+      '◆Volume$412M 24h · #2 of 3 crypto · 4h bar 1.0× avg',
       '–Funding0.010 % / 8h',
       'Funding trendn/a · loading',
       'Long/shortn/a · loading',
@@ -270,6 +270,15 @@ describe('ChecklistPanel', () => {
     expect(document.querySelector('.overview-name')!.textContent).toBe('GONEUSDT');
     expect(screen.getByText('no data')).toBeTruthy();
     expect(screen.queryAllByRole('listitem')).toEqual([]);
+  });
+
+  it('ranks volume within the watchlist’s market filter and names it', () => {
+    useWatchlistStore.getState().setSymbols([symbol(A), symbol(B), symbol('CUSDT_PERP', { kind: 'tradfi' })]);
+    const { store, data } = setup();
+    data.emit(feedFor(A));
+    expect(rowsShown()[0]).toContain('#2 of 2 crypto');
+    act(() => store.getState().setMarketFilter('all'));
+    expect(rowsShown()[0]).toContain('#2 of all 3');
   });
 
   it('funding and volume update from the watchlist store without a new fetch', () => {

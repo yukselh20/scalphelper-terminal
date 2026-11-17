@@ -179,6 +179,20 @@ describe('alert delivery', () => {
     expect(a.focus).not.toHaveBeenCalled();
   });
 
+  it('M3 ruling: three windows all show the toast; only the holder of the lease plays the tone and notifies', async () => {
+    const channel = hub();
+    const clock = { t: 1000 };
+    const windows = [0, 1, 2].map(() => {
+      clock.t += 1000;
+      return windowOf(channel, clock);
+    });
+    for (const w of windows) await w.delivery.unlockAudio();
+    for (const w of windows) w.delivery.deliver([entry(5)]);
+    expect(windows.map((w) => w.store.getState().toasts.length)).toEqual([1, 1, 1]);
+    expect(windows.map((w) => w.audio.started.length)).toEqual([0, 0, 1]);
+    expect(windows.map((w) => w.notes.shown.length)).toEqual([0, 0, 1]);
+  });
+
   it('lease: a delivering window that closes hands over at once', async () => {
     const channel = hub();
     const clock = { t: 1000 };

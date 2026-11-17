@@ -2,7 +2,9 @@ import { activeLayout, type Layout, type WorkspaceFile } from '@scalphelper/shar
 import { useRef, useState } from 'react';
 import { useStore, type StoreApi } from 'zustand';
 import { exportFileName, exportText, readImport } from '../lib/exportImport';
+import { alertsStore } from '../stores/alertsStore';
 import type { TabsState } from '../stores/tabsStore';
+import { AlertBell } from './AlertBell';
 import { ConfirmDialog, PromptDialog } from './Dialogs';
 import { Menu } from './Menu';
 
@@ -17,7 +19,7 @@ type Asking =
   | { kind: 'import'; name: string; file: WorkspaceFile };
 
 /** The app name, the layout switcher, "+ Panel", Export and Import. */
-export function TopBar({ store }: { store: StoreApi<TabsState> }) {
+export function TopBar({ store, onOpenAlerts }: { store: StoreApi<TabsState>; onOpenAlerts?: () => void }) {
   const layouts = useStore(store, (s) => s.file.layouts);
   const active = useStore(store, (s) => activeLayout(s.file));
   const panels = active.state.panels;
@@ -89,6 +91,7 @@ export function TopBar({ store }: { store: StoreApi<TabsState> }) {
       <button type="button" className="menu-button" onClick={() => fileInputRef.current?.click()}>
         Import
       </button>
+      <AlertBell store={alertsStore} onOpen={onOpenAlerts} />
       <input
         ref={fileInputRef}
         type="file"

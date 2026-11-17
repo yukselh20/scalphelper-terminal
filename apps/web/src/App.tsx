@@ -7,7 +7,9 @@ import { ListsPanel } from './components/ListsPanel';
 import { PlaceholderPanel } from './components/PlaceholderPanel';
 import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
+import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
+import { browserChannel, browserNotify, createDelivery, type Delivery } from './lib/alertDelivery';
 import { api, apiSend } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
@@ -17,6 +19,7 @@ import { buildCoinPath } from './lib/route';
 import { buildView, hasOverviewPanel, listWindow } from './lib/view';
 import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
+import { alertsStore } from './stores/alertsStore';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
 import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
@@ -38,6 +41,40 @@ function refreshSymbolsIfNeeded(rows: ServerMsg & { type: 'watchlist' }): void {
   void loadReferenceData(() => {});
 }
 
+/** Opens a coin from an alert exactly as a watchlist click does. */
+const openAlertCoin = (symbol: string) => tabsStore.getState().loadCoin(symbol);
+const ackAlerts = (seq: number) => void alertsStore.getState().ack(seq).catch(() => {});
+
+let delivery: Delivery | null = null;
+/** The page's one alert delivery, made on first use (it opens a BroadcastChannel). */
+function alertDelivery(): Delivery {
+  delivery ??= createDelivery({
+    store: alertsStore,
+    open: openAlertCoin,
+    ack: ackAlerts,
+    focus: () => window.focus(),
+    now: () => Date.now(),
+    channel: browserChannel('scalphelper-alerts'),
+    audio: () => new AudioContext(),
+    notify: browserNotify(),
+  });
+  return delivery;
+}
+
+/** Sound is unlocked by the first press anywhere; the focused window delivers alerts. */
+function installAlertListeners(): () => void {
+  const onPointer = () => {
+    if (!alertsStore.getState().soundUnlocked) void alertDelivery().unlockAudio();
+  };
+  const onFocus = () => alertDelivery().focusClaim();
+  window.addEventListener('pointerdown', onPointer, true);
+  window.addEventListener('focus', onFocus);
+  return () => {
+    window.removeEventListener('pointerdown', onPointer, true);
+    window.removeEventListener('focus', onFocus);
+  };
+}
+
 function handleMessage(message: ServerMsg): void {
   switch (message.type) {
     case 'watchlist':
@@ -55,6 +92,17 @@ function handleMessage(message: ServerMsg): void {
     case 'spot':
     case 'fundamentals':
       useOverviewStore.getState().onMessage(message);
+      break;
+    case 'alertFired':
+      alertsStore.getState().onFired(message);
+      alertDelivery().deliver(message.entries, message.groupTitle);
+      break;
+    case 'alertMissed':
+      // Shown as a count and in the history: no toast, sound or notification for old alerts.
+      alertsStore.getState().onMissed(message);
+      break;
+    case 'alertRules':
+      alertsStore.getState().onRules(message.rev).catch(() => {});
       break;
     case 'error':
       console.warn('Backend rejected a message:', message.message);
@@ -179,10 +227,13 @@ function Trading() {
         if (up) {
           workspaceSync.online();
           void loadReferenceData(() => backend.resend());
+          alertsStore.getState().refresh().catch(() => {});
         }
       },
     });
     backendRef.current = backend;
+    alertDelivery();
+    const removeAlertListeners = installAlertListeners();
     const { workspace: ws, recentTabIds: recent, file } = tabsStore.getState();
     backend.view(
       buildView({
@@ -219,6 +270,7 @@ function Trading() {
       clearInterval(healthTimer);
       if (fundamentalsTimer) clearTimeout(fundamentalsTimer);
       window.removeEventListener('popstate', onPopState);
+      removeAlertListeners();
       backend.close();
       backendRef.current = null;
     };
@@ -273,6 +325,7 @@ function Trading() {
         <DockFrame store={tabsStore} renderPanel={renderPanel} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
+      <Toasts store={alertsStore} onOpen={openAlertCoin} onAck={ackAlerts} />
     </div>
   );
 }

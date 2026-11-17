@@ -48,6 +48,28 @@ describe('Budget', () => {
     expect(budget.snapshot()).toEqual({ weight: { used: 5, limit: 2400 }, oiHist: { used: 0, limit: 1000 } });
   });
 
+  it('drops a queued request that is no longer wanted when its turn comes: not sent, not counted', async () => {
+    const budget = make();
+    await spend(budget, 2040); // the preload lane is at its 85 % ceiling
+    let wanted = true;
+    let sent = 0;
+    const queued = budget.run('preload', W(20), async () => void sent++, { wanted: () => wanted });
+    await tick();
+    expect(sent).toBe(0);
+    wanted = false;
+    const settled = expect(queued).rejects.toThrow('no longer wanted');
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settled;
+    expect(sent).toBe(0);
+    expect(budget.snapshot().weight.used).toBe(0);
+  });
+
+  it('runs a queued request that is still wanted', async () => {
+    const budget = make();
+    await expect(budget.run('preload', W(20), async () => 'ok', { wanted: () => true })).resolves.toBe('ok');
+    expect(budget.snapshot().weight.used).toBe(20);
+  });
+
   it('stops a burst at the ceiling from its own estimate, before any response arrives', async () => {
     const budget = make(5000);
     const gate = deferred();

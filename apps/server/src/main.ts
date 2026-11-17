@@ -26,6 +26,7 @@ import { SpotPrices } from './spotPrices';
 import { ownOrigins } from './staticWeb';
 import { MarketStore } from './store';
 import { SymbolService } from './symbols';
+import { WeightLog } from './weightLog';
 import { WorkspaceStore } from './workspaceStore';
 
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
@@ -36,15 +37,26 @@ const config = loadConfig(process.env);
 // Every Binance REST call goes through the budget, which keeps us under Binance's limits and
 // makes background work wait before the coin on screen ever has to.
 const budget = new Budget({ ceilings: config.ceilings, concurrency: config.sweepConcurrency });
-const rest = createBinanceRest({
+// WEIGHT_LOG=1: one line a minute with the request weight per endpoint (diagnostics).
+const weightLog = process.env.WEIGHT_LOG === '1' ? new WeightLog() : null;
+const rawRest = createBinanceRest({
   baseUrl: config.restBase,
   fetch: makeProxyFetch(config.httpsProxy),
-  onUsedWeight: (used, startedAt) => budget.noteHeader(used, startedAt),
+  onUsedWeight: (used, startedAt) => {
+    budget.noteHeader(used, startedAt);
+    weightLog?.noteHeader(used, startedAt);
+  },
   onBackoff: (status, path, seconds) => {
     const { weight, oiHist } = budget.snapshot();
     log(`Budget bug: Binance answered ${status} for ${path}. All Binance calls pause for ${seconds} s. Counted weight ${weight.used}/${weight.limit}, OI history ${oiHist.used}/${oiHist.limit}.`);
   },
 });
+const rest = weightLog ? weightLog.wrap(rawRest) : rawRest;
+const weightLogTimer = weightLog
+  ? setInterval(() => {
+      for (const minute of weightLog.take()) log(WeightLog.format(minute));
+    }, 10_000)
+  : null;
 const store = new MarketStore();
 const symbols = new SymbolService({ get: (path, params) => budgetedGet(rest, budget, 'active', path, params), pausedUntil: () => rest.pausedUntil() });
 symbols.onWeightLimit((limit) => budget.setWeightLimit(limit));
@@ -97,7 +109,7 @@ const publicSocket = new ReconnectingSocket({
 publicSocket.on('status', (status) => log(`Binance depth stream: ${status}`));
 const depth = new DepthFeed({
   socket: publicSocket,
-  snapshot: (id) => budgetedGet<DepthSnapshot>(rest, budget, 'preload', '/fapi/v1/depth', { symbol: toBinanceSymbol(id), limit: 1000 }),
+  snapshot: (id, wanted) => budgetedGet<DepthSnapshot>(rest, budget, 'preload', '/fapi/v1/depth', { symbol: toBinanceSymbol(id), limit: 1000 }, { wanted }),
   bandPct: config.depthBandPct,
 });
 // Spot prices for the overview coins: one all-symbols call every 5 s while a coin is shown.
@@ -210,6 +222,7 @@ const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
 const shutdown = () => {
   clearInterval(cacheTimer);
+  if (weightLogTimer) clearInterval(weightLogTimer);
   saveCache();
   poller.stop();
   fundingSampler.stop();

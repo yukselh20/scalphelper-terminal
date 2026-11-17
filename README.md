@@ -86,6 +86,7 @@ Both REST calls and WebSocket connections go through the proxy.
 | `BINANCE_WS` | `wss://fstream.binance.com/market` | Futures WebSocket base |
 | `OI_CACHE_FILE` | `.cache/oi-history.json` | Where recent OI samples are kept between restarts |
 | `DATA_DIR` | `.data` (in the project folder) | Where the workspace is saved (`workspace.json`, `workspace.bak.json`) |
+| `WEIGHT_LOG` | off | `1`: the backend logs one line a minute with Binance's used-weight header and the request weight per endpoint |
 
 ## How the data works
 

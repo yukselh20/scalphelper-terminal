@@ -2,7 +2,7 @@ import type { DepthReading } from '@scalphelper/shared';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DepthSnapshot } from './depthBook';
-import { DepthFeed } from './depthFeed';
+import { DEPTH_DWELL_MS, DepthFeed } from './depthFeed';
 
 class FakeSocket extends EventEmitter {
   sent: any[] = [];
@@ -45,10 +45,10 @@ const BOOK: DepthSnapshot = {
 
 function setup() {
   const socket = new FakeSocket();
-  const requests: { id: string; resolve: (s: DepthSnapshot) => void; reject: (e: Error) => void }[] = [];
+  const requests: { id: string; wanted: () => boolean; resolve: (s: DepthSnapshot) => void; reject: (e: Error) => void }[] = [];
   const feed = new DepthFeed({
     socket,
-    snapshot: (id) => new Promise<DepthSnapshot>((resolve, reject) => requests.push({ id, resolve, reject })),
+    snapshot: (id, wanted) => new Promise<DepthSnapshot>((resolve, reject) => requests.push({ id, wanted, resolve, reject })),
     bandPct: 1,
   });
   const readings: [string, DepthReading][] = [];
@@ -57,6 +57,8 @@ function setup() {
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
+/** Past the wait a new coin has before its first snapshot. */
+const dwell = () => vi.advanceTimersByTimeAsync(DEPTH_DWELL_MS);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -71,6 +73,7 @@ async function synced() {
   const s = setup();
   s.feed.setCoins(['AUSDT_PERP']);
   s.socket.connect();
+  await dwell();
   s.socket.event('AUSDT', 90, 95, 89);
   s.requests[0]!.resolve(BOOK);
   await flush();
@@ -87,14 +90,55 @@ describe('DepthFeed', () => {
     expect(socket.sent).toEqual([{ method: 'SUBSCRIBE', params: ['ausdt@depth@500ms'], id: expect.any(Number) }]);
   });
 
-  it('asks for a snapshot once subscribed, and emits nothing before it is answered', async () => {
+  it('asks for a snapshot once subscribed and stayed 2 s, and emits nothing before it is answered', async () => {
     const { socket, feed, requests, readings } = setup();
     feed.setCoins(['AUSDT_PERP']);
     socket.connect();
+    await dwell();
     expect(requests.map((r) => r.id)).toEqual(['AUSDT_PERP']);
     socket.event('AUSDT', 90, 95, 89);
     await vi.advanceTimersByTimeAsync(5000);
     expect(readings).toEqual([]);
+  });
+
+  it('asks for no snapshot before a new coin has stayed 2 s: a coin stepped past costs no weight', async () => {
+    const { socket, feed, requests } = setup();
+    feed.setCoins(['AUSDT_PERP']);
+    socket.connect();
+    expect(socket.sent.flatMap((m) => m.params)).toEqual(['ausdt@depth@500ms']);
+    await vi.advanceTimersByTimeAsync(1000);
+    feed.setCoins(['BUSDT_PERP']);
+    await vi.advanceTimersByTimeAsync(DEPTH_DWELL_MS - 1);
+    expect(requests).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requests.map((r) => r.id)).toEqual(['BUSDT_PERP']);
+  });
+
+  it('counts the 2 s from when the coin was added, not from when the socket opened', async () => {
+    const { socket, feed, requests } = setup();
+    feed.setCoins(['AUSDT_PERP']);
+    await vi.advanceTimersByTimeAsync(5000);
+    socket.connect();
+    expect(requests.map((r) => r.id)).toEqual(['AUSDT_PERP']);
+  });
+
+  it('tells the snapshot request whether it is still wanted, so a queued one for a coin left is never sent', async () => {
+    const { socket, feed, requests } = setup();
+    feed.setCoins(['AUSDT_PERP']);
+    socket.connect();
+    await dwell();
+    expect(requests[0]!.wanted()).toBe(true);
+    feed.setCoins(['BUSDT_PERP']);
+    expect(requests[0]!.wanted()).toBe(false);
+  });
+
+  it('a snapshot request asked before a gap is no longer wanted: its answer would be thrown away', async () => {
+    const { socket, requests } = await synced();
+    await vi.advanceTimersByTimeAsync(15_000);
+    socket.event('AUSDT', 200, 210, 150); // gap: request 1
+    expect(requests[1]!.wanted()).toBe(true);
+    socket.drop();
+    expect(requests[1]!.wanted()).toBe(false);
   });
 
   it('emits one reading a second after sync, with the mean of the readings so far', async () => {
@@ -124,6 +168,7 @@ describe('DepthFeed', () => {
     const { socket, feed, requests, readings } = setup();
     feed.setCoins(['AUSDT_PERP']);
     socket.connect();
+    await dwell();
     feed.setCoins(['BUSDT_PERP']);
     expect(socket.sent.slice(1).map((m) => [m.method, m.params])).toEqual([
       ['UNSUBSCRIBE', ['ausdt@depth@500ms']],
@@ -172,6 +217,7 @@ describe('DepthFeed', () => {
     const { socket, feed, requests } = setup();
     feed.setCoins(['AUSDT_PERP']);
     socket.connect();
+    await dwell();
     requests[0]!.reject(new Error('limit'));
     await flush();
     await vi.advanceTimersByTimeAsync(9000);
@@ -223,6 +269,7 @@ describe('DepthFeed', () => {
     const { socket, feed, requests, readings } = setup();
     feed.setCoins(['AUSDT_PERP']);
     socket.connect();
+    await dwell();
     socket.event('AUSDT', 90, 95, 89);
     socket.drop();
     requests[0]!.resolve(BOOK);
@@ -234,6 +281,7 @@ describe('DepthFeed', () => {
     const { socket, feed, requests, readings } = setup();
     feed.setCoins(['AUSDT_PERP']);
     socket.connect();
+    await dwell();
     socket.drop();
     socket.connect(); // within 10 s: the new snapshot waits
     expect(requests).toHaveLength(1);

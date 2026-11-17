@@ -267,6 +267,17 @@ describe('AlertEngine: funding level', () => {
     expect(entries()[0]!.title).toBe('Funding 0.050 % / 8h · at or above 0.050 % / 8h');
   });
 
+  it('a stream gap shows "paused" on a funding level rule', () => {
+    const { engine, state, create } = setup();
+    const rule = create({ kind: 'fundingLevel', scope: { kind: 'coin', symbol: 'AUSDT_PERP' } });
+    state.tickerAgeMs = 11_000;
+    engine.checkFundingLevel();
+    expect(engine.status().find((s) => s.ruleId === rule.id)).toMatchObject({ note: 'paused: Binance stream down' });
+    state.tickerAgeMs = 0;
+    engine.checkFundingLevel();
+    expect(engine.status().find((s) => s.ruleId === rule.id)?.note).toBeUndefined();
+  });
+
   it('a funding reading older than 10 s changes nothing', () => {
     const { engine, state, create, entries } = setup();
     create({ kind: 'fundingLevel', scope: { kind: 'coin', symbol: 'AUSDT_PERP' } });

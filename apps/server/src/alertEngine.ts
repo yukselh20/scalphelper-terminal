@@ -290,7 +290,10 @@ export class AlertEngine {
       this.guarded(rule, () => {
         const fired: Candidate[] = [];
         const { comparison, per8hPct } = rule.params;
-        for (const symbol of this.symbolsOf(rule)) {
+        const symbols = this.symbolsOf(rule);
+        // Stale funding is skipped below; the panel says why.
+        if (this.deps.tickerAgeMs() > STALE_MS) this.notes.set(rule.id, 'paused: Binance stream down');
+        for (const symbol of symbols) {
           const funding = this.deps.store.funding(symbol);
           const hours = info.get(symbol)?.fundingIntervalHours;
           if (!funding || !hours || now - funding.at > STALE_MS || !Number.isFinite(funding.rate)) continue;

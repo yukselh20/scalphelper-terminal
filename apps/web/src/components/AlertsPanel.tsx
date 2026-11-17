@@ -2,7 +2,7 @@ import { alertsExport, toBinanceSymbol, type AlertCondition, type AlertEntry, ty
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore, type StoreApi } from 'zustand';
 import type { ImportReply } from '../lib/api';
-import { alertsExportFileName, clockText, ruleSummary, scopeText } from '../lib/alertText';
+import { alertsExportFileName, clockText, ruleSummary, scopeText, setupSummary } from '../lib/alertText';
 import { downloadText } from '../lib/exportImport';
 import { buildCoinPath } from '../lib/route';
 import type { AlertsState } from '../stores/alertsStore';
@@ -22,6 +22,15 @@ const PAGE = 100;
 /** The alerts store keeps this many entries; older pages would fall off it again. */
 const KEPT = 500;
 const SHORTLIST_POLL_MS = 5000;
+
+/** A coin named in the panel: a click loads it in the active tab, as a watchlist click does. */
+function CoinLink({ symbol, className, onOpen }: { symbol: string; className?: string; onOpen(symbol: string): void }) {
+  return (
+    <button type="button" className={`coin-link${className ? ` ${className}` : ''}`} onClick={() => onOpen(symbol)}>
+      {toBinanceSymbol(symbol)}
+    </button>
+  );
+}
 
 const mark = (held: boolean | null) => (held === true ? '✓' : held === false ? '✗' : '–');
 
@@ -142,7 +151,11 @@ export function AlertsPanel({ store, tabs, actions }: { store: StoreApi<AlertsSt
               <div className="alert-rule-line">
                 <input type="checkbox" aria-label={rule.enabled ? `Switch ${rule.name} off` : `Switch ${rule.name} on`} checked={rule.enabled} onChange={() => void toggle(rule)} />
                 <span className="alert-rule-name">{rule.name}</span>
-                <span className="alert-rule-scope">{scopeText(rule.scope, lists)}</span>
+                {rule.scope.kind === 'coin' ? (
+                  <CoinLink symbol={rule.scope.symbol} className="alert-rule-scope" onOpen={actions.open} />
+                ) : (
+                  <span className="alert-rule-scope">{scopeText(rule.scope, lists)}</span>
+                )}
                 <span className="alert-rule-summary">{ruleSummary(rule, symbols)}</span>
                 {fired && <span className="alert-rule-fired">fired {clockText(rule.firedAt!)}</span>}
                 {ruleStatus?.note && <span className="alert-rule-note">{ruleStatus.note}</span>}
@@ -166,7 +179,7 @@ export function AlertsPanel({ store, tabs, actions }: { store: StoreApi<AlertsSt
                   {shortlist.length === 0 && <li className="muted">No coin passes the first three conditions now.</li>}
                   {shortlist.map((coin) => (
                     <li key={coin.symbol}>
-                      <span className="alert-shortlist-coin">{toBinanceSymbol(coin.symbol)}</span>
+                      <CoinLink symbol={coin.symbol} className="alert-shortlist-coin" onOpen={actions.open} />
                       <ul>
                         {coin.conditions.map((c) => (
                           <li key={c.label} className={c.held === true ? 'held' : c.held === false ? 'not-held' : 'na'}>
@@ -287,7 +300,7 @@ function AlertHistory({ store, missedSeqs, onOpen }: { store: StoreApi<AlertsSta
               </a>
               <button type="button" className="alert-history-open" onClick={() => pick(entry)}>
                 {!entry.title.startsWith(entry.ruleName) && <span className="alert-history-rule">{entry.ruleName}</span>}
-                <span className="alert-history-title">{entry.title}</span>
+                <span className="alert-history-title">{entry.kind === 'setup' && entry.conditions ? setupSummary(entry.title, entry.conditions) : entry.title}</span>
               </button>
               {entry.conditions && (
                 <button

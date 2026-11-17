@@ -1401,6 +1401,18 @@ input:focus-visible,
 .alert-history-rule {
   color: var(--muted);
 }
+.alert-history-time {
+  padding-right: 8px;
+}
+.alert-history-coin {
+  padding-right: 8px;
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.alert-history-coin:hover {
+  text-decoration: underline;
+}
 .alert-history-item.missed .alert-history-time::before {
   content: '• ';
   color: var(--accent);

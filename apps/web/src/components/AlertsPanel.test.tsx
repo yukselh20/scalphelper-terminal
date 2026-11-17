@@ -125,6 +125,15 @@ describe('AlertsPanel', () => {
     expect(calls.ack).toEqual([50]);
   });
 
+  it('each history row shows its coin as a link that opens it', async () => {
+    const { actions, calls } = setup({ history: [entry(3, { symbol: 'BTCUSDT_PERP', title: 'Funding 0.010 % / 8h · at or above 0.010 % / 8h' })] });
+    await act(async () => {});
+    const link = within(document.querySelector('.alert-history-item') as HTMLElement).getByRole('link', { name: 'BTCUSDT' });
+    await userEvent.click(link);
+    expect(actions.open).toHaveBeenCalledWith('BTCUSDT_PERP');
+    expect(calls.ack).toEqual([3]);
+  });
+
   it('a setup entry expands to its conditions', async () => {
     const conditions = [{ label: 'Daily green', held: true, text: '0.01020 above open 0.00810 (+25.9 %)' }];
     setup({ history: [entry(3, { kind: 'setup', title: 'Long setup · HUMAUSDT', conditions })] });

@@ -4,6 +4,7 @@ import { useStore, type StoreApi } from 'zustand';
 import type { ImportReply } from '../lib/api';
 import { alertsExportFileName, clockText, ruleSummary, scopeText } from '../lib/alertText';
 import { downloadText } from '../lib/exportImport';
+import { buildCoinPath } from '../lib/route';
 import type { AlertsState } from '../stores/alertsStore';
 import type { TabsState } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
@@ -271,8 +272,20 @@ function AlertHistory({ store, missedSeqs, onOpen }: { store: StoreApi<AlertsSta
           const open = shown.includes(entry.seq);
           return (
             <li key={entry.seq} className={`alert-history-item${missed.has(entry.seq) ? ' missed' : ''}${entry.silent ? ' silent' : ''}`}>
+              <span className="alert-history-time">{clockText(entry.t)}</span>
+              <a
+                className="alert-history-coin"
+                href={buildCoinPath(entry.symbol)}
+                onClick={(event) => {
+                  // A plain click opens the coin here; Ctrl / middle click keep the browser's own behaviour.
+                  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  event.preventDefault();
+                  pick(entry);
+                }}
+              >
+                {toBinanceSymbol(entry.symbol)}
+              </a>
               <button type="button" className="alert-history-open" onClick={() => pick(entry)}>
-                <span className="alert-history-time">{clockText(entry.t)}</span>
                 {!entry.title.startsWith(entry.ruleName) && <span className="alert-history-rule">{entry.ruleName}</span>}
                 <span className="alert-history-title">{entry.title}</span>
               </button>

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toBinanceSymbol } from '@scalphelper/shared';
@@ -10,7 +10,8 @@ import { ALL_MARKET_STREAMS, BinanceStream } from './binanceStream';
 import { Budget } from './budget';
 import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
-import { createCoinGecko, type CgUsage } from './coingecko';
+import { createCoinGecko } from './coingecko';
+import { openCoinGeckoFile } from './coingeckoFile';
 import { loadConfig, redactUrl } from './config';
 import type { DepthSnapshot } from './depthBook';
 import { DepthFeed } from './depthFeed';
@@ -109,7 +110,6 @@ const spot = new SpotPrices({
 });
 // CoinGecko fundamentals: one file holds the monthly call count and the table, so a restart costs
 // no call. The key is only ever handed to the client, which sends it as a header.
-const cgFile = join(config.dataDir, 'coingecko.json');
 const readJson = (path: string): unknown => {
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
@@ -117,28 +117,13 @@ const readJson = (path: string): unknown => {
     return null;
   }
 };
-const cgSaved = readJson(cgFile) as { usage?: CgUsage } | null;
-let cgUsage: CgUsage =
-  cgSaved && typeof cgSaved.usage?.month === 'string' && Number.isFinite(cgSaved.usage.used) ? cgSaved.usage : { month: new Date().toISOString().slice(0, 7), used: 0 };
-let cgTable: unknown = cgSaved;
-const writeCgFile = () => {
-  try {
-    mkdirSync(config.dataDir, { recursive: true });
-    writeFileSync(`${cgFile}.tmp`, JSON.stringify({ ...(cgTable as object), usage: cgUsage }));
-    renameSync(`${cgFile}.tmp`, cgFile);
-  } catch (err) {
-    log(`Could not write ${cgFile}: ${(err as Error).message}`);
-  }
-};
+const cgFile = openCoinGeckoFile(config.dataDir, { log });
 const coingecko = createCoinGecko({
   fetch: makeProxyFetch(config.httpsProxy),
   apiKey: config.coingeckoApiKey,
   monthlyCap: config.coingeckoMonthlyCap,
-  usage: cgUsage,
-  onUsage: (usage) => {
-    cgUsage = usage;
-    writeCgFile();
-  },
+  usage: cgFile.usage,
+  onUsage: (usage) => cgFile.saveUsage(usage),
   log,
 });
 const cgOverrides = readJson(join(config.dataDir, 'coingecko-map.json'));
@@ -147,11 +132,8 @@ const fundamentals = new FundamentalsService({
   cg: coingecko,
   symbols,
   futuresPrice: (id) => store.price(id),
-  load: () => cgSaved,
-  save: (data) => {
-    cgTable = data;
-    writeCgFile();
-  },
+  load: () => cgFile.saved,
+  save: (data) => cgFile.saveTable(data),
   overrides:
     cgOverrides && typeof cgOverrides === 'object' && !Array.isArray(cgOverrides)
       ? Object.fromEntries(Object.entries(cgOverrides).filter(([, v]) => typeof v === 'string' || v === null))

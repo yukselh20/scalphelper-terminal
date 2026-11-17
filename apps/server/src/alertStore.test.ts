@@ -129,11 +129,15 @@ describe('AlertStore', () => {
   });
 
   it('refuses the 201st enabled rule; a disabled one is still accepted', () => {
-    const { make } = setup();
+    const { dir, make } = setup();
+    // setupLong is enabled: 199 more make 200. Written at once: 199 flushed saves take seconds on Windows.
+    const seed = make();
+    seed.load();
+    const rules = [...seed.rules(), ...Array.from({ length: 199 }, (_, i) => ({ ...price(i + 1), id: `s${i}`, createdAt: NOW }))];
+    writeFileSync(join(dir, 'alerts.json'), JSON.stringify({ version: 1, rev: 1, rules, cooldowns: {}, ackSeq: 0 }));
     const store = make();
     store.load();
-    // setupLong is enabled: 199 more make 200.
-    for (let i = 0; i < 199; i++) expect(store.create(price(i + 1), ctx).status).toBe(200);
+    expect(store.rules().filter((r) => r.enabled)).toHaveLength(200);
     expect(store.create(price(500), ctx)).toEqual({ status: 400, error: '200 alerts at most' });
     expect(store.create(price(500, { enabled: false }), ctx).status).toBe(200);
     // Switching that one on is refused too.

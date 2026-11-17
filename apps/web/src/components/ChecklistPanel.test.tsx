@@ -238,6 +238,27 @@ describe('ChecklistPanel', () => {
     expect(rowsShown().find((r) => r.includes('Depth'))).toContain('bids 56.0 %');
   });
 
+  it('passes the feed’s ratios and funding samples to the rows', () => {
+    const { data } = setup([
+      { id: 'ls', defId: 'longShort', params: {} },
+      { id: 'ft', defId: 'fundingTrend', params: { window: 10 } },
+    ]);
+    const HOUR = 3_600_000;
+    const start = Date.UTC(2026, 10, 17, 1);
+    // 48 hourly points from 50.0 % to 54.7 % long; the newest 5m point is 60 %: longs crowded.
+    const hourly = Array.from({ length: 48 }, (_, i) => ({ t: start - (48 - i) * HOUR, long: 0.5 + i * 0.001, short: 0.5 - i * 0.001 }));
+    // Predicted funding falling 0.01 % a minute for 10 minutes, inside one 8h period.
+    const samples = Array.from({ length: 11 }, (_, i) => ({ t: start + i * 60_000, rate: 0.01 - i * 0.01 }));
+    data.emit({
+      ...feedFor(A),
+      ratios: { 'longShort:5m': [{ t: start, long: 0.6, short: 0.4 }], 'longShort:1h': hourly },
+      fundingHist: samples,
+    });
+    const [longShortRow, trendRow] = rowsShown();
+    expect(longShortRow).toMatch(/^▼Long\/short60\.0 % long · 7d p20 .* · accounts crowded long$/);
+    expect(trendRow).toBe('▲Funding trendfalling −0.100 % / 8h over 10 min · 10 of 10 steps down');
+  });
+
   it('shows an unknown row as unavailable', () => {
     setup([{ id: 'x', defId: 'someFutureRow', params: {} }, { id: 'f', defId: 'funding', params: {} }]);
     expect(rowsShown()[0]).toBe('someFutureRow · unavailable');

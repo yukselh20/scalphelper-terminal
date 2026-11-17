@@ -392,6 +392,16 @@ describe('SetupScanner', () => {
     expect(state.fired.map((f) => f.items.map((i) => i.symbol))).toEqual([['C0USDT_PERP', 'C1USDT_PERP'], ['C0USDT_PERP']]);
   });
 
+  it('a setup firing is written to alerts.json at once, not after 10 s', async () => {
+    const { rules, market, check, dir } = setup();
+    market(ids(1));
+    await check();
+    const again = new AlertStore({ dir, log: () => {}, newId: () => 'x' });
+    again.load();
+    expect(again.cooldown(SETUP_LONG_ID, 'C0USDT_PERP')?.untilMs).toBeGreaterThan(NOW);
+    expect(again.seen(SETUP_LONG_ID, 'C0USDT_PERP')).toBe(rules.seen(SETUP_LONG_ID, 'C0USDT_PERP'));
+  });
+
   it('groups the coins of one check into one toast', async () => {
     const { scanner, state, market } = setup();
     market(ids(4));

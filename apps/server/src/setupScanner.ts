@@ -52,7 +52,7 @@ interface Deps {
   candles: { candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>>; setExtraPins(owner: 'setup', pairs: Pair[]): void };
   /** Today's UTC 1D candle open (`/fapi/v1/klines` 1d limit 1, alerts lane). */
   dayOpen(id: string): Promise<{ openTime: number; open: number }>;
-  rules: Pick<AlertStore, 'rules' | 'cooldown' | 'cooldownsOf' | 'setCooldown' | 'seen' | 'setSeen' | 'clearSeen'>;
+  rules: Pick<AlertStore, 'rules' | 'cooldown' | 'cooldownsOf' | 'setCooldown' | 'seen' | 'setSeen' | 'clearSeen' | 'flush'>;
   record(rule: AlertRule, items: RecordItem[], groupTitle?: string): unknown;
   now?(): number;
   log?(message: string): void;
@@ -246,6 +246,8 @@ export class SetupScanner {
       state.lastFiredAt = now;
       const name = p.side === 'long' ? 'Long setup' : 'Short setup';
       this.deps.record(rule, fired, fired.length > 1 ? groupTitle(name, fired.map((f) => f.symbol)) : undefined);
+      // Saved at once: a crash in the next 10 s must not fire it again at the next start.
+      this.deps.rules.flush();
     }
   }
 

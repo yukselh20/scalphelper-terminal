@@ -297,3 +297,6 @@ const shutdown = () => {
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// Windows: closing the console window (SIGHUP) or Ctrl+Break (SIGBREAK).
+process.on('SIGHUP', shutdown);
+process.on('SIGBREAK', shutdown);

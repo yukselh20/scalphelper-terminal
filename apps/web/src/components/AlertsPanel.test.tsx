@@ -181,6 +181,35 @@ describe('AlertForm', () => {
     expect(screen.getByRole('alert').textContent).toBe('200 alerts at most');
   });
 
+  it.each([
+    ['90', 'down'],
+    ['110', 'up'],
+  ])('a price alert at %s against a price of 100 crosses %s', async (level, direction) => {
+    const { actions } = setup();
+    const row = (id: string) => ({ id, price: 100, chgPct: 0, volUsd: 1e8, fundingRate: 0.01, nextFundingTime: null, oiUsd: null, oiChgPct: null });
+    act(() => useWatchlistStore.getState().applyBatch(true, [row('HUMAUSDT_PERP'), row('BTCUSDT_PERP')]));
+    await openForm();
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'price');
+    const field = screen.getByLabelText('Level');
+    await userEvent.clear(field);
+    await userEvent.type(field, level);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(actions.createAlert).toHaveBeenCalledWith(expect.objectContaining({ kind: 'price', params: { level: Number(level), direction, repeat: false } }));
+  });
+
+  it('a direction the user picks is kept', async () => {
+    const { actions } = setup();
+    const row = (id: string) => ({ id, price: 100, chgPct: 0, volUsd: 1e8, fundingRate: 0.01, nextFundingTime: null, oiUsd: null, oiChgPct: null });
+    act(() => useWatchlistStore.getState().applyBatch(true, [row('HUMAUSDT_PERP'), row('BTCUSDT_PERP')]));
+    await openForm();
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'price');
+    await userEvent.clear(screen.getByLabelText('Level'));
+    await userEvent.type(screen.getByLabelText('Level'), '90');
+    await userEvent.selectOptions(screen.getByLabelText('Direction'), 'up');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(actions.createAlert).toHaveBeenCalledWith(expect.objectContaining({ params: { level: 90, direction: 'up', repeat: false } }));
+  });
+
   it('edits a rule with its values', async () => {
     const { actions } = setup();
     await userEvent.click(within(rowOf('o1')).getByRole('button', { name: 'Edit OI change' }));

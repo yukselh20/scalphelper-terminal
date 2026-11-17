@@ -14,6 +14,7 @@ import {
 } from '@scalphelper/shared';
 import { useEffect, useId, useState } from 'react';
 import { useStore, type StoreApi } from 'zustand';
+import { directionFor } from '../lib/alertLines';
 import { KIND_LABELS, marketLabel } from '../lib/alertText';
 import type { TabsState } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
@@ -121,6 +122,8 @@ export function AlertForm({ rule, tabs, actions, onClose }: Props) {
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** A price alert's direction follows the level against the price until the user picks one. */
+  const [directionPicked, setDirectionPicked] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -149,12 +152,16 @@ export function AlertForm({ rule, tabs, actions, onClose }: Props) {
   };
 
   const save = async () => {
+    const params = fromDraft(kind, draft);
+    const price = scope.kind === 'coin' ? rows[scope.symbol]?.price : null;
+    const levelMoved = !rule || rule.kind !== 'price' || rule.params.level !== params.level;
+    if (kind === 'price' && !directionPicked && levelMoved && price != null && (params.level as number) > 0) params.direction = directionFor(params.level as number, price);
     const body: Record<string, unknown> = {
       ...(rule ? { id: rule.id, enabled: rule.enabled, createdAt: rule.createdAt, ...(rule.firedAt !== undefined ? { firedAt: rule.firedAt } : {}) } : {}),
       kind,
       ...(name.trim() !== '' && kind !== 'setup' ? { name: name.trim() } : {}),
       scope,
-      params: fromDraft(kind, draft),
+      params,
       cooldownMs: cooldown === '' ? Number.NaN : Math.round(Number(cooldown) * 60_000),
     };
     // Coins the browser does not know yet are left to the server to judge.
@@ -260,7 +267,15 @@ export function AlertForm({ rule, tabs, actions, onClose }: Props) {
                 {spec.type === 'bool' ? (
                   <input id={id} type="checkbox" checked={Boolean(draft[spec.key])} onChange={(e) => setDraft({ ...draft, [spec.key]: e.target.checked })} />
                 ) : spec.type === 'enum' ? (
-                  <select id={id} value={String(draft[spec.key])} disabled={locked} onChange={(e) => setDraft({ ...draft, [spec.key]: e.target.value })}>
+                  <select
+                    id={id}
+                    value={String(draft[spec.key])}
+                    disabled={locked}
+                    onChange={(e) => {
+                      if (spec.key === 'direction') setDirectionPicked(true);
+                      setDraft({ ...draft, [spec.key]: e.target.value });
+                    }}
+                  >
                     {spec.options.map((o) => (
                       <option key={o} value={o}>
                         {OPTION_LABELS[o] ?? o}

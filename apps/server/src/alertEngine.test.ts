@@ -133,6 +133,21 @@ describe('AlertEngine: price', () => {
     expect(entries().map((e) => e.title)).toEqual(['HUMAUSDT 0.01020 crossed 0.01020 ↓']);
   });
 
+  it('a coin no rule watched in between has no stale previous price', () => {
+    const { engine, state, store, create, entries } = setup();
+    const rule = create({ kind: 'price', scope: { kind: 'coin', symbol: 'HUMAUSDT_PERP' }, params: { level: 0.0102, repeat: true } });
+    state.prices.set('HUMAUSDT_PERP', 0.0101);
+    engine.checkPrice();
+    const off = store.replace(rule.id, { ...rule, enabled: false }, { symbols: new Set(['HUMAUSDT_PERP']), lists: new Set() });
+    if (off.status !== 200) throw new Error('not replaced');
+    state.prices.set('HUMAUSDT_PERP', 0.0105);
+    engine.checkPrice();
+    store.replace(rule.id, { ...rule, enabled: true }, { symbols: new Set(['HUMAUSDT_PERP']), lists: new Set() });
+    state.prices.set('HUMAUSDT_PERP', 0.0106);
+    engine.checkPrice();
+    expect(entries()).toEqual([]);
+  });
+
   it('a move away from the level is no cross', () => {
     const { engine, state, create, entries } = setup();
     create({ kind: 'price', scope: { kind: 'coin', symbol: 'HUMAUSDT_PERP' }, params: { level: 0.0102 } });

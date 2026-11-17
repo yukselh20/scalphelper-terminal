@@ -277,6 +277,8 @@ export class AlertEngine {
         if (!repeat) this.deps.rules.markFired(rule.id, now);
       });
     }
+    // Coins no enabled rule watched in this check are let go: a rule switched on later arms afresh.
+    this.prevPrice.clear();
     for (const [symbol, price] of seen) this.prevPrice.set(symbol, price);
   }
 

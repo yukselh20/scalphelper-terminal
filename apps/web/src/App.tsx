@@ -1,6 +1,7 @@
 import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { alertDelivery, alertsActions, ackAlerts, openAlertCoin } from './alertsPage';
+import { BEAT_MS } from './lib/alertDelivery';
 import { AlertsPanel } from './components/AlertsPanel';
 import { ChecklistPanel } from './components/ChecklistPanel';
 import { CoinTabPanel } from './components/CoinTabPanel';
@@ -42,17 +43,25 @@ function refreshSymbolsIfNeeded(rows: ServerMsg & { type: 'watchlist' }): void {
   void loadReferenceData(() => {});
 }
 
-/** Sound is unlocked by the first press anywhere; the focused window delivers alerts. */
+/**
+ * Sound is unlocked by the first press anywhere; the focused window delivers alerts, holding the
+ * lease with a beat every 3 s and handing it over when the page goes away.
+ */
 function installAlertListeners(): () => void {
   const onPointer = () => {
     if (!alertsStore.getState().soundUnlocked) void alertDelivery().unlockAudio();
   };
   const onFocus = () => alertDelivery().focusClaim();
+  const onHide = () => alertDelivery().release();
+  const beat = window.setInterval(() => alertDelivery().tick(), BEAT_MS);
   window.addEventListener('pointerdown', onPointer, true);
   window.addEventListener('focus', onFocus);
+  window.addEventListener('pagehide', onHide);
   return () => {
+    window.clearInterval(beat);
     window.removeEventListener('pointerdown', onPointer, true);
     window.removeEventListener('focus', onFocus);
+    window.removeEventListener('pagehide', onHide);
   };
 }
 

@@ -28,6 +28,10 @@ export interface NotificationLike {
 const TONE_S = 0.15;
 const VOLUME = 0.15;
 const SETUP_TONES = [880, 660];
+/** The delivering window says it is still there this often (`tick`). */
+export const BEAT_MS = 3000;
+/** Heard nothing from the delivering window for this long (two beats missed): another takes over. */
+const QUIET_MS = 8000;
 const OTHER_TONES = [740];
 
 const mark = (held: boolean | null) => (held === true ? '✓' : held === false ? '✗' : '–');
@@ -42,7 +46,8 @@ interface Claim {
 /**
  * Hands fired alerts to the user. Every window shows a toast; one window, the most recently focused
  * (windows tell each other over a BroadcastChannel), plays the tone and shows the browser
- * notification, so two windows never ring twice. Sound needs the first click in the page (the
+ * notification, so two windows never ring twice. That window holds a lease: it beats every 3 s, and
+ * when it closes (`release`) or goes quiet the others claim at once, the latest claim winning. Sound needs the first click in the page (the
  * browser's rule); notification permission is asked only from a click (`askPermission`).
  */
 export function createDelivery(deps: {
@@ -56,11 +61,21 @@ export function createDelivery(deps: {
   notify?: NotificationLike;
 }) {
   const id = `${deps.now()}-${Math.random().toString(36).slice(2)}`;
+  /** Every window's latest claim; the latest of them delivers. A released one is forgotten. */
+  const claims = new Map<string, number>();
   let latest: Claim = { id, t: -Infinity };
+  /** When the delivering window was last heard from. */
+  let heardAt = deps.now();
   let ctx: AudioContextLike | null = null;
 
+  const elect = () => {
+    latest = { id: '', t: -Infinity };
+    for (const [cid, t] of claims) if (t > latest.t || (t === latest.t && cid > latest.id)) latest = { id: cid, t };
+  };
   const consider = (claim: Claim) => {
-    if (claim.t > latest.t || (claim.t === latest.t && claim.id > latest.id)) latest = claim;
+    claims.set(claim.id, Math.max(claim.t, claims.get(claim.id) ?? -Infinity));
+    elect();
+    if (latest.id === claim.id) heardAt = deps.now();
   };
   const claim = () => {
     const mine = { id, t: deps.now() };
@@ -69,7 +84,14 @@ export function createDelivery(deps: {
   };
   deps.channel?.listen((raw) => {
     const data = raw as { type?: unknown; id?: unknown; t?: unknown } | null;
-    if (data?.type === 'claim' && typeof data.id === 'string' && typeof data.t === 'number') consider({ id: data.id, t: data.t });
+    if (typeof data?.id !== 'string') return;
+    if ((data.type === 'claim' || data.type === 'beat') && typeof data.t === 'number') consider({ id: data.id, t: data.t });
+    else if (data.type === 'release') {
+      const wasLatest = data.id === latest.id;
+      claims.delete(data.id);
+      elect();
+      if (wasLatest) claim();
+    }
   });
   // A new window is the latest one until another is focused.
   claim();
@@ -108,6 +130,17 @@ export function createDelivery(deps: {
 
     /** On window focus: this window delivers from now on. */
     focusClaim: claim,
+
+    /** Every `BEAT_MS`: the delivering window beats; another takes over when it has gone quiet. */
+    tick(): void {
+      if (latest.id === id) deps.channel?.postMessage({ type: 'beat', ...latest });
+      else if (deps.now() - heardAt >= QUIET_MS) claim();
+    },
+
+    /** On `pagehide`: a delivering window hands over. */
+    release(): void {
+      if (latest.id === id) deps.channel?.postMessage({ type: 'release', id });
+    },
 
     /** Asks for notification permission; only from a click, and only while the answer is open. */
     async askPermission(): Promise<void> {

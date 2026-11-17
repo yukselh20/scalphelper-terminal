@@ -155,6 +155,45 @@ describe('alert delivery', () => {
     expect(a.notes.shown).toHaveLength(1);
   });
 
+  it('lease: the delivering window beats every 3 s and keeps it; once it goes quiet another takes over without focus', async () => {
+    const channel = hub();
+    const clock = { t: 1000 };
+    const a = windowOf(channel, clock);
+    clock.t = 2000;
+    const b = windowOf(channel, clock); // the newest delivers
+    await a.delivery.unlockAudio();
+    for (let i = 0; i < 5; i++) {
+      clock.t += 3000;
+      a.delivery.tick();
+      b.delivery.tick();
+    }
+    a.delivery.deliver([entry(1)]);
+    expect(a.audio.started).toEqual([]);
+    // b's page is frozen: no more beats.
+    for (let i = 0; i < 3; i++) {
+      clock.t += 3000;
+      a.delivery.tick();
+    }
+    a.delivery.deliver([entry(2)]);
+    expect(a.audio.started).toEqual([740]);
+    expect(a.focus).not.toHaveBeenCalled();
+  });
+
+  it('lease: a delivering window that closes hands over at once', async () => {
+    const channel = hub();
+    const clock = { t: 1000 };
+    const a = windowOf(channel, clock);
+    clock.t = 2000;
+    const b = windowOf(channel, clock);
+    const c = windowOf(channel, clock);
+    for (const w of [a, b, c]) await w.delivery.unlockAudio();
+    const leader = [b, c].find((w) => (w.delivery.deliver([entry(1)]), w.audio.started.length === 1))!;
+    leader.delivery.release();
+    const rest = [a, b, c].filter((w) => w !== leader);
+    for (const w of rest) w.delivery.deliver([entry(2)]);
+    expect(rest.map((w) => w.audio.started.filter((f) => f === 740).length).reduce((x, y) => x + y)).toBe(1);
+  });
+
   it('the notification carries the seq of the last entry as its tag; a click focuses, opens the coin and acks', () => {
     const clock = { t: 1 };
     const w = windowOf(hub(), clock);

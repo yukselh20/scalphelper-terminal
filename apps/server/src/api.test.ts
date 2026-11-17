@@ -1,6 +1,11 @@
-import { WORKSPACE_MAX_BYTES, defaultWorkspaceFile, validateWorkspaceFile, type BinanceStatus, type DepthReading, type Fundamentals, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
+import { WORKSPACE_MAX_BYTES, defaultWorkspaceFile, type AlertEntry, validateWorkspaceFile, type BinanceStatus, type DepthReading, type Fundamentals, type Candle, type ChartPair, type ServerMsg, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
+import { AlertHistory } from './alertHistory';
+import { AlertStore } from './alertStore';
 import { OVERVIEW_CAP, VIEW_CAPS, buildApp, type ApiDeps } from './api';
 import { OiLimitError } from './candleCache';
 import type { KlineUpdate } from './feeds';
@@ -10,7 +15,15 @@ const sym = (id: string): SymbolInfo => ({ id, exchange: 'binance', base: id.rep
 const candle = (t: number): Candle => ({ t, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 });
 const ORIGIN = 'http://127.0.0.1:5173';
 
-function setup() {
+function setup(options: { badAlertsFile?: boolean } = {}) {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'scalphelper-api-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  if (options.badAlertsFile) writeFileSync(joinPath(dir, 'alerts.json'), '{');
+  let ruleIds = 0;
+  const alertStore = new AlertStore({ dir, log: () => {}, newId: () => `r${++ruleIds}` });
+  alertStore.load();
+  const alertHistory = new AlertHistory({ dir, log: () => {}, counter: alertStore });
+  alertHistory.load();
   const list = [sym('BTCUSDT_PERP'), sym('ETHUSDT_PERP'), sym('SOLUSDT_PERP')];
   const store = new MarketStore();
   store.setSymbols(list);
@@ -117,11 +130,17 @@ function setup() {
       onRecord: (cb) => (state.recordCb = cb),
     },
     funding: { samples: (id) => (id === 'BTCUSDT_PERP' ? [{ t: 60_000, rate: 0.01 }, { t: 120_000, rate: 0.012 }] : []) },
+    alerts: {
+      store: alertStore,
+      history: alertHistory,
+      status: () => [{ ruleId: 'setupLong', cooldowns: [], shortlist: [] }],
+      ctx: () => ({ symbols: new Set(list.map((s) => s.id)), lists: new Set(['signals']) }),
+    },
     flushMs: 0,
     allowedOrigins: [ORIGIN, 'http://localhost:5173'],
     ownHosts: ['127.0.0.1', 'localhost'],
   };
-  return { deps, store, state, app: buildApp(deps) };
+  return { deps, store, state, alertStore, alertHistory, app: buildApp(deps) };
 }
 
 let cleanup: Array<() => Promise<unknown> | void> = [];
@@ -846,5 +865,150 @@ describe('fundamentals', () => {
     const message = b.messages.find((m) => m.type === 'fundamentals')!;
     expect(message).toEqual({ type: 'fundamentals', record: rec('ETH') });
     expect(JSON.stringify(message)).not.toContain(KEY);
+  });
+});
+
+const alertEntry = (patch: Partial<AlertEntry> = {}): Omit<AlertEntry, 'seq'> => ({
+  t: 1,
+  ruleId: 'r1',
+  ruleName: 'Price',
+  kind: 'price',
+  symbol: 'BTCUSDT_PERP',
+  title: 'BTCUSDT 100.00 crossed 99.00 ↑',
+  silent: false,
+  delivered: true,
+  ...patch,
+});
+const priceRule = (level = 99) => ({ kind: 'price', scope: { kind: 'coin', symbol: 'BTCUSDT_PERP' }, params: { level } });
+
+describe('alert routes', () => {
+  const send = (app: ReturnType<typeof buildApp>, method: 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown, headers: Record<string, string> = { origin: ORIGIN }) =>
+    app.inject({ method, url, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers }, ...(body !== undefined ? { payload: JSON.stringify(body) } : {}) });
+
+  it('GET answers rules, rev, live status and no notices', async () => {
+    const { app } = setup();
+    const res = await app.inject({ url: '/api/v1/alerts' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ rev: 0, status: [{ ruleId: 'setupLong' }], notices: [] });
+    expect(res.json().rules.map((r: { id: string }) => r.id)).toEqual(['setupLong', 'setupShort']);
+  });
+
+  it('GET lists an unreadable alerts file and a history write error as notices', async () => {
+    const { app, alertHistory } = setup({ badAlertsFile: true });
+    alertHistory.writeError = () => 'alert history could not be saved: EACCES';
+    const notices = (await app.inject({ url: '/api/v1/alerts' })).json().notices;
+    expect(notices).toHaveLength(2);
+    expect(notices[0]).toMatch(/^alerts\.json could not be read/);
+    expect(notices[1]).toBe('alert history could not be saved: EACCES');
+  });
+
+  it('POST creates (200 with the rule) or refuses (400 with the reason)', async () => {
+    const { app } = setup();
+    const ok = await send(app, 'POST', '/api/v1/alerts', priceRule());
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ id: 'r1', kind: 'price' });
+    const bad = await send(app, 'POST', '/api/v1/alerts', { kind: 'oiChange', scope: { kind: 'market', market: 'crypto' }, params: { windowMin: 61 } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toEqual({ error: 'Window (minutes): 5 to 60' });
+  });
+
+  it('a cross-site page gets 403; a body that is not JSON 415', async () => {
+    const { app, alertStore } = setup();
+    expect((await send(app, 'POST', '/api/v1/alerts', priceRule(), { origin: 'https://evil.example' })).statusCode).toBe(403);
+    const text = await app.inject({ method: 'POST', url: '/api/v1/alerts', headers: { origin: ORIGIN, 'content-type': 'text/plain' }, payload: 'x' });
+    expect(text.statusCode).toBe(415);
+    expect(alertStore.rules()).toHaveLength(2);
+  });
+
+  it('PUT replaces (200), unknown id 404, bad rule 400', async () => {
+    const { app } = setup();
+    const created = (await send(app, 'POST', '/api/v1/alerts', priceRule())).json();
+    const moved = await send(app, 'PUT', `/api/v1/alerts/${created.id}`, { ...created, params: { level: 101, direction: 'down', repeat: false } });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json()).toMatchObject({ id: created.id, params: { level: 101, direction: 'down' } });
+    expect((await send(app, 'PUT', '/api/v1/alerts/nope', priceRule())).statusCode).toBe(404);
+    expect((await send(app, 'PUT', `/api/v1/alerts/${created.id}`, { ...created, params: { level: -1 } })).statusCode).toBe(400);
+  });
+
+  it('DELETE: 200, setup rules 400, unknown 404', async () => {
+    const { app } = setup();
+    const created = (await send(app, 'POST', '/api/v1/alerts', priceRule())).json();
+    expect((await send(app, 'DELETE', `/api/v1/alerts/${created.id}`)).statusCode).toBe(200);
+    const setupRule = await send(app, 'DELETE', '/api/v1/alerts/setupLong');
+    expect(setupRule.statusCode).toBe(400);
+    expect(setupRule.json().error).toMatch(/setup/);
+    expect((await send(app, 'DELETE', '/api/v1/alerts/nope')).statusCode).toBe(404);
+  });
+
+  it('POST import answers what was added, replaced and refused', async () => {
+    const { app } = setup();
+    const res = await send(app, 'POST', '/api/v1/alerts/import', { format: 'scalphelper-alerts', version: 1, rules: [priceRule(), { ...priceRule(), scope: { kind: 'list', listId: 'x' } }] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ added: ['r1'], replaced: [], refused: [{ error: "unknown list 'x'" }] });
+  });
+
+  it('GET history pages newest first; limit 1–100', async () => {
+    const { app, alertHistory } = setup();
+    for (let i = 0; i < 5; i++) alertHistory.append(alertEntry());
+    expect((await app.inject({ url: '/api/v1/alerts/history' })).json().map((e: AlertEntry) => e.seq)).toEqual([5, 4, 3, 2, 1]);
+    expect((await app.inject({ url: '/api/v1/alerts/history?before=4&limit=2' })).json().map((e: AlertEntry) => e.seq)).toEqual([3, 2]);
+    expect((await app.inject({ url: '/api/v1/alerts/history?limit=0' })).statusCode).toBe(400);
+    expect((await app.inject({ url: '/api/v1/alerts/history?limit=101' })).statusCode).toBe(400);
+    expect((await app.inject({ url: '/api/v1/alerts/history?before=x' })).statusCode).toBe(400);
+  });
+
+  it('POST ack stores the seq; a bad one is 400', async () => {
+    const { app, alertStore } = setup();
+    alertStore.setLastSeq(7);
+    expect((await send(app, 'POST', '/api/v1/alerts/ack', { seq: 7 })).statusCode).toBe(200);
+    expect(alertStore.ackSeq()).toBe(7);
+    expect((await send(app, 'POST', '/api/v1/alerts/ack', { seq: 'x' })).statusCode).toBe(400);
+  });
+});
+
+describe('alert messages', () => {
+  it('a window that connects gets alertMissed with only undelivered, loud, unacknowledged entries', async () => {
+    const { app, alertHistory, alertStore } = setup();
+    alertHistory.append(alertEntry({ delivered: false })); // 1: acknowledged
+    alertHistory.append(alertEntry({ delivered: true })); // 2
+    alertHistory.append(alertEntry({ delivered: false, silent: true })); // 3
+    alertHistory.append(alertEntry({ delivered: false, symbol: 'ETHUSDT_PERP' })); // 4
+    alertStore.ack(1);
+    const { messages, waitFor } = await connect(app);
+    await waitFor(() => messages.some((m) => m.type === 'alertMissed'));
+    const missed = messages.find((m) => m.type === 'alertMissed') as Extract<ServerMsg, { type: 'alertMissed' }>;
+    expect(missed.count).toBe(1);
+    expect(missed.entries.map((e) => e.seq)).toEqual([4]);
+  });
+
+  it('alertMissed is sent with 0 too, so the bell clears', async () => {
+    const { app } = setup();
+    const { messages, waitFor } = await connect(app);
+    await waitFor(() => messages.some((m) => m.type === 'alertMissed'));
+    expect(messages.find((m) => m.type === 'alertMissed')).toEqual({ type: 'alertMissed', count: 0, entries: [] });
+  });
+
+  it('delivery: connected() follows the sockets; alertFired reaches open windows only, never a later one', async () => {
+    const { app, alertHistory } = setup();
+    expect(app.delivery.connected()).toBe(false);
+    const port = await listen(app);
+    const first = await join(port);
+    expect(app.delivery.connected()).toBe(true);
+    const entry = alertHistory.append(alertEntry());
+    app.delivery.deliver([entry], 'group');
+    await first.waitFor(() => first.messages.some((m) => m.type === 'alertFired'));
+    expect(first.messages.find((m) => m.type === 'alertFired')).toEqual({ type: 'alertFired', entries: [entry], groupTitle: 'group' });
+    const second = await join(port);
+    await second.waitFor(() => second.messages.some((m) => m.type === 'alertMissed'));
+    await second.settle();
+    expect(second.messages.some((m) => m.type === 'alertFired')).toBe(false);
+  });
+
+  it('a rule change is announced as alertRules with the new rev', async () => {
+    const { app } = setup();
+    const { messages, waitFor } = await connect(app);
+    await app.inject({ method: 'POST', url: '/api/v1/alerts', headers: { origin: ORIGIN, 'content-type': 'application/json' }, payload: JSON.stringify(priceRule()) });
+    await waitFor(() => messages.some((m) => m.type === 'alertRules'));
+    expect(messages.find((m) => m.type === 'alertRules')).toEqual({ type: 'alertRules', rev: 1 });
   });
 });

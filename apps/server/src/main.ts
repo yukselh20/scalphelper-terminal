@@ -7,7 +7,8 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { buildApp } from './api';
 import { createBinanceRest, makeProxyFetch } from './binanceRest';
 import { ALL_MARKET_STREAMS, BinanceStream } from './binanceStream';
-import { Budget } from './budget';
+import { Budget, type Lane } from './budget';
+import type { Cost } from './weights';
 import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
 import { createCoinGecko } from './coingecko';
@@ -28,6 +29,11 @@ import { MarketStore } from './store';
 import { SymbolService } from './symbols';
 import { WeightLog } from './weightLog';
 import { WorkspaceStore } from './workspaceStore';
+import { AlertEngine } from './alertEngine';
+import { AlertHistory } from './alertHistory';
+import { AlertStore } from './alertStore';
+import { SetupScanner } from './setupScanner';
+import { TabAlerts } from './tabAlerts';
 
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 
@@ -36,9 +42,9 @@ loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)), process.en
 const config = loadConfig(process.env);
 // Every Binance REST call goes through the budget, which keeps us under Binance's limits and
 // makes background work wait before the coin on screen ever has to.
-const budget = new Budget({ ceilings: config.ceilings, concurrency: config.sweepConcurrency });
-// WEIGHT_LOG=1: one line a minute with the request weight per endpoint (diagnostics).
+// WEIGHT_LOG=1: one line a minute with the request weight per endpoint and per lane (diagnostics).
 const weightLog = process.env.WEIGHT_LOG === '1' ? new WeightLog() : null;
+const budget = new Budget({ ceilings: config.ceilings, concurrency: config.sweepConcurrency, ...(weightLog ? { onStart: (lane: Lane, cost: Cost) => weightLog.noteLane(lane, cost) } : {}) });
 const rawRest = createBinanceRest({
   baseUrl: config.restBase,
   fetch: makeProxyFetch(config.httpsProxy),
@@ -98,7 +104,7 @@ const cache = new CandleCache({
 });
 // Positioning ratios: on demand for the coin the Market Overview shows, counted against `oiHist`.
 const ratios = new RatioService({
-  get: (path, params, lane) => budgetedGet(rest, budget, lane, path, params),
+  get: (path, params, lane, options) => budgetedGet(rest, budget, lane, path, params, options),
   room: (lane) => ({ ok: budget.hasRoom(lane, { budget: 'oiHist' }), retryInMs: budget.retryInMs(lane, { budget: 'oiHist' }) }),
 });
 // Order books for the Market Overview coins: a second upstream socket, open only while one is shown.
@@ -160,6 +166,15 @@ const fundingSampler = new FundingSampler({ store, symbols });
 const workspace = new WorkspaceStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
 workspace.load();
 
+// Alerts: rules and their state in alerts.json, the history in alert-history.jsonl (DATA_DIR).
+const alertStore = new AlertStore({ dir: config.dataDir, log, newId: () => randomUUID().slice(0, 12) });
+alertStore.load();
+const alertHistory = new AlertHistory({ dir: config.dataDir, log, counter: alertStore });
+alertHistory.load();
+const alertCtx = () => ({ symbols: new Set(symbols.all().map((s) => s.id)), lists: new Set(workspace.get().lists.map((l) => l.id)) });
+// The checkers are built after the app, which owns the delivery to the browser windows.
+let alertStatus: () => import('@scalphelper/shared').AlertStatus[] = () => [];
+
 let restOk = false;
 // `npm start` passes --web: the backend then also serves the production build of the web app,
 // so the app runs on this one address without the Vite dev server.
@@ -177,6 +192,7 @@ const app = buildApp({
   depth,
   spot,
   fundamentals,
+  alerts: { store: alertStore, history: alertHistory, status: () => alertStatus(), ctx: alertCtx },
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -190,6 +206,46 @@ const app = buildApp({
     ...budget.snapshot(),
     sweep: poller.sweepStats(),
   }),
+});
+
+// Free alerts (price, OI change, funding level and trend): no Binance request.
+const alertEngine = new AlertEngine({
+  store,
+  symbols,
+  tickerAgeMs: () => stream.tickerAgeMs(),
+  oi: history,
+  funding: fundingSampler,
+  candles: cache,
+  rules: alertStore,
+  history: alertHistory,
+  workspace,
+  delivery: app.delivery,
+  log,
+});
+const record = alertEngine.record.bind(alertEngine);
+// The setup funnel: stage 1 free, the short list in the alerts lane (after the browser's preloads).
+const setupScanner = new SetupScanner({
+  store,
+  symbols,
+  tickerAgeMs: () => stream.tickerAgeMs(),
+  ratios,
+  candles: cache,
+  dayOpen: async (id) => {
+    const raw = await budgetedGet<unknown[][]>(rest, budget, 'alerts', '/fapi/v1/klines', { symbol: toBinanceSymbol(id), interval: '1d', limit: 1 });
+    const bar = Array.isArray(raw) ? raw[raw.length - 1] : undefined;
+    return { openTime: Number(bar?.[0]), open: Number(bar?.[1]) };
+  },
+  rules: alertStore,
+  record,
+  log,
+});
+// Lean and crowded side of the open tabs, once a minute after the funding sample.
+const tabAlerts = new TabAlerts({ workspace, store, symbols, funding: fundingSampler, ratios, candles: cache, rules: alertStore, record, log });
+alertStatus = () => [...setupScanner.status(), ...alertEngine.status(), ...tabAlerts.status()];
+poller.onSweep(() => alertEngine.checkOi());
+fundingSampler.onSample(() => {
+  alertEngine.checkFundingTrend().catch((err) => log(`Alerts: funding trend check failed: ${(err as Error).message}`));
+  tabAlerts.check().catch((err) => log(`Alerts: tab check failed: ${(err as Error).message}`));
 });
 
 async function loadSymbolsWithRetry(): Promise<void> {
@@ -218,6 +274,9 @@ poller.start();
 fundingSampler.start();
 fundamentals.start();
 cache.start();
+alertHistory.start();
+alertEngine.start();
+setupScanner.start();
 const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
 const shutdown = () => {
@@ -230,9 +289,16 @@ const shutdown = () => {
   spot.stop();
   fundamentals.stop();
   cache.stop();
+  alertEngine.stop();
+  setupScanner.stop();
+  alertHistory.stop();
+  alertStore.flush();
   symbols.stop();
   stream.stop();
   void app.close().finally(() => process.exit(0));
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// Windows: closing the console window (SIGHUP) or Ctrl+Break (SIGBREAK).
+process.on('SIGHUP', shutdown);
+process.on('SIGBREAK', shutdown);

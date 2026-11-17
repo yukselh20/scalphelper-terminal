@@ -1202,3 +1202,262 @@ input:focus-visible,
   opacity: 0.4;
   cursor: default;
 }
+
+/* ---- alerts: toasts and the top bar bell ---- */
+.toasts {
+  position: fixed;
+  top: 44px;
+  right: 12px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(360px, calc(100vw - 24px));
+}
+.toast {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.toast:hover {
+  border-color: var(--accent);
+}
+.toast-title {
+  font-weight: 600;
+}
+.toast-line {
+  font-size: 12px;
+  color: var(--muted);
+}
+.toast-line.held {
+  color: var(--text);
+}
+.alert-bell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.alert-bell-button.missed {
+  color: var(--accent);
+}
+.alert-missed {
+  margin-left: 4px;
+  font-size: 12px;
+}
+.alert-sound-off {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---- alerts panel ---- */
+.alerts-panel {
+  height: 100%;
+  overflow: auto;
+  padding: 6px 10px 12px;
+  font-size: 12px;
+}
+.alerts-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.alerts-header .alert-missed {
+  margin-left: 0;
+  color: var(--accent);
+}
+.alerts-blocked {
+  color: var(--warn);
+}
+.alerts-note {
+  margin: 6px 0 0;
+  color: var(--warn);
+}
+.alerts-heading {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.alerts-empty {
+  margin: 4px 0;
+}
+.alert-rule {
+  border-bottom: 1px solid var(--border);
+}
+.alert-rule-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+.alert-rule-name {
+  min-width: 90px;
+  font-weight: 600;
+}
+.alert-rule-scope {
+  min-width: 70px;
+  color: var(--accent);
+}
+.alert-rule-summary,
+.alert-rule-fired {
+  color: var(--muted);
+}
+.alert-rule-note {
+  color: var(--warn);
+}
+.alert-rule.off .alert-rule-name,
+.alert-rule.off .alert-rule-scope {
+  color: var(--muted);
+}
+.alert-rule.fired {
+  opacity: 0.6;
+}
+.alerts-panel .icon-button,
+.alerts-panel .link-button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  padding: 0 2px;
+}
+.alerts-panel .icon-button:hover,
+.alerts-panel .link-button:hover {
+  color: var(--text);
+}
+.alert-shortlist,
+.alert-shortlist ul,
+.alert-conditions,
+.alert-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.alert-shortlist {
+  padding: 2px 0 6px 22px;
+}
+.alert-shortlist > li {
+  padding: 3px 0;
+}
+.alert-shortlist-coin {
+  font-weight: 600;
+}
+.alert-shortlist ul,
+.alert-conditions {
+  padding-left: 12px;
+}
+.alert-shortlist .held,
+.alert-conditions .held {
+  color: var(--up);
+}
+.alert-shortlist .not-held,
+.alert-conditions .not-held,
+.alert-shortlist .na,
+.alert-conditions .na {
+  color: var(--muted);
+}
+.alert-mark {
+  display: inline-block;
+  width: 12px;
+}
+.alert-history-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+.alert-history-open {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.alert-history-open:hover .alert-history-title {
+  color: var(--accent);
+}
+.alert-history-time,
+.alert-history-rule {
+  color: var(--muted);
+}
+.alert-history-time {
+  padding-right: 8px;
+}
+.alert-history-coin {
+  padding-right: 8px;
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.alert-history-coin:hover {
+  text-decoration: underline;
+}
+.alert-history-item.missed .alert-history-time::before {
+  content: '• ';
+  color: var(--accent);
+}
+.alert-history-item.silent {
+  color: var(--muted);
+}
+.alert-history-item .alert-conditions {
+  flex-basis: 100%;
+  padding-bottom: 4px;
+}
+.alerts-older {
+  margin-top: 6px;
+}
+.alert-form {
+  width: 400px;
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+}
+.alert-form .dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.alert-form .dialog-field input[type='text'] {
+  width: 170px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: inherit;
+  color: inherit;
+}
+.alert-form .dialog-field select {
+  width: 170px;
+}
+
+/* ---- price alert lines on the charts ---- */
+.pane-canvas.alert-hover,
+.pane-canvas.alert-hover *,
+.pane-canvas.alert-dragging,
+.pane-canvas.alert-dragging * {
+  cursor: ns-resize !important;
+}
+.menu-list.alert-context-menu {
+  top: auto;
+  z-index: 20;
+}

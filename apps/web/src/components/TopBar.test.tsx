@@ -22,7 +22,7 @@ describe('TopBar', () => {
     setup();
     expect(screen.getByText('ScalpHelper')).toBeTruthy();
     await openMenu();
-    expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Reference chart', 'Market Overview', 'News']);
+    expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Reference chart', 'Market Overview', 'News', 'Alerts']);
   });
 
   it('disables Market Overview and News while they are open, and offers them again once closed', async () => {
@@ -37,6 +37,23 @@ describe('TopBar', () => {
     expect(item('News').disabled).toBe(false);
     await userEvent.click(item('News'));
     expect(store.getState().file.layouts[0]!.state.panels.some((p) => p.kind === 'news')).toBe(true);
+  });
+
+  it('offers Alerts again once closed, and the bell opens it', async () => {
+    const store = createTabsStore({ onChange: () => {} });
+    let n = 0;
+    store.getState().hydrate(defaultWorkspaceFile(() => `id${++n}`));
+    const onOpenAlerts = vi.fn();
+    render(<TopBar store={store} onOpenAlerts={onOpenAlerts} />);
+    await openMenu();
+    expect(item('Alerts').disabled).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    act(() => store.getState().closePanel('alerts'));
+    await openMenu();
+    await userEvent.click(item('Alerts'));
+    expect(store.getState().file.layouts[0]!.state.panels.some((p) => p.kind === 'alerts')).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(onOpenAlerts).toHaveBeenCalledTimes(1);
   });
 
   it('adds reference charts up to three', async () => {

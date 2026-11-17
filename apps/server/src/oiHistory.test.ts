@@ -113,3 +113,41 @@ describe('OiHistory storage', () => {
     expect(() => make().load('nope' as any, T)).not.toThrow();
   });
 });
+
+describe('OiHistory: any window and retention', () => {
+  it('changePctOver: the change over 5 and 60 minutes', () => {
+    const h = make();
+    h.add('A', T - 60 * MIN, 50);
+    h.add('A', T - 5 * MIN, 80);
+    h.add('A', T, 100);
+    expect(h.changePctOver('A', T, 5 * MIN)).toBeCloseTo(25, 10);
+    expect(h.changePctOver('A', T, 60 * MIN)).toBeCloseTo(100, 10);
+    // The 15-minute column is unchanged by it.
+    expect(h.changePct('A', T)).toBeNull();
+  });
+
+  it('changePctOver: null when the history does not reach back, or the latest is stale', () => {
+    const h = make();
+    h.add('A', T - 30 * MIN, 50);
+    h.add('A', T, 100);
+    expect(h.changePctOver('A', T, 60 * MIN)).toBeNull();
+    expect(h.changePctOver('A', T + 10 * MIN, 5 * MIN)).toBeNull();
+    expect(h.changePctOver('nope', T, 5 * MIN)).toBeNull();
+  });
+
+  it('setRetention keeps older samples, never less than the constructor value', () => {
+    const h = make();
+    h.setRetention(75 * MIN);
+    h.add('A', T - 70 * MIN, 50);
+    h.add('A', T, 100);
+    expect(h.samples('A')).toHaveLength(2);
+    const short = make();
+    short.setRetention(10 * MIN);
+    short.add('A', T - 50 * MIN, 50);
+    short.add('A', T, 100);
+    expect(short.samples('A')).toHaveLength(2);
+    // Kept for the constructor's 60 minutes, not 10: the sample at T is 11 minutes old and stays.
+    short.add('A', T + 11 * MIN, 100);
+    expect(short.samples('A').map((s) => s.t)).toEqual([T, T + 11 * MIN]);
+  });
+});

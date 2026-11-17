@@ -1,7 +1,7 @@
 import type { Cost } from './weights';
 
 /** Who is asking. Listed from most to least important; background lanes are throttled first. */
-export const LANES = ['active', 'reference', 'preload', 'sweep', 'backfill'] as const;
+export const LANES = ['active', 'reference', 'preload', 'alerts', 'sweep', 'backfill'] as const;
 export type Lane = (typeof LANES)[number];
 
 /** Fractions of each limit a lane may fill; null = the lane never uses that budget. */
@@ -22,6 +22,8 @@ interface Options {
   weightLimit?: number;
   oiHistLimit?: number;
   now?: () => number;
+  /** Diagnostics (`WEIGHT_LOG=1`): each request as it starts. */
+  onStart?: (lane: Lane, cost: Cost) => void;
 }
 
 interface Job {
@@ -55,6 +57,7 @@ export class Budget {
   private readonly concurrency: number;
   private weightLimit: number;
   private readonly oiHistLimit: number;
+  private readonly onStart: Options['onStart'];
 
   private minute = -1;
   /** Weight of the requests we started in the current minute. */
@@ -67,7 +70,7 @@ export class Budget {
   private oiStarts: number[] = [];
 
   private running = 0;
-  private readonly queues: Record<Lane, Job[]> = { active: [], reference: [], preload: [], sweep: [], backfill: [] };
+  private readonly queues: Record<Lane, Job[]> = { active: [], reference: [], preload: [], alerts: [], sweep: [], backfill: [] };
   private timer: NodeJS.Timeout | null = null;
 
   constructor(options: Options) {
@@ -76,6 +79,7 @@ export class Budget {
     this.concurrency = options.concurrency;
     this.weightLimit = options.weightLimit ?? 2400;
     this.oiHistLimit = options.oiHistLimit ?? 1000;
+    this.onStart = options.onStart;
   }
 
   /** Waits for room in the lane, then runs `fn`. */
@@ -85,6 +89,7 @@ export class Budget {
     }
     return new Promise<T>((resolve, reject) => {
       const start = () => {
+        this.onStart?.(lane, cost);
         this.running++;
         const weight = cost.budget === 'weight' ? cost.weight : 0;
         if (cost.budget === 'weight') {

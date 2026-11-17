@@ -11,6 +11,7 @@ import {
   defaultWorkspaceFile,
   deleteLayout,
   CHECKLIST_MAX_ROWS,
+  fillAlertsPanel,
   fillDivergenceDefaults,
   fromV1,
   mapReferencePane,
@@ -59,8 +60,8 @@ describe('default file', () => {
     expect(file.activeLayoutId).toBe(layout.id);
     expect(layout.state.dock).toBeNull();
     const kinds = layout.state.panels.map((p) => [p.kind, p.linkGroup]);
-    expect(kinds).toEqual(expect.arrayContaining([['coinTabs', 'main'], ['lists', 'main'], ['marketOverview', null], ['news', null], ['reference', null]]));
-    expect(kinds).toHaveLength(5);
+    expect(kinds).toEqual(expect.arrayContaining([['coinTabs', 'main'], ['lists', 'main'], ['marketOverview', null], ['news', null], ['reference', null], ['alerts', null]]));
+    expect(kinds).toHaveLength(6);
     expect(layout.state.panels.map((p) => p.id)).toEqual(expect.arrayContaining([PANEL_IDS.coinTabs, PANEL_IDS.lists, PANEL_IDS.marketOverview, PANEL_IDS.news]));
     const refPanel = layout.state.panels.find((p) => p.kind === 'reference')!;
     expect(refPanel.id).toMatch(/^ref-/);
@@ -72,7 +73,7 @@ describe('default file', () => {
     expect(layout.state.tabs[0]!.symbolId).toBe('BTCUSDT_PERP');
     expect(file.lists).toEqual([{ id: SIGNALS_LIST_ID, name: 'Signals', symbols: [] }]);
     expect(file.activeListId).toBe(FUTURES_LIST_ID);
-    expect(file.settings).toEqual({ marketFilter: 'crypto', template: null });
+    expect(file.settings).toEqual({ marketFilter: 'crypto', template: null, alertsPanelAdded: true });
   });
 
   it('validates', () => {
@@ -133,7 +134,7 @@ describe('fromV1', () => {
     const layout = activeLayout(file);
     expect(layout.state.tabs).toEqual(ws.tabs);
     expect(layout.state.activeTabId).toBe(ws.activeTabId);
-    expect(file.settings).toEqual(ws.settings);
+    expect(file.settings).toEqual({ ...ws.settings, alertsPanelAdded: true });
     expect(layout.state.panels.some((p) => p.kind === 'reference')).toBe(true);
     expect(validateWorkspaceFile(clone(file)).ok).toBe(true);
   });
@@ -194,7 +195,7 @@ describe('validateWorkspaceFile', () => {
   it('rejects an unknown panel kind', () => {
     const raw = base();
     layout0(raw).panels.push({ id: 'x', kind: 'chat', linkGroup: null });
-    expect(errorOf(raw)).toMatch(/^layouts\[0\]\.state\.panels\[5\]\.kind/);
+    expect(errorOf(raw)).toMatch(/^layouts\[0\]\.state\.panels\[6\]\.kind/);
   });
   it('rejects more than 3 reference panels', () => {
     const raw = base();
@@ -342,7 +343,7 @@ describe('validateWorkspaceFile', () => {
     expect(result.file.layouts[0]!.state.tabs[0]).not.toHaveProperty('pinned');
     expect(result.file.layouts[0]!.state.tabs[0]!.panes[0]).not.toHaveProperty('zoom');
     expect(result.file.lists[0]).not.toHaveProperty('owner');
-    expect(result.file.settings).toEqual({ marketFilter: 'crypto', template: null });
+    expect(result.file.settings).toEqual({ marketFilter: 'crypto', template: null, alertsPanelAdded: true });
     expect(result.file.layouts[0]!.state.dock).toEqual({ grid: { root: { type: 'branch', data: [] } }, panels: {} });
   });
 });
@@ -465,6 +466,43 @@ describe('panel actions', () => {
     expect(workspaceOf(h4).tabs).toBe(workspaceOf(file).tabs);
     expect(mapReferencePane(file, ref.pane.id, (p) => paneOps.setTf(p, '1d'))).toBe(file);
     expect(mapReferencePane(file, 'nope', (p) => paneOps.setTf(p, '4h'))).toBe(file);
+  });
+});
+
+describe('the Alerts panel', () => {
+  /** A file as saved before milestone 4: no alerts panel, no flag. */
+  const older = (file: WorkspaceFile): WorkspaceFile => {
+    const { alertsPanelAdded: _flag, ...settings } = file.settings;
+    return { ...file, settings, layouts: file.layouts.map((l) => ({ ...l, state: { ...l.state, panels: l.state.panels.filter((p) => p.kind !== 'alerts') } })) };
+  };
+
+  it('a saved file without it gains it once in every layout', () => {
+    const { file, newId } = fresh();
+    const two = saveLayoutAs(file, 'Second', newId);
+    if ('error' in two) throw new Error(two.error);
+    const result = validateWorkspaceFile(clone(older(two)));
+    if (!result.ok) throw new Error(result.error);
+    for (const layout of result.file.layouts) expect(layout.state.panels.filter((p) => p.kind === 'alerts')).toEqual([{ id: PANEL_IDS.alerts, kind: 'alerts', linkGroup: null }]);
+    expect(result.file.settings.alertsPanelAdded).toBe(true);
+  });
+
+  it('once closed it is not added again; restorePanel brings it back', () => {
+    const { file } = fresh();
+    const closed = closePanel(file, PANEL_IDS.alerts);
+    expect(activeLayout(closed).state.panels.some((p) => p.kind === 'alerts')).toBe(false);
+    const again = validateWorkspaceFile(clone(closed));
+    if (!again.ok) throw new Error(again.error);
+    expect(activeLayout(again.file).state.panels.some((p) => p.kind === 'alerts')).toBe(false);
+    expect(fillAlertsPanel(again.file)).toBe(again.file);
+    const restored = restorePanel(closed, 'alerts');
+    expect(activeLayout(restored).state.panels.filter((p) => p.kind === 'alerts')).toHaveLength(1);
+  });
+
+  it('a file with two alerts panels in a layout is refused', () => {
+    const { file } = fresh();
+    const raw = clone(file);
+    (raw as any).layouts[0].state.panels.push({ id: 'alerts2', kind: 'alerts', linkGroup: null });
+    expect(validateWorkspaceFile(raw)).toMatchObject({ ok: false, error: expect.stringContaining('more than one alerts panel') });
   });
 });
 

@@ -13,3 +13,8 @@ export * from './seriesFormat';
 export * from './overview';
 export * from './checklist/types';
 export * from './checklist/registry';
+export { fundingText } from './checklist/rows/funding';
+export { trendWindow, volumeRising } from './checklist/rows/fundingTrend';
+export { crowdedSideOf } from './checklist/rows/crowdedSide';
+export * from './alerts';
+export * from './alertSetup';

@@ -1,30 +1,18 @@
 import { defaultWorkspaceFile, validateWorkspaceFile, type WorkspaceFile } from '@scalphelper/shared';
 import * as nodeFs from 'node:fs';
-import { join } from 'node:path';
+import { readOrSetAside, writeSafely, type SafeFs } from './safeFile';
 
-type Fs = Pick<
-  typeof nodeFs,
-  'readFileSync' | 'writeFileSync' | 'renameSync' | 'linkSync' | 'unlinkSync' | 'mkdirSync' | 'existsSync' | 'openSync' | 'fsyncSync' | 'closeSync'
->;
+type Fs = SafeFs;
 
 export type PutResult = { status: 200; rev: number } | { status: 400; error: string } | { status: 409; file: WorkspaceFile } | { status: 500; error: string };
 
 const FILE = 'workspace.json';
 const BACKUP = 'workspace.bak.json';
-const TEMP = 'workspace.tmp.json';
-const BACKUP_TEMP = 'workspace.bak.tmp.json';
-/** On Windows a virus scanner or the search indexer can hold the file open for a moment. */
-const RENAME_RETRIES = 3;
-const RENAME_RETRY_MS = 50;
 
-const pad = (n: number) => String(n).padStart(2, '0');
-/** yyyymmdd-hhmmss, UTC. */
-function stamp(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
-}
-
-const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const parseFile = (raw: unknown): { value: WorkspaceFile } | { error: string } => {
+  const result = validateWorkspaceFile(raw);
+  return result.ok ? { value: result.file } : { error: result.error };
+};
 
 /**
  * The workspace file in DATA_DIR. Every accepted PUT is on disk before it is answered: written to a
@@ -52,29 +40,10 @@ export class WorkspaceStore {
     this.current = defaultWorkspaceFile(opts.newId);
   }
 
-  private path(name: string): string {
-    return join(this.opts.dir, name);
-  }
-
   /** Reads one file: missing, good, or bad (then renamed aside, and the reason returned). */
   private read(name: string): { file: WorkspaceFile } | { problem: string } | null {
-    const path = this.path(name);
-    if (!this.fs.existsSync(path)) return null;
-    let reason: string;
-    try {
-      const result = validateWorkspaceFile(JSON.parse(this.fs.readFileSync(path, 'utf8')));
-      if (result.ok) return { file: result.file };
-      reason = result.error;
-    } catch (err) {
-      reason = (err as Error).message;
-    }
-    const aside = name.replace(/\.json$/, `.bad-${stamp(this.now())}.json`);
-    try {
-      this.fs.renameSync(path, this.path(aside));
-    } catch (err) {
-      return { problem: `${name} could not be read (${reason}) nor moved aside (${(err as Error).message})` };
-    }
-    return { problem: `${name} could not be read (${reason}); it was kept as ${aside}` };
+    const result = readOrSetAside(this.fs, this.opts.dir, name, parseFile, this.now());
+    return result && 'value' in result ? { file: result.value } : result;
   }
 
   /** workspace.json, else the backup, else the default (which is not written until the first save). */
@@ -115,63 +84,7 @@ export class WorkspaceStore {
     return { status: 200, rev: next.rev };
   }
 
-  /** Writes and flushes a file. */
-  private writeFlushed(path: string, data: string | Uint8Array): void {
-    const fd = this.fs.openSync(path, 'w');
-    try {
-      this.fs.writeFileSync(fd, data);
-      this.fs.fsyncSync(fd);
-    } finally {
-      this.fs.closeSync(fd);
-    }
-  }
-
-  private rename(from: string, to: string): void {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        this.fs.renameSync(from, to);
-        return;
-      } catch (err) {
-        if (attempt >= RENAME_RETRIES) throw err;
-        pause(RENAME_RETRY_MS);
-      }
-    }
-  }
-
-  /** The current workspace.json becomes the backup: the same file on disk where links work. */
-  private backUp(target: string): void {
-    const temp = this.path(BACKUP_TEMP);
-    if (this.fs.existsSync(temp)) this.fs.unlinkSync(temp);
-    try {
-      this.fs.linkSync(target, temp);
-    } catch {
-      // No hard links on this file system (FAT, some network drives): a flushed copy.
-      this.writeFlushed(temp, this.fs.readFileSync(target));
-    }
-    this.rename(temp, this.path(BACKUP));
-  }
-
-  /** Flushes the folder, so a rename in it is on disk. Not possible on Windows (EPERM). */
-  private flushDir(): void {
-    try {
-      const fd = this.fs.openSync(this.opts.dir, 'r');
-      try {
-        this.fs.fsyncSync(fd);
-      } finally {
-        this.fs.closeSync(fd);
-      }
-    } catch {
-      // see above
-    }
-  }
-
   private write(file: WorkspaceFile): void {
-    this.fs.mkdirSync(this.opts.dir, { recursive: true });
-    const temp = this.path(TEMP);
-    const target = this.path(FILE);
-    this.writeFlushed(temp, JSON.stringify(file));
-    if (this.diskGood && this.fs.existsSync(target)) this.backUp(target);
-    this.rename(temp, target);
-    this.flushDir();
+    writeSafely(this.fs, this.opts.dir, FILE, JSON.stringify(file), this.diskGood);
   }
 }

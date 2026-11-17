@@ -33,6 +33,8 @@ export interface DockHandle {
   panelIds(): string[];
   addPanel(placement: DockPlacement): void;
   removePanel(id: string): void;
+  /** Brings the panel to the front of its group. */
+  reveal(id: string): void;
   /** Any move, resize, add or close. */
   onChange(listener: () => void): void;
   onPanelClosed(listener: (id: string) => void): void;
@@ -128,6 +130,9 @@ export function createDockHandle(api: DockviewApi, specs: () => Map<string, Dock
       if (!panel) return;
       quietly(() => api.removePanel(panel));
       notify();
+    },
+    reveal(id) {
+      api.getPanel(id)?.api.setActive();
     },
     onChange: (listener) => void changeListeners.push(listener),
     onPanelClosed: (listener) => void closeListeners.push(listener),

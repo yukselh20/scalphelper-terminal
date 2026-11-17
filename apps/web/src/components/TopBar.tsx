@@ -1,8 +1,10 @@
 import { activeLayout, type Layout, type WorkspaceFile } from '@scalphelper/shared';
 import { useRef, useState } from 'react';
 import { useStore, type StoreApi } from 'zustand';
-import { exportFileName, exportText, readImport } from '../lib/exportImport';
+import { downloadText, exportFileName, exportText, readImport } from '../lib/exportImport';
+import { alertsStore } from '../stores/alertsStore';
 import type { TabsState } from '../stores/tabsStore';
+import { AlertBell } from './AlertBell';
 import { ConfirmDialog, PromptDialog } from './Dialogs';
 import { Menu } from './Menu';
 
@@ -16,8 +18,8 @@ type Asking =
   | { kind: 'importError'; name: string; error: string }
   | { kind: 'import'; name: string; file: WorkspaceFile };
 
-/** The app name, the layout switcher, "+ Panel", Export and Import. */
-export function TopBar({ store }: { store: StoreApi<TabsState> }) {
+/** The app name, the layout switcher, "+ Panel", Export, Import and the alert bell. */
+export function TopBar({ store, onOpenAlerts }: { store: StoreApi<TabsState>; onOpenAlerts?: () => void }) {
   const layouts = useStore(store, (s) => s.file.layouts);
   const active = useStore(store, (s) => activeLayout(s.file));
   const panels = active.state.panels;
@@ -42,10 +44,11 @@ export function TopBar({ store }: { store: StoreApi<TabsState> }) {
     { id: 'reference', label: 'Reference chart', disabled: references >= MAX_REFERENCE },
     { id: 'marketOverview', label: 'Market Overview', disabled: has('marketOverview') },
     { id: 'news', label: 'News', disabled: has('news') },
+    { id: 'alerts', label: 'Alerts', disabled: has('alerts') },
   ];
   const onPanel = (id: string) => {
     if (id === 'reference') actions().addReferencePanel();
-    else if (id === 'marketOverview' || id === 'news') actions().restorePanel(id);
+    else if (id === 'marketOverview' || id === 'news' || id === 'alerts') actions().restorePanel(id);
   };
 
   const layoutItems = [
@@ -61,15 +64,7 @@ export function TopBar({ store }: { store: StoreApi<TabsState> }) {
     else if (id === 'delete') ask({ kind: 'delete', layout: active });
   };
 
-  const exportFile = () => {
-    const blob = new Blob([exportText(actions().file)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = exportFileName(new Date());
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
+  const exportFile = () => downloadText(exportFileName(new Date()), exportText(actions().file));
 
   const importFile = async (picked: File | undefined) => {
     if (!picked) return;
@@ -89,6 +84,7 @@ export function TopBar({ store }: { store: StoreApi<TabsState> }) {
       <button type="button" className="menu-button" onClick={() => fileInputRef.current?.click()}>
         Import
       </button>
+      <AlertBell store={alertsStore} onOpen={onOpenAlerts} />
       <input
         ref={fileInputRef}
         type="file"

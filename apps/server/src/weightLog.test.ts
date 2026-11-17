@@ -35,6 +35,7 @@ describe('WeightLog', () => {
           { path: '/fapi/v1/openInterest', calls: 2, weight: 2 },
           { path: '/futures/data/openInterestHist', calls: 1, weight: 0 },
         ],
+        lanes: [],
       },
     ]);
     expect(log.take()).toEqual([]);
@@ -61,6 +62,20 @@ describe('WeightLog', () => {
     expect(minutes.map((m) => m.header)).toEqual([40, null]);
   });
 
+  it('counts weight and OI-history starts per budget lane, and prints them after the endpoints', () => {
+    const log = new WeightLog({ now: () => 0 });
+    log.noteLane('alerts', { budget: 'oiHist' });
+    log.noteLane('alerts', { budget: 'weight', weight: 2 });
+    log.noteLane('alerts', { budget: 'oiHist' });
+    log.noteLane('sweep', { budget: 'weight', weight: 1 });
+    const [minute] = log.take({ includeCurrent: true });
+    expect(minute!.lanes).toEqual([
+      { lane: 'alerts', weight: 2, oiHist: 2 },
+      { lane: 'sweep', weight: 1, oiHist: 0 },
+    ]);
+    expect(WeightLog.format(minute!)).toBe('Weight 00:00 UTC: header none, counted 0 |  | lanes: alerts 2 w + 2 oiHist, sweep 1 w + 0 oiHist');
+  });
+
   it('formats a minute as one line, heaviest endpoint first', () => {
     const line = WeightLog.format({
       minuteStartMs: Date.UTC(2026, 10, 17, 12, 3),
@@ -71,6 +86,7 @@ describe('WeightLog', () => {
         { path: '/fapi/v1/openInterest', calls: 1484, weight: 1484 },
         { path: '/fapi/v1/depth', calls: 2, weight: 40 },
       ],
+      lanes: [],
     });
     expect(line).toBe('Weight 12:03 UTC: header 1610, counted 1532 | /fapi/v1/openInterest 1484 (1484 calls), /fapi/v1/depth 40 (2 calls), /fapi/v1/klines 8 (4 calls)');
   });

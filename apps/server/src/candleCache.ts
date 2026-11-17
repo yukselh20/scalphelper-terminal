@@ -107,6 +107,10 @@ export class CandleCache {
   private preload = new Set<string>();
   /** Chart symbols that only reference panels show. */
   private reference = new Set<string>();
+  /** Pairs the alert checks keep live, by owner; pinned like chart pairs, after them under the hard cap. */
+  private readonly extraOwners = new Map<string, Pair[]>();
+  private extra = new Set<string>();
+  private lastPins: { charts: Pair[]; preload: Pair[]; reference: string[] } = { charts: [], preload: [], reference: [] };
   private readonly now: () => number;
   private readonly maxLive: number;
   private readonly hardCap: number;
@@ -141,20 +145,48 @@ export class CandleCache {
    * `reference`: chart symbols only reference panels show, whose OI refreshes in that lane.
    */
   setPinned(charts: Pair[], preload: Pair[], reference: string[] = []): void {
+    this.lastPins = { charts, preload, reference };
+    this.applyPins();
+  }
+
+  /**
+   * Pairs an alert check keeps live (the setup short list, the tab coins), replacing that owner's
+   * earlier ones. Pinned like chart pairs and merged with the last `setPinned`; the hard cap counts
+   * the windows' chart pairs first, then these, then preload pairs. Not fetched here: the owner reads them.
+   */
+  setExtraPins(owner: 'setup' | 'tabs', pairs: Pair[]): void {
+    if (pairs.length === 0) this.extraOwners.delete(owner);
+    else this.extraOwners.set(owner, pairs);
+    this.applyPins();
+  }
+
+  private applyPins(): void {
+    const { charts, preload, reference } = this.lastPins;
     this.charts = new Set(charts.map((p) => keyOf(p.symbol, p.interval)));
     this.reference = new Set(reference);
-    const room = Math.max(0, this.hardCap - this.charts.size);
+    const extras: Pair[] = [];
+    const extra = new Set<string>();
+    for (const p of [...this.extraOwners.values()].flat()) {
+      const key = keyOf(p.symbol, p.interval);
+      if (this.charts.has(key) || extra.has(key)) continue;
+      if (this.charts.size + extra.size >= this.hardCap) break;
+      extra.add(key);
+      extras.push(p);
+    }
+    this.extra = extra;
+    const room = Math.max(0, this.hardCap - this.charts.size - this.extra.size);
     const accepted: Pair[] = [];
     const seen = new Set<string>();
     for (const p of preload) {
       const key = keyOf(p.symbol, p.interval);
-      if (this.charts.has(key) || seen.has(key)) continue;
+      if (this.charts.has(key) || this.extra.has(key) || seen.has(key)) continue;
       if (accepted.length >= room) break;
       seen.add(key);
       accepted.push(p);
     }
     this.preload = seen;
     for (const p of charts) this.ensure(p.symbol, p.interval);
+    for (const p of extras) this.ensure(p.symbol, p.interval);
     for (const p of accepted) {
       const fresh = !this.entries.has(keyOf(p.symbol, p.interval));
       const entry = this.ensure(p.symbol, p.interval);
@@ -294,7 +326,7 @@ export class CandleCache {
   }
 
   private isPinned(key: string): boolean {
-    return this.charts.has(key) || this.preload.has(key);
+    return this.charts.has(key) || this.extra.has(key) || this.preload.has(key);
   }
 
   private ensure(symbol: string, interval: TimeframeId): Entry {

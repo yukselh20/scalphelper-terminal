@@ -1,3 +1,5 @@
+import type { AlertEntry, AlertRule, AlertStatus } from '@scalphelper/shared';
+
 const OFFLINE = 'Backend offline';
 
 /** An error answer from our backend. `retryInMs` is set when the backend says when to try again. */
@@ -72,3 +74,52 @@ export async function apiSend(method: 'GET' | 'PUT', path: string, body?: string
     return { status: res.status, body: null };
   }
 }
+
+/**
+ * Sends JSON (or nothing) and returns the parsed answer; an error answer throws ApiError with the
+ * backend's message, so a form can show it as it is.
+ */
+export async function apiJson<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, body === undefined ? { method } : { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  } catch {
+    throw new Error(OFFLINE);
+  }
+  const text = await res.text();
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // handled below
+  }
+  if (!res.ok) {
+    if (parsed && typeof parsed === 'object' && 'error' in parsed) throw new ApiError(String((parsed as { error: unknown }).error), res.status);
+    if (res.status >= 500) throw new Error(OFFLINE);
+    throw new Error(`The backend answered with an unexpected error (${res.status})`);
+  }
+  return parsed as T;
+}
+
+// ---- alerts ----
+
+export interface AlertsReply {
+  rev: number;
+  rules: AlertRule[];
+  status: AlertStatus[];
+  /** Problems the server wants shown (an unreadable alerts file, history not saved). */
+  notices: string[];
+}
+export interface ImportReply {
+  added: string[];
+  replaced: string[];
+  refused: { id?: string; error: string }[];
+}
+
+export const getAlerts = () => apiJson<AlertsReply>('GET', '/api/v1/alerts');
+export const createAlert = (rule: unknown) => apiJson<AlertRule>('POST', '/api/v1/alerts', rule);
+export const updateAlert = (id: string, rule: unknown) => apiJson<AlertRule>('PUT', `/api/v1/alerts/${encodeURIComponent(id)}`, rule);
+export const deleteAlert = (id: string) => apiJson<unknown>('DELETE', `/api/v1/alerts/${encodeURIComponent(id)}`);
+export const importAlerts = (file: unknown) => apiJson<ImportReply>('POST', '/api/v1/alerts/import', file);
+export const getAlertHistory = (before?: number) => apiJson<AlertEntry[]>('GET', `/api/v1/alerts/history${before === undefined ? '' : `?before=${before}`}`);
+export const ackAlerts = (seq: number) => apiJson<unknown>('POST', '/api/v1/alerts/ack', { seq }).then(() => {});

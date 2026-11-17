@@ -214,6 +214,22 @@ describe('OiPoller.backfill', () => {
   });
 });
 
+describe('OiPoller.onSweep', () => {
+  it('tells listeners after each sweep and each fast poll', async () => {
+    const { poller } = setup(['AUSDT_PERP'], () => ({ openInterest: '1' }));
+    let calls = 0;
+    poller.onSweep(() => calls++);
+    await poller.sweepOnce();
+    expect(calls).toBe(1);
+    poller.setFast(['AUSDT_PERP']);
+    await poller.pollFast();
+    expect(calls).toBe(2);
+    poller.setFast([]);
+    await poller.pollFast();
+    expect(calls).toBe(2);
+  });
+});
+
 describe('OiPoller.pollFast', () => {
   it('polls every fast symbol, updates the store and notifies the listener', async () => {
     const { poller, store, calls, clock } = setup(['AUSDT_PERP', 'BUSDT_PERP', 'CUSDT_PERP'], () => ({ openInterest: '42' }));

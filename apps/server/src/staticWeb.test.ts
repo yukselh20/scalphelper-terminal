@@ -45,6 +45,7 @@ function setup(webDir: string | undefined) {
     workspace: { get: () => ({}) as never, put: () => ({ status: 500, error: 'not used' }) },
     ratios: { series: async () => ({ data: [], cache: 'miss', upstreamMs: 0 }) },
     funding: { samples: () => [] },
+    alerts: { store: { onChange: () => {} } as never, history: {} as never, status: () => [], ctx: () => ({ symbols: new Set(), lists: new Set() }) },
     depth: { setCoins: () => {}, onReading: () => {} },
     spot: { setCoins: () => {}, onPrice: () => {}, current: () => undefined },
     fundamentals: { table: () => [], want: () => {}, onRecord: () => {} },

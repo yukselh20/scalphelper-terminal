@@ -59,6 +59,17 @@ describe('BinanceStream', () => {
     expect(setup().socket.started).toBe(true);
   });
 
+  it('tickerAgeMs: since the last ticker frame; Infinity before the first', () => {
+    const { socket, stream } = setup();
+    socket.connect();
+    expect(stream.tickerAgeMs()).toBe(Infinity);
+    socket.emit('message', fixture('ws.ticker.json'));
+    expect(stream.tickerAgeMs()).toBe(0);
+    vi.advanceTimersByTime(11_000);
+    socket.emit('message', fixture('ws.markPrice.json'));
+    expect(stream.tickerAgeMs()).toBe(11_000);
+  });
+
   it('feeds ticker and mark price frames into the store', () => {
     const { socket, store } = setup();
     socket.connect();

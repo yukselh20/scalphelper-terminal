@@ -1,3 +1,4 @@
+import type { AlertEntry } from './alerts';
 import type { DepthReading, Fundamentals } from './overview';
 import type { TimeframeId } from './timeframes';
 
@@ -71,7 +72,13 @@ export type ServerMsg =
   /** On change for the window's overview coin, in the futures contract's units; null = no spot market. */
   | { type: 'spot'; symbol: string; price: number | null }
   /** One CoinGecko record, sent to every window when it changes outside the table refresh. */
-  | { type: 'fundamentals'; record: Fundamentals };
+  | { type: 'fundamentals'; record: Fundamentals }
+  /** New alerts of one check and rule: only these give a toast, sound and notification. */
+  | { type: 'alertFired'; entries: AlertEntry[]; groupTitle?: string }
+  /** Once on connect: entries fired while no window was connected and not yet acknowledged. */
+  | { type: 'alertMissed'; count: number; entries: AlertEntry[] }
+  /** The rule list changed; windows re-read it. */
+  | { type: 'alertRules'; rev: number };
 
 export interface ChartPair {
   symbol: string;

@@ -1,4 +1,4 @@
-import { findDivergences, type DivergenceOpts } from '../../indicators/divergence';
+import { divergenceState, type DivergenceOpts } from '../../indicators/divergence';
 import type { Series } from '../../indicators/math';
 import { rsiOf } from '../../indicators/rsi';
 import { stochK } from '../../indicators/stochrsi';
@@ -10,7 +10,7 @@ import type { CheckDef } from '../types';
 import { ALL_TIMEFRAMES } from './trend';
 
 /** Closed bars a divergence row needs: the oscillator's warm-up plus room for two pivots. */
-const MIN_CLOSED = 60;
+export const MIN_CLOSED = 60;
 
 function inputs(low: number, high: number): InputSpec[] {
   return [
@@ -26,7 +26,7 @@ function inputs(low: number, high: number): InputSpec[] {
   ];
 }
 
-const ago = (bars: number) => (bars === 0 ? 'this bar' : bars === 1 ? '1 bar ago' : `${bars} bars ago`);
+export const ago = (bars: number) => (bars === 0 ? 'this bar' : bars === 1 ? '1 bar ago' : `${bars} bars ago`);
 
 /**
  * The newest regular divergence on the row's timeframe, if it was confirmed within `fresh` bars and
@@ -62,17 +62,11 @@ function divergenceRow(id: string, name: string, short: string, low: number, hig
       if (right !== 2) suffix += ` · confirm ${right}`;
       if (zone) suffix += ` · zone ${params.low}/${params.high}`;
 
-      const newest = findDivergences(candles, oscOf(candles), opts).at(-1);
-      const lastClosed = candles.length - 2;
-      if (newest) {
-        const age = lastClosed - newest.confirmedAt;
-        const bull = newest.kind === 'bull';
-        const after = candles.slice(newest.b.i + 1, lastClosed + 1);
-        const broken = after.some((c) => (bull ? c.c < newest.b.price : c.c > newest.b.price));
-        if (age < fresh && !broken) return { lean: bull ? 'long' : 'short', text: `${bull ? 'bullish' : 'bearish'} · confirmed ${ago(age)}${suffix}` };
-        if (age < fresh) return { lean: 'neutral', text: `${bull ? 'bullish' : 'bearish'} cancelled · a close ${bull ? 'below' : 'above'} its pivot${suffix}` };
-      }
-      return { lean: 'neutral', text: `none in the last ${fresh} bars${suffix}` };
+      const state = divergenceState(candles, oscOf(candles), opts, fresh);
+      if (state.status === 'none' || !state.div) return { lean: 'neutral', text: `none in the last ${fresh} bars${suffix}` };
+      const bull = state.div.kind === 'bull';
+      if (state.status === 'fresh') return { lean: bull ? 'long' : 'short', text: `${bull ? 'bullish' : 'bearish'} · confirmed ${ago(state.age!)}${suffix}` };
+      return { lean: 'neutral', text: `${bull ? 'bullish' : 'bearish'} cancelled · a close ${bull ? 'below' : 'above'} its pivot${suffix}` };
     },
   };
 }

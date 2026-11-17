@@ -1,6 +1,7 @@
 import websocket from '@fastify/websocket';
 import {
   isTimeframeId,
+  type AlertStatus,
   type BinanceStatus,
   type Candle,
   type ChartPair,
@@ -25,6 +26,9 @@ import type { KlineUpdate } from './feeds';
 import { makeOriginCheck, type RequestFacts } from './originCheck';
 import { serveWeb } from './staticWeb';
 import type { MarketStore } from './store';
+import type { Delivery } from './alertEngine';
+import type { AlertHistory } from './alertHistory';
+import type { AlertStore, Ctx } from './alertStore';
 import type { PutResult } from './workspaceStore';
 
 export interface ApiDeps {
@@ -55,6 +59,14 @@ export interface ApiDeps {
   funding: { samples(id: string): FundingSample[] };
   /** The saved workspace (workspaceStore). */
   workspace: { get(): WorkspaceFile; put(raw: unknown): PutResult };
+  /** Alert rules, history and the checkers' live status. */
+  alerts: {
+    store: Pick<AlertStore, 'rules' | 'rev' | 'create' | 'replace' | 'remove' | 'importRules' | 'ackSeq' | 'ack' | 'onChange' | 'loadProblem'>;
+    history: Pick<AlertHistory, 'page' | 'missed' | 'writeError'>;
+    status(): AlertStatus[];
+    /** Listed symbols and the workspace's list ids, for validating a rule. */
+    ctx(): Ctx;
+  };
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
   flushMs?: number;
   /**
@@ -68,11 +80,16 @@ export interface ApiDeps {
   webDir?: string;
 }
 
-export type App = FastifyInstance & { flush(): void };
+/** `delivery`: hands fired alerts to the open windows (the alert checkers call it). */
+export type App = FastifyInstance & { flush(): void; delivery: Delivery };
 
 const MAX_CANDLES = 1500;
 /** Largest workspace PUT body. */
 const WORKSPACE_BODY_LIMIT = 1_048_576;
+/** Largest alert rule body, and alerts import file. */
+const ALERT_BODY_LIMIT = 65_536;
+const ALERT_IMPORT_LIMIT = 1_048_576;
+const HISTORY_PAGE = 100;
 /** Per-client caps on a `view` message. */
 export const VIEW_CAPS = { charts: 32, fast: 4, preload: 200 };
 /** Overview coins served at once across all windows (depth book, spot, website). */
@@ -208,6 +225,11 @@ export function buildApp(deps: ApiDeps): App {
   deps.depth.onReading((id, reading) => broadcast({ type: 'depth', symbol: id, ...reading }, (v) => v?.overview === id));
   deps.spot.onPrice((id, price) => broadcast({ type: 'spot', symbol: id, price }, (v) => v?.overview === id));
   deps.fundamentals.onRecord((record) => broadcast({ type: 'fundamentals', record }));
+  deps.alerts.store.onChange((rev) => broadcast({ type: 'alertRules', rev }));
+  const delivery: Delivery = {
+    connected: () => [...clients.keys()].some((socket) => socket.readyState === socket.OPEN),
+    deliver: (entries, groupTitle) => broadcast({ type: 'alertFired', entries, ...(groupTitle ? { groupTitle } : {}) }),
+  };
 
   const flush = () => {
     const removed = deps.store.takeRemoved();
@@ -342,6 +364,47 @@ export function buildApp(deps: ApiDeps): App {
     }
   });
 
+  // ---- alerts ----
+  const alertRoute = (bodyLimit: number) => ({
+    bodyLimit,
+    preValidation: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!isJson(request)) await reply.code(415).send({ error: 'Alerts must be sent as application/json' });
+    },
+  });
+  const ruleAnswer = (reply: FastifyReply, result: ReturnType<ApiDeps['alerts']['store']['create']>) =>
+    result.status === 200 ? result.rule : reply.code(result.status).send({ error: result.error });
+  app.get('/api/v1/alerts', async () => {
+    const { store, history } = deps.alerts;
+    const notices = [store.loadProblem(), history.writeError()].filter((n): n is string => n !== null);
+    return { rev: store.rev(), rules: store.rules(), status: deps.alerts.status(), notices };
+  });
+  app.post('/api/v1/alerts', alertRoute(ALERT_BODY_LIMIT), async (request, reply) => ruleAnswer(reply, deps.alerts.store.create(request.body, deps.alerts.ctx())));
+  app.put('/api/v1/alerts/:id', alertRoute(ALERT_BODY_LIMIT), async (request, reply) => {
+    const { id } = request.params as { id: string };
+    return ruleAnswer(reply, deps.alerts.store.replace(id, request.body, deps.alerts.ctx()));
+  });
+  app.delete('/api/v1/alerts/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const status = deps.alerts.store.remove(id);
+    if (status === 200) return {};
+    return reply.code(status).send({ error: status === 400 ? 'The setup rules cannot be deleted; switch them off instead' : 'No such alert' });
+  });
+  app.post('/api/v1/alerts/import', alertRoute(ALERT_IMPORT_LIMIT), async (request) => deps.alerts.store.importRules(request.body, deps.alerts.ctx()));
+  app.get('/api/v1/alerts/history', async (request, reply) => {
+    const q = request.query as { before?: string; limit?: string };
+    const before = q.before === undefined ? undefined : Number(q.before);
+    const limit = q.limit === undefined ? HISTORY_PAGE : Number(q.limit);
+    if (before !== undefined && !Number.isInteger(before)) return bad(reply, 'before: a whole number');
+    if (!Number.isInteger(limit) || limit < 1 || limit > HISTORY_PAGE) return bad(reply, `limit: 1 to ${HISTORY_PAGE}`);
+    return deps.alerts.history.page(before, limit);
+  });
+  app.post('/api/v1/alerts/ack', alertRoute(ALERT_BODY_LIMIT), async (request, reply) => {
+    const seq = (request.body as { seq?: unknown } | null)?.seq;
+    if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0) return bad(reply, 'seq: a whole number');
+    deps.alerts.store.ack(seq);
+    return { ackSeq: deps.alerts.store.ackSeq() };
+  });
+
   void app.register(async (instance) => {
     await instance.register(websocket);
     // No URL test here on purpose: this hook only runs for routes of this plugin instance (just /ws),
@@ -356,6 +419,9 @@ export function buildApp(deps: ApiDeps): App {
       clients.set(socket, null);
       send(socket, { type: 'status', binance: deps.stream.status() });
       send(socket, { type: 'watchlist', snapshot: true, rows: deps.store.snapshot() });
+      // What fired while no window was open; a reconnect gets this, never old alerts as alertFired.
+      const missed = deps.alerts.history.missed(deps.alerts.store.ackSeq());
+      send(socket, { type: 'alertMissed', count: missed.length, entries: missed });
 
       socket.on('message', (raw) => {
         let message: any;
@@ -396,5 +462,5 @@ export function buildApp(deps: ApiDeps): App {
     for (const socket of clients.keys()) socket.terminate();
   });
 
-  return Object.assign(app, { flush }) as App;
+  return Object.assign(app, { flush, delivery }) as App;
 }

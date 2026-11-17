@@ -15,6 +15,7 @@ const fake = vi.hoisted(() => ({
   applied: [] as unknown[],
   added: [] as unknown[],
   removed: [] as string[],
+  revealed: [] as string[],
   changeListeners: [] as (() => void)[],
   closeListeners: [] as ((id: string) => void)[],
   panels: [] as { id: string; title: string; closable: boolean }[],
@@ -48,6 +49,7 @@ vi.mock('../lib/dockPort', async () => {
           fake.removed.push(id);
           fake.ids = fake.ids.filter((x) => x !== id);
         },
+        reveal: (id) => void fake.revealed.push(id),
         onChange: (l) => void fake.changeListeners.push(l),
         onPanelClosed: (l) => void fake.closeListeners.push(l),
       };
@@ -60,7 +62,7 @@ vi.mock('../lib/dockPort', async () => {
 });
 
 beforeEach(() => {
-  Object.assign(fake, { ids: [], fromJSONResult: true, idsAfterFromJSON: null, calls: [], applied: [], added: [], removed: [], changeListeners: [], closeListeners: [], panels: [] });
+  Object.assign(fake, { ids: [], fromJSONResult: true, idsAfterFromJSON: null, calls: [], applied: [], added: [], removed: [], revealed: [], changeListeners: [], closeListeners: [], panels: [] });
 });
 afterEach(cleanup);
 
@@ -92,6 +94,14 @@ describe('DockFrame', () => {
     fake.idsAfterFromJSON = panelIds;
     setup(withDock(file, { grid: 'mine' }));
     expect(fake.calls).toEqual(['fromJSON {"grid":"mine"}']);
+  });
+
+  it('restores a saved arrangement that lacks only the Alerts panel, and adds that within Market Overview', () => {
+    const file = defaultWorkspaceFile(ids());
+    fake.idsAfterFromJSON = activeLayout(file).state.panels.map((p) => p.id).filter((id) => id !== 'alerts');
+    setup(withDock(file, { grid: 'before alerts' }));
+    expect(fake.calls).toEqual(['fromJSON {"grid":"before alerts"}']);
+    expect(fake.added).toEqual([{ id: 'alerts', beside: { panel: 'marketOverview', direction: 'within' } }]);
   });
 
   it('falls back to the default when the library refuses the saved arrangement, keeping tabs and lists', () => {
@@ -145,6 +155,24 @@ describe('DockFrame', () => {
     expect(fake.added).toEqual([{ id: 'coinTabs' }]);
   });
 
+  it('brings a panel to the front each time the reveal request changes, after adding it if it was closed', () => {
+    const onChange = vi.fn();
+    const store = createTabsStore({ onChange });
+    store.getState().hydrate(defaultWorkspaceFile(ids()));
+    const frame = (seq: number) => <DockFrame store={store} renderPanel={(panel) => <p>{panel.kind} content</p>} reveal={{ panelId: 'alerts', seq }} />;
+    const { rerender } = render(frame(0));
+    fake.revealed = [];
+    act(() => store.getState().closePanel('alerts'));
+    act(() => {
+      store.getState().restorePanel('alerts');
+      rerender(frame(1));
+    });
+    expect(fake.added.at(-1)).toEqual({ id: 'alerts', beside: { panel: 'marketOverview', direction: 'within' } });
+    expect(fake.revealed).toEqual(['alerts']);
+    rerender(frame(2));
+    expect(fake.revealed).toEqual(['alerts', 'alerts']);
+  });
+
   it('gives each panel its title and closability, and renders its content', () => {
     setup(defaultWorkspaceFile(ids()));
     expect(fake.panels.map((p) => [p.title, p.closable])).toEqual([
@@ -153,6 +181,7 @@ describe('DockFrame', () => {
       ['Market Overview', true],
       ['News', true],
       ['Reference', true],
+      ['Alerts', true],
     ]);
     expect(screen.getByText('coinTabs content')).toBeTruthy();
   });

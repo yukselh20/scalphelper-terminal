@@ -39,6 +39,8 @@ export class BinanceStream {
   private lastControlAt = -Infinity;
   private controlTimer: NodeJS.Timeout | null = null;
   private everOpened = false;
+  /** When the last all-market ticker frame arrived; alerts pause when it is too old. */
+  private lastTickerAt = -Infinity;
   /** The connection came back and the reconnect listeners have not been told yet. */
   private reconnectPending = false;
   private readonly reconnectListeners: Array<() => void> = [];
@@ -150,11 +152,17 @@ export class BinanceStream {
     for (const listener of this.reconnectListeners) listener();
   }
 
+  /** Milliseconds since the last ticker frame; Infinity before the first. */
+  tickerAgeMs(): number {
+    return Date.now() - this.lastTickerAt;
+  }
+
   private handle(message: any): void {
     if (!message || typeof message.stream !== 'string') return;
     const { stream, data } = message;
     const { store } = this.deps;
     if (stream === '!ticker@arr') {
+      this.lastTickerAt = Date.now();
       for (const u of parseTickerArr(data)) store.applyTicker(u.id, u);
     } else if (stream.startsWith('!markPrice@arr')) {
       for (const u of parseMarkArr(data)) store.applyMark(u.id, u);

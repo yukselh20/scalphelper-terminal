@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIVERGENCE_DEFAULTS, findDivergences, type DivergenceOpts } from './divergence';
+import { DIVERGENCE_DEFAULTS, divKey, divergenceState, findDivergences, type DivergenceOpts } from './divergence';
 import { rsiOf } from './rsi';
 import { bars, flat, randomWalk } from './testSeries';
 
@@ -150,5 +150,55 @@ describe('findDivergences', () => {
       previous = next;
     }
     expect(previous.length).toBeGreaterThan(3);
+  });
+});
+
+describe('divergenceState', () => {
+  it('fresh while younger than `fresh` closed bars, then none', () => {
+    // Confirmed at bar 20; with 30 bars the last closed one is 28, so it is 8 bars old.
+    const { candles, osc } = twoLows(90, 85, { 8: 25, 18: 35 });
+    const state = divergenceState(candles, osc, OPTS, 12);
+    expect(state).toMatchObject({ status: 'fresh', age: 8 });
+    expect(state.div?.kind).toBe('bull');
+    expect(divergenceState(candles, osc, OPTS, 8)).toEqual({ status: 'none' });
+  });
+
+  it('cancelled by a later close below a hidden bullish pivot', () => {
+    const { candles, osc } = twoLows(90, 95, { 8: 35, 18: 25 });
+    expect(divergenceState(candles, osc, { ...OPTS, hidden: true }, 12).status).toBe('fresh');
+    // Bar 25 closes at 94.5, below the second pivot's low of 95; its own low pairs with nothing.
+    candles[25] = { ...candles[25]!, o: 94.5, h: 95, l: 94, c: 94.5 };
+    osc[24] = 20;
+    osc[25] = 20;
+    osc[26] = 20;
+    const state = divergenceState(candles, osc, { ...OPTS, hidden: true }, 12);
+    expect(state).toMatchObject({ status: 'cancelled', div: { kind: 'hiddenBull' } });
+  });
+
+  it('`kinds` picks an older bull over a newer bear', () => {
+    const lows = flat(N, 100, { 8: 90, 18: 85 });
+    const highs = lows.map((l) => l + 1);
+    highs[15] = 110;
+    highs[25] = 115;
+    const candles = bars(lows, highs);
+    const osc: (number | null)[] = flat(N, 50, { 8: 25, 18: 35, 15: 75, 25: 65 });
+    expect(divergenceState(candles, osc, OPTS, 12).div?.kind).toBe('bear');
+    const bull = divergenceState(candles, osc, OPTS, 12, ['bull']);
+    expect(bull).toMatchObject({ status: 'fresh', age: 8, div: { kind: 'bull' } });
+  });
+
+  it('none when nothing is found', () => {
+    expect(divergenceState(bars(flat(N, 100)), flat(N, 50), OPTS, 12)).toEqual({ status: 'none' });
+  });
+});
+
+describe('divKey', () => {
+  it('names the kind and the open times of both pivots, stable when a forming bar is added', () => {
+    const { candles, osc } = twoLows(90, 85, { 8: 25, 18: 35 });
+    const div = findDivergences(candles, osc, OPTS)[0]!;
+    expect(divKey(div, candles)).toBe(`bull:${8 * 3600}:${18 * 3600}`);
+    const more = [...candles, { ...candles[0]!, t: 30 * 3600 }];
+    const again = findDivergences(more, [...osc, 50], OPTS)[0]!;
+    expect(divKey(again, more)).toBe(divKey(div, candles));
   });
 });

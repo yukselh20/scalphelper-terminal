@@ -1,7 +1,7 @@
 import { formatValue, type AxisFormat } from '@scalphelper/shared';
 import type { BarPrice } from 'lightweight-charts';
 import { describe, expect, it, vi } from 'vitest';
-import { markDiff, placeLabels, syncCrosshair, toPriceFormat } from './lwcPort';
+import { markDiff, placeLabels, priceLineDiff, syncCrosshair, toPriceFormat } from './lwcPort';
 import type { MarkShape, Point } from './paneEngine';
 
 describe('toPriceFormat', () => {
@@ -113,5 +113,13 @@ describe('placeLabels', () => {
     expect(top!.y).toBe(LINE);
     const [bottom] = placeLabels([bull('RSI', H - 2)], H, LINE);
     expect(bottom!.y).toBe(H - LINE);
+  });
+});
+
+describe('priceLineDiff', () => {
+  const line = (id: string, price = 1, label = `alert ${price}`) => ({ id, price, label });
+  it('creates new lines, moves or relabels changed ones, removes missing ones and leaves the rest', () => {
+    expect(priceLineDiff([line('a'), line('b'), line('c')], [line('b'), line('c', 2), line('d')])).toEqual({ add: [line('d')], change: [line('c', 2)], remove: ['a'] });
+    expect(priceLineDiff([line('a')], [line('a')])).toEqual({ add: [], change: [], remove: [] });
   });
 });

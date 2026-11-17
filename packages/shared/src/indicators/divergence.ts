@@ -105,6 +105,38 @@ export function findDivergences(candles: Candle[], osc: (number | null)[], opts:
   return out;
 }
 
+const BULLISH = new Set<DivergenceKind>(['bull', 'hiddenBull']);
+
+/**
+ * The newest divergence of `kinds` (all when absent), judged at the last closed bar (the last
+ * candle is forming): fresh when confirmed fewer than `fresh` bars ago and no later close went
+ * beyond its second pivot (below it for the bullish kinds, above for the bearish), cancelled when
+ * such a close happened, none when there is no divergence that young.
+ */
+export function divergenceState(
+  candles: Candle[],
+  osc: (number | null)[],
+  opts: DivergenceOpts,
+  fresh: number,
+  kinds?: DivergenceKind[],
+): { status: 'fresh' | 'cancelled' | 'none'; div?: Divergence; age?: number } {
+  const newest = findDivergences(candles, osc, opts)
+    .filter((d) => !kinds || kinds.includes(d.kind))
+    .at(-1);
+  if (!newest) return { status: 'none' };
+  const lastClosed = candles.length - 2;
+  const age = lastClosed - newest.confirmedAt;
+  if (age >= fresh) return { status: 'none' };
+  const bull = BULLISH.has(newest.kind);
+  const broken = candles.slice(newest.b.i + 1, lastClosed + 1).some((c) => (bull ? c.c < newest.b.price : c.c > newest.b.price));
+  return { status: broken ? 'cancelled' : 'fresh', div: newest, age };
+}
+
+/** A divergence's identity: its kind and the open times of its two price pivots. */
+export function divKey(div: Divergence, candles: Candle[]): string {
+  return `${div.kind}:${candles[div.a.i]!.t}:${candles[div.b.i]!.t}`;
+}
+
 /** The nine divergence inputs shared by RSI and Stoch RSI; `low` / `high` are the extreme-zone defaults. */
 export function divergenceInputs(low: number, high: number): InputSpec[] {
   const common = { group: 'Divergence', inLabel: false } as const;

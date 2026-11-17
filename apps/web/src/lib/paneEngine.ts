@@ -6,6 +6,7 @@ import {
   formatValue,
   getIndicator,
   paramsLabel,
+  type AlertRule,
   type AxisFormat,
   type Candle,
   type CoinFormat,
@@ -14,6 +15,7 @@ import {
   type Mark,
   type OiPoint,
 } from '@scalphelper/shared';
+import { linesFor, type AlertLine } from './alertLines';
 
 /** One point of a series. A point with only `time` is a gap. */
 export interface Point {
@@ -65,6 +67,12 @@ export interface ChartPort {
    * series removes its marks too.
    */
   setMarks(series: SeriesPort, owner: string, marks: MarkShape[]): void;
+  /** Replaces the price alert lines on `series` (dashed, with an axis label); [] clears them. */
+  setAlertLines(series: SeriesPort, lines: AlertLine[]): void;
+  /** The candle series' price at `y`, px from the top of the price pane. */
+  priceAt(y: number): number | null;
+  /** Where `price` is on the price pane, px from its top. */
+  yOf(price: number): number | null;
 }
 
 export interface LegendRow {
@@ -115,6 +123,13 @@ export class PaneEngine {
   private oi = new Map<number, number>();
   /** Bar whose OI came from the live poll (or was carried into a new bar): history must not replace it. */
   private liveOiTime: number | null = null;
+  /** The coin whose price alerts are drawn: the one whose bars are shown. */
+  private alertSymbol: string | null = null;
+  private alertRules: AlertRule[] = [];
+  /** Lines being dragged, at their dragged price. */
+  private alertPreviews = new Map<string, number>();
+  private alertsDrawn: AlertLine[] = [];
+  private alertKey = '';
 
   constructor(private readonly port: ChartPort) {
     this.candleSeries = port.addSeries('candles', 0, {});
@@ -125,6 +140,57 @@ export class PaneEngine {
   setCoin(coin: CoinFormat): void {
     this.coin = coin;
     this.applyFormats();
+    this.drawAlerts();
+  }
+
+  /** Every rule; the shown coin's enabled price rules are drawn. A fired one-shot is off, so its line goes. */
+  setAlertRules(rules: AlertRule[]): void {
+    this.alertRules = rules;
+    this.drawAlerts();
+  }
+
+  /** The coin whose bars the pane now shows. */
+  showAlertsFor(symbolId: string): void {
+    this.alertSymbol = symbolId;
+    this.alertPreviews.clear();
+    this.drawAlerts();
+  }
+
+  /** Draws a line at a dragged price; null puts it back at its rule's level. */
+  previewAlert(id: string, price: number | null): void {
+    if (price === null) this.alertPreviews.delete(id);
+    else this.alertPreviews.set(id, price);
+    this.drawAlerts();
+  }
+
+  /** The alert lines as drawn now. */
+  alertLines(): AlertLine[] {
+    return this.alertsDrawn;
+  }
+
+  priceFormat(): AxisFormat {
+    return axisFormat('price', this.coin);
+  }
+
+  /** Sends the lines to the chart when they changed. */
+  private drawAlerts(): void {
+    const format = this.priceFormat();
+    const lines =
+      this.alertSymbol === null
+        ? []
+        : linesFor(
+            this.alertSymbol,
+            this.alertRules.map((rule) => {
+              const dragged = this.alertPreviews.get(rule.id);
+              return dragged === undefined || rule.kind !== 'price' ? rule : { ...rule, params: { ...rule.params, level: dragged } };
+            }),
+            format,
+          );
+    const key = JSON.stringify(lines);
+    if (key === this.alertKey) return;
+    this.alertKey = key;
+    this.alertsDrawn = lines;
+    this.port.setAlertLines(this.candleSeries, lines);
   }
 
   /** The pane's indicator instances, in order. Series and sub-panes are rebuilt only when the structure changed. */

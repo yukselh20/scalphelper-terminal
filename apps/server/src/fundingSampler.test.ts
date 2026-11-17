@@ -37,6 +37,15 @@ describe('FundingSampler', () => {
     expect(sampler.samples('BUSDT_PERP')).toEqual([{ t: Date.UTC(2026, 10, 17, 12), rate: -0.02 }]);
   });
 
+  it('tells listeners after each sample', () => {
+    const { sampler } = setup();
+    let calls = 0;
+    sampler.onSample(() => calls++);
+    sampler.sample();
+    sampler.sample();
+    expect(calls).toBe(2);
+  });
+
   it('keeps one sample when called twice in the same minute', () => {
     const { sampler, state, mark } = setup();
     mark('AUSDT_PERP', 0.01);

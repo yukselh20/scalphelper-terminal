@@ -1,5 +1,8 @@
-import { activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { alertDelivery, alertsActions, ackAlerts, openAlertCoin } from './alertsPage';
+import { BEAT_MS } from './lib/alertDelivery';
+import { AlertsPanel } from './components/AlertsPanel';
 import { ChecklistPanel } from './components/ChecklistPanel';
 import { CoinTabPanel } from './components/CoinTabPanel';
 import { DockFrame } from './components/DockFrame';
@@ -7,6 +10,7 @@ import { ListsPanel } from './components/ListsPanel';
 import { PlaceholderPanel } from './components/PlaceholderPanel';
 import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
+import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { api, apiSend } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
@@ -17,6 +21,7 @@ import { buildCoinPath } from './lib/route';
 import { buildView, hasOverviewPanel, listWindow } from './lib/view';
 import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
+import { alertsStore } from './stores/alertsStore';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
 import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
@@ -38,6 +43,28 @@ function refreshSymbolsIfNeeded(rows: ServerMsg & { type: 'watchlist' }): void {
   void loadReferenceData(() => {});
 }
 
+/**
+ * Sound is unlocked by the first press anywhere; the focused window delivers alerts, holding the
+ * lease with a beat every 3 s and handing it over when the page goes away.
+ */
+function installAlertListeners(): () => void {
+  const onPointer = () => {
+    if (!alertsStore.getState().soundUnlocked) void alertDelivery().unlockAudio();
+  };
+  const onFocus = () => alertDelivery().focusClaim();
+  const onHide = () => alertDelivery().release();
+  const beat = window.setInterval(() => alertDelivery().tick(), BEAT_MS);
+  window.addEventListener('pointerdown', onPointer, true);
+  window.addEventListener('focus', onFocus);
+  window.addEventListener('pagehide', onHide);
+  return () => {
+    window.clearInterval(beat);
+    window.removeEventListener('pointerdown', onPointer, true);
+    window.removeEventListener('focus', onFocus);
+    window.removeEventListener('pagehide', onHide);
+  };
+}
+
 function handleMessage(message: ServerMsg): void {
   switch (message.type) {
     case 'watchlist':
@@ -55,6 +82,17 @@ function handleMessage(message: ServerMsg): void {
     case 'spot':
     case 'fundamentals':
       useOverviewStore.getState().onMessage(message);
+      break;
+    case 'alertFired':
+      alertsStore.getState().onFired(message);
+      alertDelivery().deliver(message.entries, message.groupTitle);
+      break;
+    case 'alertMissed':
+      // Shown as a count and in the history: no toast, sound or notification for old alerts.
+      alertsStore.getState().onMissed(message);
+      break;
+    case 'alertRules':
+      alertsStore.getState().onRules(message.rev).catch(() => {});
       break;
     case 'error':
       console.warn('Backend rejected a message:', message.message);
@@ -168,6 +206,12 @@ function Trading() {
   const overview = useOverviewStore((s) => s.overviewId);
   // The overview coin is served (depth book, spot polling, website) only while the panel is in the layout.
   const overviewOpen = useTabsStore((s) => hasOverviewPanel(activeLayout(s.file).state.panels));
+  const [reveal, setReveal] = useState<{ panelId: string; seq: number } | undefined>(undefined);
+  // The bell opens the Alerts panel: back into the layout if it was closed, and to the front of its group.
+  const openAlerts = useCallback(() => {
+    tabsStore.getState().restorePanel('alerts');
+    setReveal((r) => ({ panelId: PANEL_IDS.alerts, seq: (r?.seq ?? 0) + 1 }));
+  }, []);
 
   useEffect(() => {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -179,10 +223,13 @@ function Trading() {
         if (up) {
           workspaceSync.online();
           void loadReferenceData(() => backend.resend());
+          alertsStore.getState().refresh().catch(() => {});
         }
       },
     });
     backendRef.current = backend;
+    alertDelivery();
+    const removeAlertListeners = installAlertListeners();
     const { workspace: ws, recentTabIds: recent, file } = tabsStore.getState();
     backend.view(
       buildView({
@@ -219,6 +266,7 @@ function Trading() {
       clearInterval(healthTimer);
       if (fundamentalsTimer) clearTimeout(fundamentalsTimer);
       window.removeEventListener('popstate', onPopState);
+      removeAlertListeners();
       backend.close();
       backendRef.current = null;
     };
@@ -261,6 +309,8 @@ function Trading() {
           return <ChecklistPanel />;
         case 'news':
           return <PlaceholderPanel text="News arrives in a later milestone" />;
+        case 'alerts':
+          return <AlertsPanel store={alertsStore} tabs={tabsStore} actions={alertsActions} />;
       }
     },
     [epoch, crosshair, coin, stepping, workspace.settings.marketFilter],
@@ -268,11 +318,12 @@ function Trading() {
 
   return (
     <div className={offline ? 'app offline' : 'app'}>
-      <TopBar store={tabsStore} />
+      <TopBar store={tabsStore} onOpenAlerts={openAlerts} />
       <main className="workspace">
-        <DockFrame store={tabsStore} renderPanel={renderPanel} />
+        <DockFrame store={tabsStore} renderPanel={renderPanel} reveal={reveal} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
+      <Toasts store={alertsStore} onOpen={openAlertCoin} onAck={ackAlerts} />
     </div>
   );
 }

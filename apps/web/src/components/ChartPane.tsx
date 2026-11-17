@@ -13,6 +13,8 @@ import {
   type TimeframeId,
 } from '@scalphelper/shared';
 import { useEffect, useRef, useState } from 'react';
+import { alertsActions } from '../alertsPage';
+import { createAlertGestures, type AlertGestures, type AlertMenuItem } from '../lib/alertLines';
 import { apiTimed } from '../lib/api';
 import { candleCloseMs } from '../lib/chartData';
 import { chartFeed } from '../lib/chartFeed';
@@ -21,6 +23,7 @@ import { createLwcPort, type LwcPort } from '../lib/lwcPort';
 import { createPaneData, type PaneData, type PaneState } from '../lib/paneData';
 import { PaneEngine, type LegendRow } from '../lib/paneEngine';
 import { switchTiming } from '../lib/switchTiming';
+import { alertsStore, useAlertsStore } from '../stores/alertsStore';
 import { useStatusStore } from '../stores/statusStore';
 import { tabsStore } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
@@ -59,7 +62,7 @@ const coinFormat = (info: SymbolInfo | undefined) => (info ? { priceDecimals: in
 export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, crosshair, lane = 'active', onPickSymbol }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const countdownRef = useRef<HTMLDivElement>(null);
-  const chartRef = useRef<{ lwc: LwcPort; engine: PaneEngine; data: PaneData } | null>(null);
+  const chartRef = useRef<{ lwc: LwcPort; engine: PaneEngine; data: PaneData; gestures: AlertGestures } | null>(null);
   const hoverRef = useRef<number | null>(null);
   const tfRef = useRef(tf);
   tfRef.current = tf;
@@ -70,6 +73,8 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [layout, setLayout] = useState<{ boxes: { top: number; height: number }[]; axisWidth: number }>({ boxes: [], axisWidth: 64 });
+  const [alertMenu, setAlertMenu] = useState<{ x: number; y: number; item: AlertMenuItem } | null>(null);
+  const alertRules = useAlertsStore((s) => s.rules);
 
   const symbolsLoaded = useWatchlistStore((s) => Object.keys(s.symbols).length > 0);
   const symbol = useWatchlistStore((s) => s.symbols[symbolId]);
@@ -109,12 +114,18 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
     const lwc = createLwcPort(containerRef.current!);
     const engine = new PaneEngine(lwc.port);
     engine.setIndicators(indicators);
+    engine.setAlertRules(alertsStore.getState().rules);
+    let shownSymbol: string | null = null;
     const data = createPaneData(
       { fetch: apiTimed, feed: chartFeed, throttled: () => useStatusStore.getState().throttled, lane },
       {
         onLoad: (candles, info) => {
           // Everything of the new coin is applied together: formats, bars, scale and range.
-          if (info.resetView) engine.setCoin(coinFormat(useWatchlistStore.getState().symbols[info.symbolId]));
+          if (info.resetView) {
+            engine.setCoin(coinFormat(useWatchlistStore.getState().symbols[info.symbolId]));
+            shownSymbol = info.symbolId;
+            engine.showAlertsFor(info.symbolId);
+          }
           engine.load(candles, { resetView: info.resetView });
           if (info.resetView) {
             hoverRef.current = null;
@@ -139,7 +150,67 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
         onState: setState,
       },
     );
-    chartRef.current = { lwc, engine, data };
+    const gestures = createAlertGestures({
+      symbol: () => shownSymbol,
+      format: () => engine.priceFormat(),
+      lastPrice: () => engine.lastBar()?.c ?? null,
+      lines: () => engine.alertLines(),
+      rule: (id) => alertsStore.getState().rules.find((r) => r.id === id),
+      yOf: (price) => lwc.port.yOf(price),
+      priceAt: (y) => lwc.port.priceAt(y),
+      preview: (id, price) => engine.previewAlert(id, price),
+      api: alertsActions,
+      refresh: () => alertsStore.getState().refresh(),
+      toast: (title) => void alertsStore.getState().pushToast({ title }),
+    });
+    chartRef.current = { lwc, engine, data, gestures };
+
+    // Right-click and drag on the price pane (the top one) for price alerts. Capture phase, so a
+    // press on a line never reaches the chart, which would otherwise pan.
+    const container = containerRef.current!;
+    const priceY = (event: MouseEvent, clamp = false): number | null => {
+      const box = lwc.paneBoxes()[0];
+      if (!box) return null;
+      const y = event.clientY - container.getBoundingClientRect().top - box.top;
+      if (clamp) return Math.min(Math.max(y, 0), box.height);
+      return y >= 0 && y <= box.height ? y : null;
+    };
+    const onContextMenu = (event: MouseEvent) => {
+      const y = priceY(event);
+      const item = y === null ? null : gestures.menuAt(y);
+      if (!item) return;
+      event.preventDefault();
+      const rect = container.getBoundingClientRect();
+      setAlertMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, item });
+    };
+    const onDragMove = (event: MouseEvent) => {
+      const y = priceY(event, true);
+      if (y !== null) gestures.move(y);
+    };
+    const onDragEnd = () => {
+      window.removeEventListener('mousemove', onDragMove, true);
+      window.removeEventListener('mouseup', onDragEnd, true);
+      container.classList.remove('alert-dragging');
+      void gestures.up();
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      const y = priceY(event);
+      if (y === null || !gestures.down(y)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      container.classList.add('alert-dragging');
+      window.addEventListener('mousemove', onDragMove, true);
+      window.addEventListener('mouseup', onDragEnd, true);
+    };
+    const onHover = (event: MouseEvent) => {
+      if (gestures.dragging()) return;
+      const y = priceY(event);
+      container.classList.toggle('alert-hover', y !== null && gestures.near(y));
+    };
+    container.addEventListener('contextmenu', onContextMenu);
+    container.addEventListener('mousedown', onMouseDown, true);
+    container.addEventListener('mousemove', onHover);
 
     lwc.onPointerMove((tSec) => {
       hoverRef.current = tSec;
@@ -157,6 +228,11 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
     lwc.onLayout(measure);
     const timer = setInterval(placeCountdown, 1000);
     return () => {
+      container.removeEventListener('contextmenu', onContextMenu);
+      container.removeEventListener('mousedown', onMouseDown, true);
+      container.removeEventListener('mousemove', onHover);
+      window.removeEventListener('mousemove', onDragMove, true);
+      window.removeEventListener('mouseup', onDragEnd, true);
       clearInterval(timer);
       cancelAnimationFrame(frameRef.current);
       frameRef.current = 0;
@@ -184,6 +260,27 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paneId, tf, crosshair]);
+
+  // Every price pane of a coin draws its price alerts; another window's change arrives as a refresh.
+  useEffect(() => {
+    chartRef.current?.engine.setAlertRules(alertRules);
+  }, [alertRules]);
+
+  // The alert menu closes on any press outside it, and on Escape.
+  useEffect(() => {
+    if (!alertMenu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event.target instanceof Node && (event.target as Element).closest?.('.alert-context-menu')) return;
+      setAlertMenu(null);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [alertMenu]);
 
   useEffect(() => {
     chartRef.current?.engine.setIndicators(indicators);
@@ -265,6 +362,22 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
           onMove={(id, dir) => store.moveIndicator(paneId, id, dir)}
         />
         <div ref={countdownRef} className="candle-countdown" aria-label="Time to candle close" />
+        {alertMenu && (
+          <div role="menu" aria-label="Chart" className="menu-list alert-context-menu" style={{ left: alertMenu.x, top: alertMenu.y }}>
+            <button
+              type="button"
+              role="menuitem"
+              autoFocus
+              onClick={() => {
+                const { item } = alertMenu;
+                setAlertMenu(null);
+                void chartRef.current?.gestures.run(item);
+              }}
+            >
+              {alertMenu.item.text}
+            </button>
+          </div>
+        )}
         {!listed && (
           <div className="chart-overlay" role="status">
             <p>{toBinanceSymbol(symbolId)} is no longer listed on Binance.</p>

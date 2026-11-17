@@ -1,6 +1,7 @@
 import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertsPanel, type AlertsActions } from './components/AlertsPanel';
+import { alertDelivery, alertsActions, ackAlerts, openAlertCoin } from './alertsPage';
+import { AlertsPanel } from './components/AlertsPanel';
 import { ChecklistPanel } from './components/ChecklistPanel';
 import { CoinTabPanel } from './components/CoinTabPanel';
 import { DockFrame } from './components/DockFrame';
@@ -10,8 +11,7 @@ import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
-import { browserChannel, browserNotify, createDelivery, type Delivery } from './lib/alertDelivery';
-import { api, apiSend, createAlert, deleteAlert, importAlerts, updateAlert } from './lib/api';
+import { api, apiSend } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
@@ -41,36 +41,6 @@ function refreshSymbolsIfNeeded(rows: ServerMsg & { type: 'watchlist' }): void {
   lastSymbolRefresh = Date.now();
   void loadReferenceData(() => {});
 }
-
-/** Opens a coin from an alert exactly as a watchlist click does. */
-const openAlertCoin = (symbol: string) => tabsStore.getState().loadCoin(symbol);
-const ackAlerts = (seq: number) => void alertsStore.getState().ack(seq).catch(() => {});
-
-let delivery: Delivery | null = null;
-/** The page's one alert delivery, made on first use (it opens a BroadcastChannel). */
-function alertDelivery(): Delivery {
-  delivery ??= createDelivery({
-    store: alertsStore,
-    open: openAlertCoin,
-    ack: ackAlerts,
-    focus: () => window.focus(),
-    now: () => Date.now(),
-    channel: browserChannel('scalphelper-alerts'),
-    audio: () => new AudioContext(),
-    notify: browserNotify(),
-  });
-  return delivery;
-}
-
-/** What the Alerts panel does with the server and the page. */
-const alertsActions: AlertsActions = {
-  createAlert,
-  updateAlert,
-  deleteAlert,
-  importAlerts,
-  askPermission: () => alertDelivery().askPermission(),
-  open: openAlertCoin,
-};
 
 /** Sound is unlocked by the first press anywhere; the focused window delivers alerts. */
 function installAlertListeners(): () => void {

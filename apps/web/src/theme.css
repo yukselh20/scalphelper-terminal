@@ -1437,3 +1437,15 @@ input:focus-visible,
 .alert-form .dialog-field select {
   width: 170px;
 }
+
+/* ---- price alert lines on the charts ---- */
+.pane-canvas.alert-hover,
+.pane-canvas.alert-hover *,
+.pane-canvas.alert-dragging,
+.pane-canvas.alert-dragging * {
+  cursor: ns-resize !important;
+}
+.menu-list.alert-context-menu {
+  top: auto;
+  z-index: 20;
+}

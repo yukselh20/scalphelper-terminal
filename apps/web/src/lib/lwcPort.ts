@@ -9,6 +9,7 @@ import {
   TickMarkType,
   createChart,
   type IChartApi,
+  type IPriceLine,
   type ISeriesApi,
   type ISeriesPrimitive,
   type PriceFormat,
@@ -16,6 +17,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
+import type { AlertLine } from './alertLines';
 import { DOWN_COLOR, UP_COLOR, type ChartPort, type MarkShape, type Point, type SeriesPort } from './paneEngine';
 
 // The only file that touches lightweight-charts. Everything about what is drawn is decided in
@@ -62,6 +64,8 @@ class LwcSeries implements SeriesPort {
   points: Point[] = [];
   /** Created on the first `setMarks` for this series. */
   marks: MarksPrimitive | null = null;
+  /** Price alert lines, by rule id, with what they were drawn from. */
+  alertLines = new Map<string, { line: AlertLine; api: IPriceLine }>();
   constructor(
     private readonly chart: IChartApi,
     readonly api: ISeriesApi<SeriesType>,
@@ -173,6 +177,22 @@ export function markDiff(previous: MarkShape[], next: MarkShape[]): { add: MarkS
     remove: previous.filter((m) => !after.has(m.id)).map((m) => m.id),
   };
 }
+
+/** Which alert lines to create, move or relabel, and remove. */
+export function priceLineDiff(previous: AlertLine[], next: AlertLine[]): { add: AlertLine[]; change: AlertLine[]; remove: string[] } {
+  const before = new Map(previous.map((l) => [l.id, l]));
+  const after = new Set(next.map((l) => l.id));
+  return {
+    add: next.filter((l) => !before.has(l.id)),
+    change: next.filter((l) => {
+      const was = before.get(l.id);
+      return was !== undefined && (was.price !== l.price || was.label !== l.label);
+    }),
+    remove: previous.filter((l) => !after.has(l.id)).map((l) => l.id),
+  };
+}
+
+const ALERT_LINE_COLOR = '#e0a82e';
 
 const MARK_FONT = '11px system-ui, sans-serif';
 /** Height of a label line in MARK_FONT, px: how far a label is kept from the pane's top and bottom. */
@@ -428,6 +448,26 @@ export function createLwcPort(container: HTMLElement) {
       }
       s.marks.set(owner, marks);
     },
+    setAlertLines(series, lines) {
+      const s = series as LwcSeries;
+      const { add, change, remove } = priceLineDiff([...s.alertLines.values()].map((d) => d.line), lines);
+      for (const id of remove) {
+        const drawn = s.alertLines.get(id);
+        if (drawn) s.api.removePriceLine(drawn.api);
+        s.alertLines.delete(id);
+      }
+      for (const line of change) {
+        const drawn = s.alertLines.get(line.id)!;
+        drawn.api.applyOptions({ price: line.price, title: line.label });
+        drawn.line = line;
+      }
+      for (const line of add) {
+        const api = s.api.createPriceLine({ price: line.price, color: ALERT_LINE_COLOR, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: line.label });
+        s.alertLines.set(line.id, { line, api });
+      }
+    },
+    priceAt: (y) => candles?.api.coordinateToPrice(y) ?? null,
+    yOf: (price) => candles?.api.priceToCoordinate(price) ?? null,
   };
 
   return {

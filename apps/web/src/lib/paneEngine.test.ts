@@ -1,8 +1,9 @@
-import { axisFormat, builtinTemplate, formatValue, type AxisFormat, type Candle, type CoinFormat, type IndicatorInstance } from '@scalphelper/shared';
+import { axisFormat, builtinTemplate, formatValue, type AlertRule, type AxisFormat, type Candle, type CoinFormat, type IndicatorInstance } from '@scalphelper/shared';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bullishCloses, fromCloses } from '../../../../packages/shared/src/indicators/testSeries';
+import type { AlertLine } from './alertLines';
 import { DOWN_COLOR, PaneEngine, UP_COLOR, type ChartPort, type MarkShape, type Point, type SeriesPort } from './paneEngine';
 
 // Vitest runs from the repository root.
@@ -78,6 +79,16 @@ class FakePort implements ChartPort {
     this.markCalls.push({ series, owner, marks });
     if (!this.marks.has(series)) this.marks.set(series, new Map());
     this.marks.get(series)!.set(owner, marks);
+  }
+  alertCalls: { series: SeriesPort; lines: AlertLine[] }[] = [];
+  setAlertLines(series: SeriesPort, lines: AlertLine[]) {
+    this.alertCalls.push({ series, lines });
+  }
+  priceAt(y: number) {
+    return y;
+  }
+  yOf(price: number) {
+    return price;
   }
   marksOn(series: SeriesPort, owner: string): MarkShape[] {
     return this.marks.get(series)?.get(owner) ?? [];
@@ -531,5 +542,59 @@ describe('PaneEngine: divergence marks', () => {
     expect(port.marksOn(candles(port), 'rsi1')).toEqual([]);
     engine.load(BARS, { resetView: true });
     expect(port.marksOn(candles(port), 'rsi1')).toHaveLength(1);
+  });
+});
+
+describe('PaneEngine alert lines', () => {
+  const rule = (id: string, symbol: string, level: number, enabled = true): AlertRule => ({
+    id,
+    kind: 'price',
+    name: 'Price',
+    enabled,
+    scope: { kind: 'coin', symbol },
+    params: { level, direction: 'up', repeat: false },
+    cooldownMs: 3_600_000,
+    createdAt: 0,
+  });
+
+  it("draws the shown coin's enabled price alerts on the candle series, in the coin's format", () => {
+    const { port, engine } = setup(template(), BTC, BTC_BARS);
+    engine.showAlertsFor('BTCUSDT_PERP');
+    engine.setAlertRules([rule('a', 'BTCUSDT_PERP', 95_000), rule('b', 'ETHUSDT_PERP', 3000)]);
+    const last = port.alertCalls.at(-1)!;
+    expect(last.series).toBe(port.series[0]);
+    expect(last.lines).toEqual([{ id: 'a', price: 95_000, label: 'alert 95,000.0 ↑' }]);
+    expect(engine.alertLines()).toEqual(last.lines);
+  });
+
+  it("removes a fired one-shot's line when the rules are read again, and sends nothing when nothing changed", () => {
+    const { port, engine } = setup(template(), BTC, BTC_BARS);
+    engine.showAlertsFor('BTCUSDT_PERP');
+    engine.setAlertRules([rule('a', 'BTCUSDT_PERP', 95_000), rule('b', 'BTCUSDT_PERP', 90_000)]);
+    const calls = port.alertCalls.length;
+    engine.setAlertRules([rule('a', 'BTCUSDT_PERP', 95_000), rule('b', 'BTCUSDT_PERP', 90_000)]);
+    expect(port.alertCalls).toHaveLength(calls);
+    // Another window moved one line and the server switched the other off when it fired.
+    engine.setAlertRules([rule('a', 'BTCUSDT_PERP', 96_000), rule('b', 'BTCUSDT_PERP', 90_000, false)]);
+    expect(port.alertCalls.at(-1)!.lines).toEqual([{ id: 'a', price: 96_000, label: 'alert 96,000.0 ↑' }]);
+  });
+
+  it('a preview moves a line while it is dragged, until cleared', () => {
+    const { port, engine } = setup(template(), BTC, BTC_BARS);
+    engine.showAlertsFor('BTCUSDT_PERP');
+    engine.setAlertRules([rule('a', 'BTCUSDT_PERP', 95_000)]);
+    engine.previewAlert('a', 94_000);
+    expect(port.alertCalls.at(-1)!.lines).toEqual([{ id: 'a', price: 94_000, label: 'alert 94,000.0 ↑' }]);
+    engine.previewAlert('a', null);
+    expect(port.alertCalls.at(-1)!.lines).toEqual([{ id: 'a', price: 95_000, label: 'alert 95,000.0 ↑' }]);
+  });
+
+  it("shows a new coin's own lines, and labels them again in its format", () => {
+    const { port, engine } = setup(template(), BTC, BTC_BARS);
+    engine.setAlertRules([rule('a', 'BTCUSDT_PERP', 95_000), rule('p', '1000PEPEUSDT_PERP', 0.0123)]);
+    engine.showAlertsFor('BTCUSDT_PERP');
+    engine.showAlertsFor('1000PEPEUSDT_PERP');
+    engine.setCoin(PEPE);
+    expect(port.alertCalls.at(-1)!.lines).toEqual([{ id: 'p', price: 0.0123, label: 'alert 0.0123000 ↑' }]);
   });
 });

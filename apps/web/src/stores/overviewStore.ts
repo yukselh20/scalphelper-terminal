@@ -23,6 +23,8 @@ export interface OverviewState {
   onMessage(message: ServerMsg): void;
   /** Clears depth and spot when the id changes. */
   setOverview(id: string | null): void;
+  /** Clears depth and spot, keeping the coin: the panel was closed, so the server stops serving them. */
+  clearLive(): void;
   setTable(list: Fundamentals[], at: number): void;
   reset(): void;
 }
@@ -60,6 +62,9 @@ export const useOverviewStore = create<OverviewState>((set, get) => ({
   setOverview(id) {
     if (id === get().overviewId) return;
     set({ overviewId: id, depth: null, spot: null });
+  },
+  clearLive() {
+    set({ depth: null, spot: null });
   },
   setTable(list, at) {
     set({ fundamentals: Object.fromEntries(list.map((r) => [r.base, r])), fundamentalsAt: at });

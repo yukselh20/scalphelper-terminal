@@ -14,7 +14,7 @@ import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
 import { installGlobalStepping } from './lib/globalKeys';
 import { buildCoinPath } from './lib/route';
-import { buildView, listWindow } from './lib/view';
+import { buildView, hasOverviewPanel, listWindow } from './lib/view';
 import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
@@ -166,6 +166,8 @@ function Trading() {
   const windowKey = useWatchlistStore((s) => (viewedList ? listWindow(selectListOrder(s, viewedList), coin).join(',') : ''));
   const windowIds = useMemo(() => (windowKey ? windowKey.split(',') : []), [windowKey]);
   const overview = useOverviewStore((s) => s.overviewId);
+  // The overview coin is served (depth book, spot polling, website) only while the panel is in the layout.
+  const overviewOpen = useTabsStore((s) => hasOverviewPanel(activeLayout(s.file).state.panels));
 
   useEffect(() => {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -190,6 +192,7 @@ function Trading() {
         listWindow: [],
         recentTabIds: recent,
         overview: useOverviewStore.getState().overviewId,
+        overviewOpen: hasOverviewPanel(activeLayout(file).state.panels),
       }),
     );
 
@@ -223,8 +226,13 @@ function Trading() {
 
   // The server is told what is on screen and what to keep warm whenever either changes.
   useEffect(() => {
-    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: windowIds, recentTabIds, overview }));
-  }, [workspace, reference, recentTabIds, preloadTarget, windowIds, overview]);
+    backendRef.current?.view(buildView({ workspace, reference, preloadTarget, listWindow: windowIds, recentTabIds, overview, overviewOpen }));
+  }, [workspace, reference, recentTabIds, preloadTarget, windowIds, overview, overviewOpen]);
+
+  // Closed, the panel gets no more depth or spot: what it last had must not be shown when it reopens.
+  useEffect(() => {
+    if (!overviewOpen) useOverviewStore.getState().clearLive();
+  }, [overviewOpen]);
 
   // The overview coin follows the active tab's coin, 300 ms after it last changed.
   useEffect(() => {

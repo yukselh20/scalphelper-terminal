@@ -1,6 +1,6 @@
 import { defaultWorkspace, loadCoin, openTab, templatePane, type ReferenceRecord, type Workspace } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import { LIST_WARM_COINS, buildView, listWindow } from './view';
+import { LIST_WARM_COINS, buildView, hasOverviewPanel, listWindow } from './view';
 
 function workspace(coins: string[]): Workspace {
   let n = 0;
@@ -12,11 +12,22 @@ function workspace(coins: string[]): Workspace {
 const pairs = (list: { symbol: string; interval: string }[]) => list.map((p) => `${p.symbol.replace('USDT_PERP', '')}/${p.interval}`);
 
 describe('buildView', () => {
-  it('names the overview coin when one is set, and leaves the key out otherwise', () => {
+  it('names the overview coin when one is set and the panel is open, and leaves the key out otherwise', () => {
     const input = { workspace: workspace(['BTCUSDT_PERP']), reference: [], preloadTarget: null, listWindow: [], recentTabIds: [] };
-    expect(buildView({ ...input, overview: 'ETHUSDT_PERP' }).overview).toBe('ETHUSDT_PERP');
-    expect(buildView({ ...input, overview: null })).not.toHaveProperty('overview');
+    expect(buildView({ ...input, overview: 'ETHUSDT_PERP', overviewOpen: true }).overview).toBe('ETHUSDT_PERP');
+    expect(buildView({ ...input, overview: null, overviewOpen: true })).not.toHaveProperty('overview');
     expect(buildView(input)).not.toHaveProperty('overview');
+  });
+
+  it('names no overview coin while the Market Overview panel is closed: no depth, spot or website work', () => {
+    const input = { workspace: workspace(['BTCUSDT_PERP']), reference: [], preloadTarget: null, listWindow: [], recentTabIds: [], overview: 'ETHUSDT_PERP' };
+    expect(buildView({ ...input, overviewOpen: false })).not.toHaveProperty('overview');
+    expect(buildView(input)).not.toHaveProperty('overview');
+  });
+
+  it('tells whether a layout has the Market Overview panel', () => {
+    expect(hasOverviewPanel([{ id: 'coinTabs', kind: 'coinTabs', linkGroup: 'main' }])).toBe(false);
+    expect(hasOverviewPanel([{ id: 'coinTabs', kind: 'coinTabs', linkGroup: 'main' }, { id: 'marketOverview', kind: 'marketOverview', linkGroup: 'main' }])).toBe(true);
   });
 
   it('shows the active tab: its panes as charts and its coin as the fast OI symbol', () => {

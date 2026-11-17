@@ -63,6 +63,16 @@ describe('overview store', () => {
     expect(store().spot).toBeNull();
   });
 
+  it('clears depth and spot, but keeps the coin, when the panel closes: the server stops sending them', () => {
+    store().setOverview('AUSDT_PERP');
+    store().onMessage({ type: 'depth', symbol: 'AUSDT_PERP', ...reading });
+    store().onMessage({ type: 'spot', symbol: 'AUSDT_PERP', price: 2 });
+    store().clearLive();
+    expect(store().overviewId).toBe('AUSDT_PERP');
+    expect(store().depth).toBeNull();
+    expect(store().spot).toBeNull();
+  });
+
   it('replaces only the record of the message’s base', () => {
     store().setTable([record('BTC'), record('ETH')], 100);
     store().onMessage({ type: 'fundamentals', record: record('ETH', 'Ether') });

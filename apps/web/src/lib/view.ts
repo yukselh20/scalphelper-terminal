@@ -1,4 +1,4 @@
-import { activeTab, type ChartPair, type ClientMsg, type ReferenceRecord, type Workspace } from '@scalphelper/shared';
+import { activeTab, type ChartPair, type ClientMsg, type PanelRecord, type ReferenceRecord, type Workspace } from '@scalphelper/shared';
 
 /** The server keeps at most this many pre-load pairs per client; see VIEW_CAPS on the server. */
 const PRELOAD_CAP = 200;
@@ -17,6 +17,11 @@ export interface ViewInput {
   recentTabIds: string[];
   /** The coin the Market Overview panel shows, once it has stayed 300 ms; null or absent: none. */
   overview?: string | null;
+  /**
+   * Whether the active layout has a Market Overview panel. The coin is named only then: the server
+   * keeps a depth book, spot polling and the website fetch for it, all of which only the panel shows.
+   */
+  overviewOpen?: boolean;
 }
 
 /**
@@ -25,13 +30,16 @@ export interface ViewInput {
  * most important first: the coin the user is likely to step to next, then the coins after the
  * active one in the viewed user list, then the other open tabs, most recently used first. Both sides cut the list from the end.
  */
+/** True when the layout has a Market Overview panel. */
+export const hasOverviewPanel = (panels: PanelRecord[]) => panels.some((p) => p.kind === 'marketOverview');
+
 /** The coins after the active one in a list, in order; from the top when the active coin is not in it. */
 export function listWindow(order: string[], activeId: string, size = LIST_WARM_COINS): string[] {
   const at = order.indexOf(activeId);
   return order.slice(at + 1, at + 1 + size);
 }
 
-export function buildView({ workspace: ws, reference, preloadTarget, listWindow: windowIds, recentTabIds, overview }: ViewInput): ClientMsg {
+export function buildView({ workspace: ws, reference, preloadTarget, listWindow: windowIds, recentTabIds, overview, overviewOpen }: ViewInput): ClientMsg {
   const active = activeTab(ws);
   const charts: ChartPair[] = [];
   const seen = new Set<string>();
@@ -57,5 +65,5 @@ export function buildView({ workspace: ws, reference, preloadTarget, listWindow:
     for (const pane of tab.panes) add(preload, tab.symbolId, pane.tf);
   }
   const referenceOnly = [...new Set(reference.map((r) => r.symbolId))].filter((id) => id !== active.symbolId);
-  return { type: 'view', charts, fast, preload: preload.slice(0, PRELOAD_CAP), reference: referenceOnly, ...(overview ? { overview } : {}) };
+  return { type: 'view', charts, fast, preload: preload.slice(0, PRELOAD_CAP), reference: referenceOnly, ...(overview && overviewOpen ? { overview } : {}) };
 }

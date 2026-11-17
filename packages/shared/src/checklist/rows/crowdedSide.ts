@@ -54,21 +54,26 @@ export const crowdedSide: CheckDef = {
       funding = { side, text: `${pct3(rate)} / ${hours}h` };
     }
 
-    // Accounts: the Long/short row's percentile rule.
-    let accounts: { side: Side | null; text: string } | null = null;
+    // Accounts: the Long/short row's rule (majority side, confirmed by the percentile).
+    let accounts: { side: Side | null; majority: Side | null; text: string } | null = null;
     let accountsWhy = 'loading';
     const ratioAbsent = missing(data, { kind: 'ratio', ratio: 'longShort', period: '5m' }) ?? missing(data, { kind: 'ratio', ratio: 'longShort', period: '1h' });
     if (ratioAbsent) accountsWhy = ratioAbsent.text.replace(/^n\/a · /, '');
     else {
       const reading = crowdReading(data.ratios['longShort:5m']!, data.ratios['longShort:1h']!, percentileOpts(params));
       if ('na' in reading) accountsWhy = reading.na;
-      else accounts = { side: reading.side === 'none' ? null : reading.side, text: `${reading.value.toFixed(1)} % long` };
+      else {
+        const majority = reading.value > 50 ? 'longs' : reading.value < 50 ? 'shorts' : null;
+        accounts = { side: reading.side === 'none' ? null : reading.side, majority, text: `${reading.value.toFixed(1)} % long` };
+      }
     }
 
     if (!funding && !accounts) return { lean: 'na', text: `n/a · ${accountsWhy}` };
     const fSide = funding?.side ?? null;
     const aSide = accounts?.side ?? null;
-    if (fSide && aSide && fSide !== aSide) return { lean: 'neutral', text: 'funding and accounts disagree' };
+    // Funding never names the side the accounts are the minority on.
+    const majority = accounts?.majority ?? null;
+    if ((fSide && aSide && fSide !== aSide) || (fSide && majority && fSide !== majority)) return { lean: 'neutral', text: 'funding and accounts disagree' };
     const crowd = fSide ?? aSide;
     if (!crowd) return { lean: 'neutral', text: 'no crowded side' };
     const why =

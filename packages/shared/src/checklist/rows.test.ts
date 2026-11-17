@@ -282,6 +282,10 @@ describe('divergence rows', () => {
 
 /** 1h values 1..100 in percent: p20 = 20.8, p80 = 80.2 by linear interpolation. */
 const RANGE = Array.from({ length: 100 }, (_, i) => i + 1);
+/** A coin whose longs have been the majority all week: p20 = 70.1, p80 = 71.1. */
+const LONG_WEEK = [...new Array(80).fill(70.1), ...new Array(20).fill(75)];
+/** A coin whose shorts have been the majority all week: p20 = 25.0, p80 = 29.9. */
+const SHORT_WEEK = [...new Array(30).fill(25), ...new Array(70).fill(29.9)];
 const positioning = (defId: string, now5m: number[], hourly: number[], params = {}, patch: Partial<CheckData> = {}) => {
   const kind = defId === 'topTraders' ? 'topTraders' : 'longShort';
   return evaluate(defId, checkData({ ratios: { [`${kind}:5m`]: ratioSeries(now5m, '5m'), [`${kind}:1h`]: ratioSeries(hourly, '1h') }, ...patch }), params);
@@ -295,6 +299,19 @@ describe.each([
     expect(positioning(defId, [80.2], RANGE)).toEqual({ lean: 'short', text: `80.2 % long · 7d p20 20.8 / p80 80.2 · ${who} crowded long` });
     expect(positioning(defId, [80.1], RANGE)).toEqual({ lean: 'neutral', text: '80.1 % long · 7d p20 20.8 / p80 80.2' });
     expect(positioning(defId, [20.8], RANGE)).toEqual({ lean: 'long', text: `20.8 % long · 7d p20 20.8 / p80 80.2 · ${who} crowded short` });
+  });
+
+  it(`${defId}: the majority sets the side, the percentile only confirms it`, () => {
+    // Below p20, but 70 % are long: the shorts cannot be the crowded side.
+    expect(positioning(defId, [70.0], LONG_WEEK)).toEqual({ lean: 'neutral', text: '70.0 % long · 7d p20 70.1 / p80 71.1' });
+    // Above p80, but 70 % are short.
+    expect(positioning(defId, [30.0], SHORT_WEEK)).toEqual({ lean: 'neutral', text: '30.0 % long · 7d p20 25.0 / p80 29.9' });
+    // Exactly half long is neither side's majority.
+    expect(positioning(defId, [50], RANGE.map((v) => v / 2)).lean).toBe('neutral');
+    expect(positioning(defId, [50], RANGE.map((v) => v / 2 + 50)).lean).toBe('neutral');
+    // Majority and percentile agreeing still lean.
+    expect(positioning(defId, [75], LONG_WEEK)).toEqual({ lean: 'short', text: `75.0 % long · 7d p20 70.1 / p80 71.1 · ${who} crowded long` });
+    expect(positioning(defId, [25], SHORT_WEEK)).toEqual({ lean: 'long', text: `25.0 % long · 7d p20 25.0 / p80 29.9 · ${who} crowded short` });
   });
 
   it(`${defId}: reads the newest 5m point`, () => {
@@ -316,8 +333,9 @@ describe.each([
   it(`${defId}: days 1 reads only the last 24 hourly points`, () => {
     // 76 old points at 90, then 24 points 1..24: over one day p80 is 19.4.
     const hourly = [...new Array(76).fill(90), ...Array.from({ length: 24 }, (_, i) => i + 1)];
-    expect(positioning(defId, [20], hourly, { days: 1 })).toMatchObject({ lean: 'short' });
-    expect(positioning(defId, [20], hourly, { days: 1 }).text).toContain('1d p20 5.6 / p80 19.4');
+    // 20 % long is above that day's p80, but the shorts are the majority: not crowded long.
+    expect(positioning(defId, [20], hourly, { days: 1 })).toMatchObject({ lean: 'neutral' });
+    expect(positioning(defId, [20], hourly, { days: 1 }).text).toBe('20.0 % long · 1d p20 5.6 / p80 19.4');
     // Over 7 days the same value sits at the bottom of the range (p20 20.8).
     expect(positioning(defId, [20], hourly).lean).toBe('long');
   });
@@ -459,6 +477,20 @@ describe('crowdedSide', () => {
     });
     expect(crowded({ rate: null, accounts: 10, price: [100, 105] }).lean).toBe('long');
     expect(crowded({ rate: -0.03, accounts: null, price: [100, 105] }).text).toBe('shorts crowded (funding only: −0.030 % / 8h) · price +5.0 % against them');
+  });
+
+  it('crowdedSide: accounts name the majority side only, as the Long/short row does', () => {
+    expect(crowded({ rate: 0.01, accounts: 70, hourly: LONG_WEEK, price: [100, 105] })).toEqual({ lean: 'neutral', text: 'no crowded side' });
+    expect(crowded({ rate: 0.01, accounts: 30, hourly: SHORT_WEEK, price: [100, 95] })).toEqual({ lean: 'neutral', text: 'no crowded side' });
+  });
+
+  it('crowdedSide: funding never names the side the accounts are the minority on', () => {
+    // Shorts pay, but 70 % of accounts are long.
+    expect(crowded({ rate: -0.03, accounts: 70, hourly: LONG_WEEK, price: [100, 105] })).toEqual({ lean: 'neutral', text: 'funding and accounts disagree' });
+    // Longs pay, but 70 % of accounts are short.
+    expect(crowded({ rate: 0.06, accounts: 30, hourly: SHORT_WEEK, price: [100, 95] })).toEqual({ lean: 'neutral', text: 'funding and accounts disagree' });
+    // Half long is no majority: funding alone names the side.
+    expect(crowded({ rate: -0.03, accounts: 50, price: [100, 105] }).lean).toBe('long');
   });
 
   it('crowdedSide: funding and accounts naming opposite sides is neutral', () => {

@@ -4,6 +4,7 @@ import { missing } from '../missing';
 import type { CheckDef, CheckResult } from '../types';
 
 export interface CrowdReading {
+  /** Only ever the majority side: more than half long for 'longs', less than half for 'shorts'. */
   side: 'longs' | 'shorts' | 'none';
   /** Percent long. */
   value: number;
@@ -21,9 +22,11 @@ const HOUR = 3_600_000;
 const round6 = (value: number) => Number(value.toFixed(6));
 
 /**
- * The newest 5m share of longs against the coin's own 1h points of the last `days` days: at or above
- * the high percentile the longs are crowded, at or below the low one the shorts are. The newest 1h
- * point anchors the window, so the reading needs no clock.
+ * The newest 5m share of longs against the coin's own 1h points of the last `days` days. The
+ * majority sets the side and the percentile only confirms it: the longs are crowded when more than
+ * half are long and the share is at or above the high percentile, the shorts when less than half are
+ * long and it is at or below the low one. A coin that is 70 % long all week is never "crowded short"
+ * for dipping under its own p20. The newest 1h point anchors the window, so the reading needs no clock.
  */
 export function crowdReading(points5m: RatioPoint[], points1h: RatioPoint[], opts: { highPct: number; lowPct: number; days: number }): CrowdReading | { na: string } {
   const newest = points5m.at(-1);
@@ -35,7 +38,7 @@ export function crowdReading(points5m: RatioPoint[], points1h: RatioPoint[], opt
   const low = round6(percentile(values, opts.lowPct)!);
   const high = round6(percentile(values, opts.highPct)!);
   const value = round6(newest.long * 100);
-  const side = low === high ? 'none' : value >= high ? 'longs' : value <= low ? 'shorts' : 'none';
+  const side = low === high ? 'none' : value > 50 && value >= high ? 'longs' : value < 50 && value <= low ? 'shorts' : 'none';
   return { side, value, low, high };
 }
 

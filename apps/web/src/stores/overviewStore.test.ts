@@ -33,8 +33,17 @@ describe('overview store', () => {
     expect(store().spot).toBeNull();
     store().onMessage({ type: 'depth', symbol: 'AUSDT_PERP', ...reading });
     store().onMessage({ type: 'spot', symbol: 'AUSDT_PERP', price: null });
-    expect(store().depth).toEqual({ symbol: 'AUSDT_PERP', reading });
+    expect(store().depth).toEqual({ symbol: 'AUSDT_PERP', reading, receivedAt: expect.any(Number) });
     expect(store().spot).toEqual({ symbol: 'AUSDT_PERP', price: null });
+  });
+
+  it('stamps a depth reading with the browser time it arrived, not the server’s t', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(50_000);
+    store().setOverview('AUSDT_PERP');
+    store().onMessage({ type: 'depth', symbol: 'AUSDT_PERP', ...reading });
+    expect(store().depth!.receivedAt).toBe(50_000);
+    vi.useRealTimers();
   });
 
   it('drops depth and spot when no coin is named', () => {

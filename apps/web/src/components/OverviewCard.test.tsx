@@ -138,6 +138,23 @@ describe('OverviewCard', () => {
     expect(document.body.textContent).toContain('Spot 0.009080');
   });
 
+  it('empties the order book bar and says stale when no reading has arrived for over 3 s', () => {
+    act(() => {
+      useOverviewStore.getState().setOverview(A);
+      useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: NOW, bidPct: 59.9, avgBidPct: 58, bandPct: 0.21 });
+    });
+    render(<OverviewCard activeId={A} feed={feed(A)} exposurePoints={12} />);
+    act(() => vi.advanceTimersByTime(3000));
+    expect(bar('Order book').textContent).toContain('B 59.9 %');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(bar('Order book').querySelector('.ratio-bar-fill')).toBeNull();
+    expect(within(bar('Order book')).queryByText(/\d %/)).toBeNull();
+    expect(bar('Order book').textContent).toContain('stale');
+    // A new reading brings it back.
+    act(() => useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: NOW, bidPct: 52, avgBidPct: 58, bandPct: 0.21 }));
+    expect(bar('Order book').textContent).toContain('B 52.0 %');
+  });
+
   it('sums the exposure over the points asked for', () => {
     const ratios = { ...fullRatios(), 'exposure:5m': [...Array.from({ length: 9 }, () => ({ t: NOW - 600_000, long: 90, short: 10 })), ...Array.from({ length: 3 }, () => ({ t: NOW - 300_000, long: 30, short: 70 }))] };
     render(<OverviewCard activeId={A} feed={feed(A, ratios)} exposurePoints={3} />);

@@ -16,7 +16,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type StoreApi } from 'zustand';
 import { apiTimed } from '../lib/api';
 import { createChecklistData, type ChecklistFeed } from '../lib/checklistData';
-import { useOverviewStore } from '../stores/overviewStore';
+import { useNow } from '../lib/useNow';
+import { isDepthStale, useOverviewStore } from '../stores/overviewStore';
 import { checklistRows, tabsStore, type TabsState } from '../stores/tabsStore';
 import { selectVisibleRows, useWatchlistStore } from '../stores/watchlistStore';
 import { ChecklistSettings } from './ChecklistSettings';
@@ -154,10 +155,15 @@ export function ChecklistPanel({ store = tabsStore, createData = createChecklist
   const row = useWatchlistStore((s) => s.rows[shownId] ?? null);
   const symbol = useWatchlistStore((s) => s.symbols[shownId] ?? null);
   const rank = useRank(shownId, settings.marketFilter);
-  const depth = useThrottledDepth(shownId);
+  const throttledDepth = useThrottledDepth(shownId);
+  const now = useNow(1000);
+  const depthReceivedAt = useOverviewStore((s) => (s.depth?.symbol === shownId ? s.depth.receivedAt : null));
+  const depthStale = depthReceivedAt !== null && isDepthStale(depthReceivedAt, now);
+  const depth = depthStale ? null : throttledDepth;
 
   // On a coin switch the feed only turns stale, with the same data: nothing is evaluated again.
-  const { candles, oi, reasons, ratios, fundingHist } = feed;
+  const { candles, oi, ratios, fundingHist } = feed;
+  const reasons = useMemo(() => (depthStale ? { ...feed.reasons, depth: 'stale' } : feed.reasons), [feed.reasons, depthStale]);
   const evaluated = useMemo(
     () => evaluateChecklist(rows, { candles, oi, row, symbol, rank, reasons, ratios, fundingHist, depth }),
     [rows, candles, oi, reasons, ratios, fundingHist, depth, row, symbol, rank],

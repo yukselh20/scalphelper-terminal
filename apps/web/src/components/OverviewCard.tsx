@@ -1,7 +1,7 @@
 import { formatCompact, formatPrice, splitMultiplier, toBinanceSymbol, type Fundamentals, type Need, type RatioPoint } from '@scalphelper/shared';
 import type { ChecklistFeed } from '../lib/checklistData';
 import { useNow } from '../lib/useNow';
-import { useOverviewStore } from '../stores/overviewStore';
+import { isDepthStale, useOverviewStore } from '../stores/overviewStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
 import { RatioBar } from './RatioBar';
 
@@ -98,7 +98,9 @@ export function OverviewCard({ activeId, feed, exposurePoints }: { activeId: str
   const row = useWatchlistStore((s) => s.rows[activeId] ?? null);
   const symbol = useWatchlistStore((s) => s.symbols[activeId] ?? null);
   const oiWindowMin = useWatchlistStore((s) => s.oiWindowMin);
-  const depth = useOverviewStore((s) => (s.depth?.symbol === activeId ? s.depth.reading : null));
+  const received = useOverviewStore((s) => (s.depth?.symbol === activeId ? s.depth : null));
+  const depthStale = received !== null && isDepthStale(received.receivedAt, now);
+  const depth = received && !depthStale ? received.reading : null;
   const spot = useOverviewStore((s) => (s.spot?.symbol === activeId ? s.spot : null));
   const record = useOverviewStore((s) => (symbol ? s.fundamentals[symbol.base] : undefined));
 
@@ -158,8 +160,14 @@ export function OverviewCard({ activeId, feed, exposurePoints }: { activeId: str
           left="B"
           right="A"
           leftPct={depth?.bidPct ?? null}
-          note={depth ? `±${Number(depth.bandPct.toFixed(2))} %` : ''}
-          title={depth ? `Share of order book value within ±${Number(depth.bandPct.toFixed(2))} % of mid that is bids · ${timeUtc(depth.t)}` : 'Order book: waiting for data'}
+          note={depth ? `±${Number(depth.bandPct.toFixed(2))} %` : depthStale ? 'stale' : ''}
+          title={
+            depth
+              ? `Share of order book value within ±${Number(depth.bandPct.toFixed(2))} % of mid that is bids · ${timeUtc(depth.t)}`
+              : depthStale
+                ? 'Order book: no reading for over 3 s'
+                : 'Order book: waiting for data'
+          }
         />
         <RatioBar
           label="Long/short"

@@ -221,6 +221,23 @@ describe('ChecklistPanel', () => {
     expect(rowsShown().find((r) => r.includes('Depth'))).toContain('within ±1 %');
   });
 
+  it('shows the Depth row as stale once the last reading is over 3 s old', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { data } = setup();
+    act(() => useOverviewStore.getState().setOverview(A));
+    data.emit(feedFor(A));
+    act(() => useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: 0, bidPct: 55, avgBidPct: 55, bandPct: 1 }));
+    act(() => vi.advanceTimersByTime(3000));
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('within ±1 %');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(rowsShown().find((r) => r.includes('Depth'))).toBe('Depthn/a · stale');
+    act(() => useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: 0, bidPct: 56, avgBidPct: 56, bandPct: 1 }));
+    // Fresh again at once; the throttle lets the new value through 5 s after the last one.
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('bids 55.0 %');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('bids 56.0 %');
+  });
+
   it('shows an unknown row as unavailable', () => {
     setup([{ id: 'x', defId: 'someFutureRow', params: {} }, { id: 'f', defId: 'funding', params: {} }]);
     expect(rowsShown()[0]).toBe('someFutureRow · unavailable');

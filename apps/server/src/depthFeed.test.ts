@@ -203,6 +203,33 @@ describe('DepthFeed', () => {
     expect(readings.length).toBe(before + 1);
   });
 
+  it('stops emitting as soon as the socket closes, and resyncs after the reconnect', async () => {
+    const { socket, requests, readings } = await synced();
+    await vi.advanceTimersByTimeAsync(12_000);
+    const before = readings.length;
+    expect(before).toBeGreaterThan(0);
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(readings.length).toBe(before);
+    socket.connect();
+    expect(requests).toHaveLength(2);
+    socket.event('AUSDT', 500, 510, 499);
+    requests[1]!.resolve({ ...BOOK, lastUpdateId: 505 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(readings.length).toBe(before + 1);
+  });
+
+  it('does not use a snapshot that answers while the socket is closed', async () => {
+    const { socket, feed, requests, readings } = setup();
+    feed.setCoins(['AUSDT_PERP']);
+    socket.connect();
+    socket.event('AUSDT', 90, 95, 89);
+    socket.drop();
+    requests[0]!.resolve(BOOK);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(readings).toEqual([]);
+  });
+
   it('ignores a snapshot asked before a reconnect that answers after it', async () => {
     const { socket, feed, requests, readings } = setup();
     feed.setCoins(['AUSDT_PERP']);

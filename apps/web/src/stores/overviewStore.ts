@@ -2,11 +2,18 @@ import type { DepthReading, Fundamentals, ServerMsg } from '@scalphelper/shared'
 import { create } from 'zustand';
 import { CHECKLIST_START_DELAY_MS } from '../lib/checklistData';
 
+/** The server pushes a depth reading every second; one older than this is not shown. */
+export const DEPTH_STALE_MS = 3000;
+
+/** True when the depth reading received at `receivedAt` (browser clock) is too old to show. */
+export const isDepthStale = (receivedAt: number, now: number) => now - receivedAt > DEPTH_STALE_MS;
+
 /** What the Market Overview card shows beyond the watchlist row and the checklist feed, as received. */
 export interface OverviewState {
   /** The coin sent to the server as `view.overview`. */
   overviewId: string | null;
-  depth: { symbol: string; reading: DepthReading } | null;
+  /** `receivedAt` is the browser's clock, so the age check does not depend on the server's. */
+  depth: { symbol: string; reading: DepthReading; receivedAt: number } | null;
   spot: { symbol: string; price: number | null } | null;
   /** By futures base asset. */
   fundamentals: Record<string, Fundamentals>;
@@ -36,7 +43,7 @@ export const useOverviewStore = create<OverviewState>((set, get) => ({
         // A reading for the coin just left can still arrive after a switch: never shown.
         if (message.symbol !== get().overviewId) return;
         const { type: _type, symbol, ...reading } = message;
-        set({ depth: { symbol, reading } });
+        set({ depth: { symbol, reading, receivedAt: Date.now() } });
         return;
       }
       case 'spot':

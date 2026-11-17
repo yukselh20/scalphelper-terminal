@@ -66,6 +66,8 @@ export class DepthFeed {
     });
     deps.socket.on('close', () => {
       this.open = false;
+      // No events reach the books now: stop reading them until the next sync.
+      for (const coin of this.coins.values()) this.resetCoin(coin);
     });
     deps.socket.on('message', (message) => this.handle(message));
   }

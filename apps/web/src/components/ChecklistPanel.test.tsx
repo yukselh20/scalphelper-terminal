@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bullishCloses, fromCloses } from '../../../../packages/shared/src/indicators/testSeries';
 import type { ChecklistFeed, createChecklistData } from '../lib/checklistData';
+import { useOverviewStore } from '../stores/overviewStore';
 import { createTabsStore } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
 import { ChecklistPanel } from './ChecklistPanel';
@@ -22,6 +23,8 @@ vi.mock('../stores/watchlistStore', async (importOriginal) => {
 afterEach(() => {
   cleanup();
   useWatchlistStore.getState().reset();
+  useOverviewStore.getState().reset();
+  vi.useRealTimers();
 });
 
 const A = 'AUSDT_PERP';
@@ -75,7 +78,7 @@ beforeEach(() => {
 });
 
 const rowsShown = () => screen.getAllByRole('listitem').map((li) => li.textContent);
-const header = () => screen.getByRole('heading', { level: 2 }).closest('header')!.textContent!;
+const header = () => screen.getByText(/^Lean:/).closest('header')!.textContent!;
 
 describe('ChecklistPanel', () => {
   it('shows the 15 default rows with their icons and texts for the active coin', () => {
@@ -98,7 +101,9 @@ describe('ChecklistPanel', () => {
       '▲Stoch div 4hbullish · confirmed 3 bars ago',
       '–Stoch div Dnone in the last 12 bars',
     ]);
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AUSDT');
+    // The card above names the coin; the checklist has no name line of its own.
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(document.querySelector('.overview-name')!.textContent).toBe('AUSDT');
   });
 
   it('counts RSI and Stoch divergence on the same timeframe as one vote', () => {
@@ -153,11 +158,11 @@ describe('ChecklistPanel', () => {
     data.emit({ ...feedFor(A), stale: true });
     const panel = screen.getByRole('region', { name: 'Scalp checklist' });
     expect(panel.querySelector('.checklist-stale')).not.toBeNull();
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('AUSDT');
+    expect(header()).toContain('loading BUSDT…');
     expect(rowsShown()[0]).toContain('$412M');
     data.emit(feedFor(B));
     expect(panel.querySelector('.checklist-stale')).toBeNull();
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('BUSDT');
+    expect(header()).not.toContain('loading');
     expect(rowsShown()[0]).toContain('$900M 24h · #1 of 3');
   });
 
@@ -195,6 +200,27 @@ describe('ChecklistPanel', () => {
     expect(data.shows.at(-1)!.symbolId).toBe(B);
   });
 
+  it('asks for the card’s data even with no rows', () => {
+    const { data } = setup([]);
+    const keys = data.shows.at(-1)!.needs.map(needKey);
+    for (const key of ['ratio:longShort:5m', 'ratio:topTraders:5m', 'ratio:exposure:5m', 'depth']) expect(keys).toContain(key);
+  });
+
+  it('re-evaluates the rows for a new depth reading at most once per 5 s', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { data } = setup();
+    act(() => useOverviewStore.getState().setOverview(A));
+    data.emit(feedFor(A));
+    work.evaluate = 0;
+    for (let i = 0; i < 10; i++) {
+      act(() => useOverviewStore.getState().onMessage({ type: 'depth', symbol: A, t: i, bidPct: 50 + i, avgBidPct: 50 + i, bandPct: 1 }));
+      act(() => vi.advanceTimersByTime(1000));
+    }
+    expect(work.evaluate).toBeGreaterThan(0);
+    expect(work.evaluate).toBeLessThanOrEqual(3);
+    expect(rowsShown().find((r) => r.includes('Depth'))).toContain('within ±1 %');
+  });
+
   it('shows an unknown row as unavailable', () => {
     setup([{ id: 'x', defId: 'someFutureRow', params: {} }, { id: 'f', defId: 'funding', params: {} }]);
     expect(rowsShown()[0]).toBe('someFutureRow · unavailable');
@@ -203,7 +229,7 @@ describe('ChecklistPanel', () => {
   it('shows the coin and no data when the symbol is not listed', () => {
     const { store } = setup();
     act(() => store.getState().loadCoin('GONEUSDT_PERP'));
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('GONEUSDT');
+    expect(document.querySelector('.overview-name')!.textContent).toBe('GONEUSDT');
     expect(screen.getByText('no data')).toBeTruthy();
     expect(screen.queryAllByRole('listitem')).toEqual([]);
   });

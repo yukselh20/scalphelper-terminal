@@ -16,6 +16,16 @@ describe('StatusBar attribution', () => {
   });
 });
 
+describe('StatusBar CoinGecko attribution', () => {
+  it('links to CoinGecko, the fundamentals source, in a new tab', () => {
+    render(<StatusBar path="/" />);
+    const link = screen.getByRole('link', { name: 'Data: CoinGecko' });
+    expect(link.getAttribute('href')).toBe('https://www.coingecko.com/');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
 describe('StatusBar workspace note', () => {
   it('shows the last workspace note until it is cleared', () => {
     render(<StatusBar path="/" />);

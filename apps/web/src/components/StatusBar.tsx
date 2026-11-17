@@ -61,6 +61,10 @@ export function StatusBar({ path }: { path: string }) {
       <a className="statusbar-attribution muted" href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
         Charts by TradingView
       </a>
+      {/* CoinGecko's attribution terms for the free API (see THIRD-PARTY-NOTICES.md). */}
+      <a className="statusbar-attribution muted" href="https://www.coingecko.com/" target="_blank" rel="noopener noreferrer">
+        Data: CoinGecko
+      </a>
       <span className="statusbar-clock">
         {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())} {utcOffsetLabel(now.getTimezoneOffset())}
       </span>

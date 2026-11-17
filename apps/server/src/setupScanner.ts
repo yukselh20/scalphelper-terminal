@@ -38,6 +38,8 @@ const ROUNDS = 3;
  * next admissions (the 7-day percentile hardly moves in an hour).
  */
 const HOURLY_REFRESH_MS = 60 * MIN;
+/** Fired-state of a coin that was short-listed as its rule was switched on: its next all-five reading is already seen. */
+const ARMED = '*';
 
 type SetupRule = Extract<AlertRule, { kind: 'setup' }>;
 
@@ -50,7 +52,7 @@ interface Deps {
   candles: { candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>>; setExtraPins(owner: 'setup', pairs: Pair[]): void };
   /** Today's UTC 1D candle open (`/fapi/v1/klines` 1d limit 1, alerts lane). */
   dayOpen(id: string): Promise<{ openTime: number; open: number }>;
-  rules: Pick<AlertStore, 'rules' | 'cooldown' | 'cooldownsOf' | 'setCooldown'>;
+  rules: Pick<AlertStore, 'rules' | 'cooldown' | 'cooldownsOf' | 'setCooldown' | 'seen' | 'setSeen' | 'clearSeen'>;
   record(rule: AlertRule, items: RecordItem[], groupTitle?: string): unknown;
   now?(): number;
   log?(message: string): void;
@@ -71,8 +73,8 @@ interface RuleState {
   /** Times of admissions and of daily-open fetches, for the per-5-minute caps. */
   admitted: number[];
   dayFetches: number[];
-  /** Per coin: the previous check's "all five" (unknown after a start), and its divKey. */
-  prev: Map<string, { all: boolean; divKey: string | null }>;
+  /** Switched on during this run: coins short-listed in the first check count as already seen. */
+  arming?: boolean;
   /** Per short-listed coin: the five conditions as last evaluated. */
   conditions: Map<string, AlertCondition[]>;
   note?: string;
@@ -103,6 +105,8 @@ export class SetupScanner {
   private readonly bars = new Map<string, Held<Candle[]>>();
   private timer: NodeJS.Timeout | null = null;
   private pinned = '';
+  /** Setup rules seen switched off: their fired-state is forgotten, and switching on arms them. */
+  private readonly off = new Set<string>();
 
   constructor(private readonly deps: Deps) {
     this.now = deps.now ?? Date.now;
@@ -123,7 +127,7 @@ export class SetupScanner {
   private stateOf(ruleId: string): RuleState {
     let s = this.states.get(ruleId);
     if (!s) {
-      s = { list: [], admitted: [], dayFetches: [], prev: new Map(), conditions: new Map() };
+      s = { list: [], admitted: [], dayFetches: [], conditions: new Map() };
       this.states.set(ruleId, s);
     }
     return s;
@@ -137,10 +141,11 @@ export class SetupScanner {
   async check(): Promise<void> {
     for (let round = 0; round < ROUNDS; round++) {
       const waits = this.pass(round === 0);
-      if (waits.length === 0) return;
+      if (waits.length === 0) break;
       await Promise.allSettled(waits);
+      if (round === ROUNDS - 1) this.pass(false);
     }
-    this.pass(false);
+    for (const s of this.states.values()) delete s.arming;
   }
 
   /** Returns the requests for missing data started in this pass. `refresh`: also ask for held data again. */
@@ -158,11 +163,14 @@ export class SetupScanner {
     const symbols = this.deps.symbols.all();
     const info = new Map(symbols.map((s) => [s.id, s]));
     for (const rule of rules) {
-      const state = this.stateOf(rule.id);
       if (!rule.enabled) {
         this.states.delete(rule.id);
+        if (!this.off.has(rule.id)) this.deps.rules.clearSeen(rule.id);
+        this.off.add(rule.id);
         continue;
       }
+      const state = this.stateOf(rule.id);
+      if (this.off.delete(rule.id)) state.arming = true;
       if (paused) {
         state.note = 'paused: Binance stream down';
         continue;
@@ -202,7 +210,7 @@ export class SetupScanner {
     };
     for (const id of [...state.list]) {
       const pick = pickOf.get(id);
-      if (!pick || daily(pick).held === false) this.leave(state, id);
+      if (!pick || daily(pick).held === false) this.leave(rule, state, id);
     }
     for (const pick of picks) {
       const listed = state.list.includes(pick.symbol);
@@ -217,6 +225,7 @@ export class SetupScanner {
       if (!listed && held) {
         state.list.push(pick.symbol);
         state.admitted.push(now);
+        if (state.arming && this.deps.rules.seen(rule.id, pick.symbol) === undefined) this.deps.rules.setSeen(rule.id, pick.symbol, ARMED);
       }
     }
 
@@ -240,28 +249,29 @@ export class SetupScanner {
     }
   }
 
-  private leave(state: RuleState, id: string): void {
+  private leave(rule: SetupRule, state: RuleState, id: string): void {
     state.list = state.list.filter((s) => s !== id);
     state.conditions.delete(id);
-    const prev = state.prev.get(id);
-    state.prev.set(id, { all: false, divKey: prev?.divKey ?? null });
+    this.deps.rules.setSeen(rule.id, id, undefined);
   }
 
   /**
-   * The event rule. All five true is an event when the previous check had one false, or when the
-   * divergence is a new one; after a start (previous unknown) only when the divergence differs from
-   * the one of the saved cooldown. An n/a condition leaves the previous result as it was, so a
-   * fetch that failed for a moment is no new event. An event inside the cooldown is dropped.
+   * The event rule, on the fired-state saved in the alert store (so it holds across restarts). All
+   * five true is an event when the last reading had one false, or when the divergence is a new one.
+   * A coin already true when its rule was switched on is seen. An n/a condition leaves the state as
+   * it was, so a fetch that failed for a moment is no new event. An event inside the cooldown is
+   * dropped, and stays dropped: the state moves on all the same.
    */
   private event(rule: SetupRule, state: RuleState, id: string, conditions: AlertCondition[], divKey: string | null, now: number): RecordItem | null {
     if (conditions.some((c) => c.held === null)) return null;
     const all = conditions.every((c) => c.held === true);
-    const prev = state.prev.get(id);
-    state.prev.set(id, { all, divKey: all ? divKey : (prev?.divKey ?? null) });
+    const seen = this.deps.rules.seen(rule.id, id);
+    const key = divKey ?? '';
+    this.deps.rules.setSeen(rule.id, id, all ? key : undefined);
     if (!all) return null;
-    const saved = this.deps.rules.cooldown(rule.id, id);
-    const isEvent = prev === undefined ? saved?.divKey !== divKey : !prev.all || prev.divKey !== divKey;
+    const isEvent = seen === undefined ? !state.arming : seen !== ARMED && seen !== key;
     if (!isEvent) return null;
+    const saved = this.deps.rules.cooldown(rule.id, id);
     if (saved && now < saved.untilMs) return null;
     this.deps.rules.setCooldown(rule.id, id, now + rule.cooldownMs, divKey ?? undefined);
     const name = rule.params.side === 'long' ? 'Long setup' : 'Short setup';

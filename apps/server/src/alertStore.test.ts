@@ -223,6 +223,40 @@ describe('AlertStore', () => {
     expect(counter.writes).toBe(2);
   });
 
+  it('keeps the setup fired-state apart from cooldowns: kept past cooldown end and saves, cleared per rule', () => {
+    const { make, file } = setup();
+    const store = make();
+    store.load();
+    store.setCooldown(SETUP_LONG_ID, 'HUMAUSDT_PERP', NOW + HOUR, 'hiddenBull:111:222');
+    store.setSeen(SETUP_LONG_ID, 'HUMAUSDT_PERP', 'hiddenBull:111:222');
+    store.flush();
+    vi.advanceTimersByTime(2 * HOUR);
+    store.ack(1);
+    expect(file().cooldowns).toEqual({});
+    const again = make();
+    again.load();
+    expect(again.seen(SETUP_LONG_ID, 'HUMAUSDT_PERP')).toBe('hiddenBull:111:222');
+    again.setSeen(SETUP_LONG_ID, 'HUMAUSDT_PERP', undefined);
+    expect(again.seen(SETUP_LONG_ID, 'HUMAUSDT_PERP')).toBeUndefined();
+    again.setSeen(SETUP_SHORT_ID, 'BTCUSDT_PERP', 'bear:1:2');
+    again.clearSeen(SETUP_SHORT_ID);
+    expect(again.seen(SETUP_SHORT_ID, 'BTCUSDT_PERP')).toBeUndefined();
+  });
+
+  it('a file without fired-state takes it from the setup cooldowns divKey', () => {
+    const { dir, make } = setup();
+    const old = make();
+    old.load();
+    old.setCooldown(SETUP_LONG_ID, 'HUMAUSDT_PERP', NOW + HOUR, 'bull:1:2');
+    old.flush();
+    const raw = JSON.parse(readFileSync(join(dir, 'alerts.json'), 'utf8'));
+    delete raw.seen;
+    writeFileSync(join(dir, 'alerts.json'), JSON.stringify(raw));
+    const store = make();
+    store.load();
+    expect(store.seen(SETUP_LONG_ID, 'HUMAUSDT_PERP')).toBe('bull:1:2');
+  });
+
   it('ack only moves forward and is written at once', () => {
     const { fs, counter } = countingFs();
     const { make } = setup({ fs });

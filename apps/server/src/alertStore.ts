@@ -19,11 +19,18 @@ export interface Cooldown {
   divKey?: string;
 }
 type Cooldowns = Record<string, Record<string, Cooldown>>;
+/**
+ * Setup rules' fired-state per rule and coin: the divKey of the coin's last all-five reading
+ * (the scanner's `ARMED` when it was already true as the rule was switched on). No entry: the last reading
+ * was not all five. Kept apart from cooldowns and never dropped when a cooldown ends.
+ */
+type Seen = Record<string, Record<string, string>>;
 interface AlertsFile {
   version: 1;
   rev: number;
   rules: AlertRule[];
   cooldowns: Cooldowns;
+  seen: Seen;
   ackSeq: number;
 }
 export type Ctx = { symbols: Set<string>; lists: Set<string> };
@@ -54,6 +61,21 @@ function parseCooldowns(raw: unknown): Cooldowns {
   return out;
 }
 
+function parseSeen(raw: unknown, cooldowns: Cooldowns): Seen {
+  const out: Seen = {};
+  if (!isObject(raw)) {
+    // A file from before the fired-state: the divKey of a setup cooldown is the last one fired.
+    for (const ruleId of SETUP_IDS)
+      for (const [symbol, c] of Object.entries(cooldowns[ruleId] ?? {})) if (c.divKey !== undefined) (out[ruleId] ??= {})[symbol] = c.divKey;
+    return out;
+  }
+  for (const [ruleId, bySymbol] of Object.entries(raw)) {
+    if (!isObject(bySymbol)) continue;
+    for (const [symbol, key] of Object.entries(bySymbol)) if (typeof key === 'string') (out[ruleId] ??= {})[symbol] = key;
+  }
+  return out;
+}
+
 /**
  * The alert rules and their server-side state in `alerts.json`: rules, cooldowns per rule and coin
  * (with the divergence of a setup firing) and `ackSeq`, the last history entry the user has seen.
@@ -78,7 +100,7 @@ export class AlertStore {
   }
 
   private defaults(): AlertsFile {
-    return { version: 1, rev: 0, rules: defaultSetupRules(this.now()), cooldowns: {}, ackSeq: 0 };
+    return { version: 1, rev: 0, rules: defaultSetupRules(this.now()), cooldowns: {}, seen: {}, ackSeq: 0 };
   }
 
   private parse = (raw: unknown): { value: AlertsFile } | { error: string } => {
@@ -92,12 +114,14 @@ export class AlertStore {
     }
     // The setup rules always exist, at their defaults when missing.
     for (const setup of defaultSetupRules(this.now())) if (!rules.some((r) => r.id === setup.id)) rules.push(setup);
+    const cooldowns = parseCooldowns(raw.cooldowns);
     return {
       value: {
         version: 1,
         rev: finite(raw.rev) ? raw.rev : 0,
         rules,
-        cooldowns: parseCooldowns(raw.cooldowns),
+        cooldowns,
+        seen: parseSeen(raw.seen, cooldowns),
         ackSeq: finite(raw.ackSeq) ? raw.ackSeq : 0,
       },
     };
@@ -174,7 +198,9 @@ export class AlertStore {
     if (!this.file.rules.some((r) => r.id === id)) return 404;
     const cooldowns = { ...this.file.cooldowns };
     delete cooldowns[id];
-    this.file = { ...this.file, cooldowns };
+    const seen = { ...this.file.seen };
+    delete seen[id];
+    this.file = { ...this.file, cooldowns, seen };
     this.changeRules(this.file.rules.filter((r) => r.id !== id));
     return 200;
   }
@@ -246,6 +272,33 @@ export class AlertStore {
   setCooldown(ruleId: string, symbol: string, untilMs: number, divKey?: string): void {
     const bySymbol = { ...(this.file.cooldowns[ruleId] ?? {}), [symbol]: { untilMs, ...(divKey !== undefined ? { divKey } : {}) } };
     this.file = { ...this.file, cooldowns: { ...this.file.cooldowns, [ruleId]: bySymbol } };
+    this.saveSoon();
+  }
+
+  /** A setup rule's fired-state of a coin (see `Seen`); undefined when its last reading was not all five. */
+  seen(ruleId: string, symbol: string): string | undefined {
+    return this.file.seen[ruleId]?.[symbol];
+  }
+
+  setSeen(ruleId: string, symbol: string, key: string | undefined): void {
+    if (this.seen(ruleId, symbol) === key) return;
+    const bySymbol = { ...(this.file.seen[ruleId] ?? {}) };
+    if (key === undefined) delete bySymbol[symbol];
+    else bySymbol[symbol] = key;
+    this.file = { ...this.file, seen: { ...this.file.seen, [ruleId]: bySymbol } };
+    this.saveSoon();
+  }
+
+  /** Forgets a rule's fired-state (the rule was switched off). */
+  clearSeen(ruleId: string): void {
+    if (Object.keys(this.file.seen[ruleId] ?? {}).length === 0) return;
+    const seen = { ...this.file.seen };
+    delete seen[ruleId];
+    this.file = { ...this.file, seen };
+    this.saveSoon();
+  }
+
+  private saveSoon(): void {
     if (!this.timer) {
       this.timer = setTimeout(() => {
         this.timer = null;
@@ -291,7 +344,9 @@ export class AlertStore {
       const live = Object.entries(bySymbol).filter(([, c]) => c.untilMs > now);
       if (live.length > 0) cooldowns[ruleId] = Object.fromEntries(live);
     }
-    this.file = { ...this.file, cooldowns };
+    const seen: Seen = {};
+    for (const [ruleId, bySymbol] of Object.entries(this.file.seen)) if (this.file.rules.some((r) => r.id === ruleId) && Object.keys(bySymbol).length > 0) seen[ruleId] = bySymbol;
+    this.file = { ...this.file, cooldowns, seen };
     try {
       writeSafely(this.fs, this.opts.dir, FILE, JSON.stringify(this.file), this.diskGood);
       this.diskGood = true;

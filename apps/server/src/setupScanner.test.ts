@@ -332,6 +332,66 @@ describe('SetupScanner', () => {
     expect(second.titles()).toEqual(['Long setup · C1USDT']);
   });
 
+  it('restart after the cooldown ended and another write, setup still holding: no entry', async () => {
+    const first = setup();
+    first.market(ids(1));
+    await first.check();
+    expect(first.state.fired).toHaveLength(1);
+    first.rules.flush();
+    vi.advanceTimersByTime(5 * HOUR);
+    first.rules.ack(1); // any write after the cooldown ended
+    const second = setup({ dir: first.dir });
+    second.market(ids(1));
+    await second.check();
+    await second.check();
+    expect(second.state.fired).toEqual([]);
+  });
+
+  it('restart: a new divergence dropped inside the cooldown stays dropped', async () => {
+    const first = setup();
+    first.market(ids(1));
+    await first.check();
+    first.state.candles.set('C0USDT_PERP', shifted(BULL_CANDLES));
+    await first.check();
+    await first.check();
+    expect(first.state.fired).toHaveLength(1);
+    first.rules.flush();
+    vi.advanceTimersByTime(5 * HOUR);
+    const second = setup({ dir: first.dir });
+    second.market(ids(1));
+    second.state.candles.set('C0USDT_PERP', shifted(BULL_CANDLES));
+    await second.check();
+    await second.check();
+    expect(second.state.fired).toEqual([]);
+  });
+
+  it('a setup rule switched off and on arms silently; a later false → true fires', async () => {
+    const { state, rules, market, check } = setup();
+    const ctx = { symbols: new Set<string>(), lists: new Set<string>() };
+    const toggle = (enabled: boolean) => rules.replace(SETUP_LONG_ID, { ...rules.rules().find((r) => r.id === SETUP_LONG_ID)!, enabled }, ctx);
+    market(ids(2));
+    await check();
+    expect(state.fired).toHaveLength(1);
+    vi.advanceTimersByTime(5 * HOUR);
+    toggle(false);
+    await check();
+    toggle(true);
+    // C1 gets a new divergence while the rule is off: already true when switched on, so seen.
+    state.candles.set('C1USDT_PERP', shifted(BULL_CANDLES));
+    await check();
+    await check();
+    expect(state.fired).toHaveLength(1);
+    state.long5m.set('C0USDT_PERP', 55);
+    vi.advanceTimersByTime(5 * MIN);
+    await check();
+    await check();
+    state.long5m.set('C0USDT_PERP', 44.2);
+    vi.advanceTimersByTime(5 * MIN);
+    await check();
+    await check();
+    expect(state.fired.map((f) => f.items.map((i) => i.symbol))).toEqual([['C0USDT_PERP', 'C1USDT_PERP'], ['C0USDT_PERP']]);
+  });
+
   it('groups the coins of one check into one toast', async () => {
     const { scanner, state, market } = setup();
     market(ids(4));

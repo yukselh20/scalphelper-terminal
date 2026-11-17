@@ -7,7 +7,8 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { buildApp } from './api';
 import { createBinanceRest, makeProxyFetch } from './binanceRest';
 import { ALL_MARKET_STREAMS, BinanceStream } from './binanceStream';
-import { Budget } from './budget';
+import { Budget, type Lane } from './budget';
+import type { Cost } from './weights';
 import { CandleCache } from './candleCache';
 import { CandleService, budgetedGet } from './candles';
 import { createCoinGecko } from './coingecko';
@@ -41,9 +42,9 @@ loadEnvFile(fileURLToPath(new URL('../../../.env', import.meta.url)), process.en
 const config = loadConfig(process.env);
 // Every Binance REST call goes through the budget, which keeps us under Binance's limits and
 // makes background work wait before the coin on screen ever has to.
-const budget = new Budget({ ceilings: config.ceilings, concurrency: config.sweepConcurrency });
-// WEIGHT_LOG=1: one line a minute with the request weight per endpoint (diagnostics).
+// WEIGHT_LOG=1: one line a minute with the request weight per endpoint and per lane (diagnostics).
 const weightLog = process.env.WEIGHT_LOG === '1' ? new WeightLog() : null;
+const budget = new Budget({ ceilings: config.ceilings, concurrency: config.sweepConcurrency, ...(weightLog ? { onStart: (lane: Lane, cost: Cost) => weightLog.noteLane(lane, cost) } : {}) });
 const rawRest = createBinanceRest({
   baseUrl: config.restBase,
   fetch: makeProxyFetch(config.httpsProxy),

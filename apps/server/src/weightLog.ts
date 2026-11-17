@@ -1,5 +1,6 @@
 import type { BinanceRest } from './binanceRest';
-import { costOf } from './weights';
+import type { Lane } from './budget';
+import { costOf, type Cost } from './weights';
 
 const MINUTE = 60_000;
 
@@ -11,11 +12,14 @@ export interface WeightMinute {
   header: number | null;
   /** Sorted by path. */
   endpoints: { path: string; calls: number; weight: number }[];
+  /** Per budget lane: weight and OI-history requests started in this minute, sorted by lane. */
+  lanes: { lane: Lane; weight: number; oiHist: number }[];
 }
 
 interface Bucket {
   header: number | null;
   paths: Map<string, { calls: number; weight: number }>;
+  lanes: Map<Lane, { weight: number; oiHist: number }>;
 }
 
 /**
@@ -46,6 +50,15 @@ export class WeightLog {
     };
   }
 
+  /** A request the budget started in `lane` (the budget's `onStart`). */
+  noteLane(lane: Lane, cost: Cost): void {
+    const lanes = this.bucket(this.now()).lanes;
+    const row = lanes.get(lane) ?? { weight: 0, oiHist: 0 };
+    if (cost.budget === 'weight') row.weight += cost.weight;
+    else row.oiHist++;
+    lanes.set(lane, row);
+  }
+
   noteHeader(used: number, requestStartedAtMs: number): void {
     if (!Number.isFinite(used)) return;
     const bucket = this.bucket(requestStartedAtMs);
@@ -61,7 +74,8 @@ export class WeightLog {
       const bucket = this.buckets.get(start)!;
       this.buckets.delete(start);
       const endpoints = [...bucket.paths].map(([path, row]) => ({ path, ...row })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-      out.push({ minuteStartMs: start, counted: endpoints.reduce((sum, e) => sum + e.weight, 0), header: bucket.header, endpoints });
+      const lanes = [...bucket.lanes].map(([lane, row]) => ({ lane, ...row })).sort((a, b) => (a.lane < b.lane ? -1 : 1));
+      out.push({ minuteStartMs: start, counted: endpoints.reduce((sum, e) => sum + e.weight, 0), header: bucket.header, endpoints, lanes });
     }
     return out;
   }
@@ -69,14 +83,15 @@ export class WeightLog {
   static format(minute: WeightMinute): string {
     const time = new Date(minute.minuteStartMs).toISOString().slice(11, 16);
     const parts = [...minute.endpoints].sort((a, b) => b.weight - a.weight || b.calls - a.calls).map((e) => `${e.path} ${e.weight} (${e.calls} calls)`);
-    return `Weight ${time} UTC: header ${minute.header ?? 'none'}, counted ${minute.counted} | ${parts.join(', ')}`;
+    const lanes = minute.lanes.map((l) => `${l.lane} ${l.weight} w + ${l.oiHist} oiHist`);
+    return `Weight ${time} UTC: header ${minute.header ?? 'none'}, counted ${minute.counted} | ${parts.join(', ')}${lanes.length > 0 ? ` | lanes: ${lanes.join(', ')}` : ''}`;
   }
 
   private bucket(atMs: number): Bucket {
     const start = Math.floor(atMs / MINUTE) * MINUTE;
     let bucket = this.buckets.get(start);
     if (!bucket) {
-      bucket = { header: null, paths: new Map() };
+      bucket = { header: null, paths: new Map(), lanes: new Map() };
       this.buckets.set(start, bucket);
     }
     return bucket;

@@ -54,6 +54,18 @@ describe('Budget', () => {
     expect(order).toEqual(['preload', 'alerts']);
   });
 
+  it('tells onStart the lane and cost of each request it starts, not of one dropped', async () => {
+    const started: [Lane, string][] = [];
+    const budget = new Budget({ ceilings, concurrency: 5, onStart: (lane, cost) => void started.push([lane, cost.budget]) });
+    await budget.run('alerts', OI, async () => {});
+    await budget.run('sweep', W(1), async () => {});
+    await budget.run('alerts', OI, async () => {}, { wanted: () => false }).catch(() => {});
+    expect(started).toEqual([
+      ['alerts', 'oiHist'],
+      ['sweep', 'weight'],
+    ]);
+  });
+
   it('the alerts lane stops at 60 % of the OI-history limit', async () => {
     const budget = make(2000);
     for (let i = 0; i < 600; i++) await budget.run('alerts', OI, async () => {});

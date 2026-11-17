@@ -2,7 +2,7 @@
 
 A local crypto market-monitoring terminal for scalping. Monitoring only: it places no trades.
 
-Milestone 2b: a frame of movable panels. Coin tabs show one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI; a reference chart (BTC, daily) sits below them; the lists panel holds the live watchlist of every Binance USDT perpetual, a Signals list filled by pasting symbols, and lists of your own. Named layouts, export and import; the workspace is kept by the backend. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the design and `docs/milestone-2b-review-notes.md` for the measured switch times.
+A frame of movable panels. Coin tabs show one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI, with divergences marked; a reference chart (BTC, daily) sits below them; the lists panel holds the live watchlist of every Binance USDT perpetual, a Signals list filled by pasting symbols, and lists of your own. The Market Overview card shows the coin's sentiment bars, funding and fundamentals with a checklist; alerts (milestone 4) watch the market for a long or short setup, price crosses, open interest and funding, and the coins of your tabs. Named layouts, export and import; the workspace is kept by the backend. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the designs and the `docs/milestone-*-review-notes.md` files for what was measured.
 
 ![Milestone 2b](docs/milestone-2b.jpg)
 
@@ -37,7 +37,7 @@ Open http://127.0.0.1:5173. This runs the backend on 8787 and the Vite dev serve
 
 ### The frame
 
-- The panels (Charts, Lists, Reference, Market Overview, News) can be dragged by their tab, stacked, and resized at their borders. Charts and Lists cannot be closed; the others can, and **+ Panel** in the top bar brings them back (up to three reference charts). Market Overview and News are placeholders until later milestones.
+- The panels (Charts, Lists, Reference, Market Overview, News) can be dragged by their tab, stacked, and resized at their borders. Charts and Lists cannot be closed; the others can, and **+ Panel** in the top bar brings them back (up to three reference charts). News is a placeholder until a later milestone. **Alerts** is a panel of its own, by default stacked with Market Overview.
 - The **reference chart** shows BTC on the daily timeframe by default. Click its symbol to pick another, and its timeframe and indicators work like any pane. Lists, clicks and Up / Down never change it. Its crosshair follows the coin panes by time, and the other way round.
 - `⋯` next to `▦ +` saves the active tab's panes as the default for new tabs, or resets it to the built-in four.
 
@@ -46,6 +46,14 @@ Open http://127.0.0.1:5173. This runs the backend on 8787 and the Vite dev serve
 - **Futures** is the full watchlist. **Signals** and your own lists (`+` to create, `▾` on a list's tab to rename or delete it) hold coins in the order you added them; Up / Down step through the list you are viewing, and the coins after the active one are kept warm so stepping stays fast.
 - Paste symbols into the box above a list and press **Add** (or Ctrl+Enter). Separators can be commas, spaces, semicolons or new lines, and the usual chat forms are understood: `THE`, `$THE`, `#the`, `THEUSDT`, `THE/USDT`, `THEUSDT.P`, `THE-PERP`, `PEPE` (finds `1000PEPEUSDT`). Coins already in the list are not added twice; anything not found is named under the box.
 - A header click sorts a list for the moment; **Pasted order** goes back. `✕` on a row (or **Delete** with the row marked) removes a coin; **Clear** empties the list after asking. A coin Binance no longer lists stays greyed and cannot be loaded.
+
+### Alerts
+
+- The **Alerts** panel (or the bell in the top bar) lists the rules with their scope, a switch, edit and delete. **+ New** adds one: price cross (one coin), OI change over a window, funding level or trend (a coin, a market or a list), lean change or crowded-side flip (the coins of your open tabs). **Export** / **Import** move the rules as a file.
+- **Long setup** and **Short setup** are built in (Long on, Short off). They watch the whole market for a top gainer (loser) with volume, a green (red) day, the shorts (longs) in the majority and a fresh divergence on 4h. The five conditions of each short-listed coin show under the rule. A setup fires once per event: not again by time, nor after a restart.
+- Right-click on the price pane: **Alert at 0.0102** (the price under the pointer; it crosses up when set above the price, down when below). The form does the same unless you pick a direction. The alert shows as a dashed line on every pane of the coin; drag it to move the level, right-click it to remove it.
+- A firing shows a toast in every window; one window plays a tone and shows a browser notification, also with the tab in the background. Sound starts after your first click in the page; notification permission is asked when you first save an alert. A notification click opens the coin.
+- Alerts that fire while no window is open are counted on the bell and listed as missed; the history keeps the last 30 days (2,000 entries).
 
 ### Layouts, export and import
 
@@ -85,9 +93,9 @@ Both REST calls and WebSocket connections go through the proxy.
 | `BINANCE_REST` | `https://fapi.binance.com` | Futures REST base |
 | `BINANCE_WS` | `wss://fstream.binance.com/market` | Futures WebSocket base |
 | `OI_CACHE_FILE` | `.cache/oi-history.json` | Where recent OI samples are kept between restarts |
-| `DATA_DIR` | `.data` (in the project folder) | Where the workspace is saved (`workspace.json`, `workspace.bak.json`), and the alerts: rules and their cooldowns in `alerts.json` (backup `alerts.bak.json`), the alert history in `alert-history.jsonl` (newest 2,000 entries of the last 30 days) |
+| `DATA_DIR` | `.data` (in the project folder) | Where the workspace is saved (`workspace.json`, `workspace.bak.json`), and the alerts: rules, cooldowns, what each setup last fired for and the history counter in `alerts.json` (backup `alerts.bak.json`, used when `alerts.json` cannot be read), the alert history in `alert-history.jsonl` (newest 2,000 entries of the last 30 days) |
 | `CEIL_WEIGHT_ALERTS`, `CEIL_OIHIST_ALERTS` | `85`, `60` | How far alert requests (setup short list, tab alerts) may fill Binance's request weight and OI-history limits, in percent. Alert requests wait behind the browser's own preloads. The same `CEIL_WEIGHT_<LANE>` / `CEIL_OIHIST_<LANE>` form works for the other lanes |
-| `WEIGHT_LOG` | off | `1`: the backend logs one line a minute with Binance's used-weight header and the request weight per endpoint |
+| `WEIGHT_LOG` | off | `1`: the backend logs one line a minute with Binance's used-weight header, the request weight per endpoint, and the weight and OI-history requests per budget lane (`alerts`, `preload`, `sweep`, …) |
 
 ## How the data works
 

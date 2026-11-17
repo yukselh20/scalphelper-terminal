@@ -78,7 +78,8 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
  * the line only on screen; the rule is sent once, on release.
  */
 export function createAlertGestures(deps: GestureDeps) {
-  let drag: { id: string; price: number | null } | null = null;
+  /** `symbol`: the pane's coin at the press; a release over another coin sends nothing. */
+  let drag: { id: string; price: number | null; symbol: string | null } | null = null;
   const lineAt = (y: number) => hitLine(y, deps.lines(), deps.yOf);
   const refresh = () => deps.refresh().catch(() => {});
 
@@ -126,7 +127,7 @@ export function createAlertGestures(deps: GestureDeps) {
     down(y: number): boolean {
       const id = lineAt(y);
       if (!id) return false;
-      drag = { id, price: null };
+      drag = { id, price: null, symbol: deps.symbol() };
       return true;
     },
 
@@ -144,7 +145,7 @@ export function createAlertGestures(deps: GestureDeps) {
       drag = null;
       if (!ended || ended.price === null) return;
       const rule = deps.rule(ended.id);
-      if (!rule || rule.kind !== 'price' || ended.price === rule.params.level) {
+      if (!rule || rule.kind !== 'price' || ended.price === rule.params.level || deps.symbol() !== ended.symbol) {
         deps.preview(ended.id, null);
         return;
       }

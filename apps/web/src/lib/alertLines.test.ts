@@ -122,6 +122,16 @@ describe('alert gestures', () => {
     expect(g.dragging()).toBe(false);
   });
 
+  it('a drag whose pane loads another coin before the release sends nothing', async () => {
+    const { g, deps, previews } = gestures([price('a', 'HUMAUSDT_PERP', 0.0102)]);
+    g.down(899);
+    g.move(910);
+    deps.symbol = () => 'BTCUSDT_PERP';
+    await g.up();
+    expect(deps.api.updateAlert).not.toHaveBeenCalled();
+    expect(previews.has('a')).toBe(false);
+  });
+
   it('a press away from every line is not a drag; a release without a move sends nothing', async () => {
     const { g, deps } = gestures([price('a', 'HUMAUSDT_PERP', 0.0102)]);
     expect(g.down(950)).toBe(false);

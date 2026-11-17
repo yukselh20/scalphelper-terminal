@@ -33,6 +33,8 @@ export interface Settings {
   template: Pane[] | null;
   /** The scalp checklist's rows; absent = the default rows. */
   checklist?: ChecklistRow[];
+  /** The Alerts panel was added to the layouts once (a file saved before milestone 4 gets it then). */
+  alertsPanelAdded?: boolean;
 }
 
 export const LIMITS = { tabs: 40, panes: 16, indicators: 20 };

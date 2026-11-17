@@ -9,6 +9,7 @@ const TITLES: Record<PanelRecord['kind'], string> = {
   lists: 'Lists',
   marketOverview: 'Market Overview',
   news: 'News',
+  alerts: 'Alerts',
 };
 const LISTS_WIDTH_PX = 700;
 const REFERENCE_HEIGHT = 0.28;
@@ -41,7 +42,23 @@ export function defaultPlacements(panels: PanelRecord[]): DockPlacement[] {
     const above = overview ?? lists;
     out.push({ id: news.id, ...(above ? { beside: { panel: above.id, direction: 'below' as const } } : {}) });
   }
+  const alerts = of('alerts')[0];
+  if (alerts) {
+    // A tab in the Market Overview group; below the lists when that is closed.
+    if (overview) out.push({ id: alerts.id, beside: { panel: overview.id, direction: 'within' } });
+    else out.push({ id: alerts.id, ...(lists ? { beside: { panel: lists.id, direction: 'below' as const } } : {}) });
+  }
   return out;
+}
+
+/**
+ * The id of the Alerts panel when a saved arrangement holds every other panel of the layout and
+ * nothing more (saved before milestone 4): it is then kept and the panel added to it.
+ */
+export function onlyAlertsMissing(panels: PanelRecord[], dockPanelIds: string[]): string | null {
+  const alerts = panels.find((p) => p.kind === 'alerts');
+  if (!alerts || dockPanelIds.includes(alerts.id)) return null;
+  return arrangementMatches(panels.filter((p) => p !== alerts), dockPanelIds) ? alerts.id : null;
 }
 
 /** The saved arrangement holds exactly the layout's panels. */

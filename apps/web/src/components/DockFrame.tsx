@@ -1,13 +1,15 @@
 import { activeLayout, type PanelRecord } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useStore, type StoreApi } from 'zustand';
-import { arrangementMatches, defaultPlacements, panelTitle } from '../lib/dockModel';
+import { arrangementMatches, defaultPlacements, onlyAlertsMissing, panelTitle } from '../lib/dockModel';
 import { DockView, type DockHandle, type DockPanelSpec } from '../lib/dockPort';
 import type { TabsState } from '../stores/tabsStore';
 
 interface Props {
   store: StoreApi<TabsState>;
   renderPanel(panel: PanelRecord): ReactNode;
+  /** Brings a panel to the front each time `seq` changes (the alert bell opens the Alerts panel). */
+  reveal?: { panelId: string; seq: number };
 }
 
 const FIXED = new Set<PanelRecord['kind']>(['coinTabs', 'lists']);
@@ -16,7 +18,7 @@ const FIXED = new Set<PanelRecord['kind']>(['coinTabs', 'lists']);
  * The movable frame. The store decides which panels exist; the dock decides where they are and
  * reports every move back as the layout's `dock`, which the next load restores.
  */
-export function DockFrame({ store, renderPanel }: Props) {
+export function DockFrame({ store, renderPanel, reveal }: Props) {
   const layoutId = useStore(store, (s) => s.file.activeLayoutId);
   const panels = useStore(store, (s) => activeLayout(s.file).state.panels);
   const replacements = useStore(store, (s) => s.replacements);
@@ -34,8 +36,14 @@ export function DockFrame({ store, renderPanel }: Props) {
     const handle = handleRef.current;
     if (!handle) return;
     const { dock, panels: current } = state();
-    const restored = dock !== null && handle.fromJSON(dock) && arrangementMatches(current, handle.panelIds());
+    const loaded = dock !== null && handle.fromJSON(dock);
+    const missing = loaded ? onlyAlertsMissing(current, handle.panelIds()) : null;
+    const restored = loaded && (missing !== null || arrangementMatches(current, handle.panelIds()));
     if (!restored) handle.apply(defaultPlacements(current));
+    else if (missing !== null) {
+      const placement = placementFor(missing, current);
+      if (placement) handle.addPanel(placement);
+    }
     syncedRef.current = current;
     syncedLayoutRef.current = store.getState().file.activeLayoutId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,6 +96,13 @@ export function DockFrame({ store, renderPanel }: Props) {
       restore();
     } else if (syncedRef.current !== panels) follow();
   }, [layoutId, panels, replacements, restore, follow]);
+
+  // After the effect above, so a panel restored in the same change is in the dock already.
+  const revealSeq = reveal?.seq;
+  const revealId = reveal?.panelId;
+  useEffect(() => {
+    if (revealSeq !== undefined && revealId !== undefined) handleRef.current?.reveal(revealId);
+  }, [revealSeq, revealId]);
 
   const specs = useMemo<DockPanelSpec[]>(() => panels.map((p) => ({ id: p.id, title: panelTitle(p), closable: !FIXED.has(p.kind) })), [panels]);
   const render = useCallback(

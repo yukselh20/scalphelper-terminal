@@ -1,5 +1,6 @@
-import { activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertsPanel, type AlertsActions } from './components/AlertsPanel';
 import { ChecklistPanel } from './components/ChecklistPanel';
 import { CoinTabPanel } from './components/CoinTabPanel';
 import { DockFrame } from './components/DockFrame';
@@ -10,7 +11,7 @@ import { StatusBar } from './components/StatusBar';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { browserChannel, browserNotify, createDelivery, type Delivery } from './lib/alertDelivery';
-import { api, apiSend } from './lib/api';
+import { api, apiSend, createAlert, deleteAlert, importAlerts, updateAlert } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
@@ -60,6 +61,16 @@ function alertDelivery(): Delivery {
   });
   return delivery;
 }
+
+/** What the Alerts panel does with the server and the page. */
+const alertsActions: AlertsActions = {
+  createAlert,
+  updateAlert,
+  deleteAlert,
+  importAlerts,
+  askPermission: () => alertDelivery().askPermission(),
+  open: openAlertCoin,
+};
 
 /** Sound is unlocked by the first press anywhere; the focused window delivers alerts. */
 function installAlertListeners(): () => void {
@@ -216,6 +227,12 @@ function Trading() {
   const overview = useOverviewStore((s) => s.overviewId);
   // The overview coin is served (depth book, spot polling, website) only while the panel is in the layout.
   const overviewOpen = useTabsStore((s) => hasOverviewPanel(activeLayout(s.file).state.panels));
+  const [reveal, setReveal] = useState<{ panelId: string; seq: number } | undefined>(undefined);
+  // The bell opens the Alerts panel: back into the layout if it was closed, and to the front of its group.
+  const openAlerts = useCallback(() => {
+    tabsStore.getState().restorePanel('alerts');
+    setReveal((r) => ({ panelId: PANEL_IDS.alerts, seq: (r?.seq ?? 0) + 1 }));
+  }, []);
 
   useEffect(() => {
     const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -313,6 +330,8 @@ function Trading() {
           return <ChecklistPanel />;
         case 'news':
           return <PlaceholderPanel text="News arrives in a later milestone" />;
+        case 'alerts':
+          return <AlertsPanel store={alertsStore} tabs={tabsStore} actions={alertsActions} />;
       }
     },
     [epoch, crosshair, coin, stepping, workspace.settings.marketFilter],
@@ -320,9 +339,9 @@ function Trading() {
 
   return (
     <div className={offline ? 'app offline' : 'app'}>
-      <TopBar store={tabsStore} />
+      <TopBar store={tabsStore} onOpenAlerts={openAlerts} />
       <main className="workspace">
-        <DockFrame store={tabsStore} renderPanel={renderPanel} />
+        <DockFrame store={tabsStore} renderPanel={renderPanel} reveal={reveal} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
       <Toasts store={alertsStore} onOpen={openAlertCoin} onAck={ackAlerts} />

@@ -1,6 +1,6 @@
 import type { PanelRecord } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import { arrangementMatches, defaultPlacements, panelTitle } from './dockModel';
+import { arrangementMatches, defaultPlacements, onlyAlertsMissing, panelTitle } from './dockModel';
 
 const panel = (id: string, kind: PanelRecord['kind']): PanelRecord => ({ id, kind, linkGroup: kind === 'coinTabs' || kind === 'lists' ? 'main' : null });
 const DEFAULT: PanelRecord[] = [panel('coinTabs', 'coinTabs'), panel('lists', 'lists'), panel('marketOverview', 'marketOverview'), panel('news', 'news'), panel('ref-a', 'reference')];
@@ -52,5 +52,29 @@ describe('arrangementMatches', () => {
   it('is false when a panel is missing or extra', () => {
     expect(arrangementMatches(DEFAULT, ['news', 'coinTabs', 'lists', 'marketOverview'])).toBe(false);
     expect(arrangementMatches(DEFAULT, ['news', 'ref-a', 'coinTabs', 'lists', 'marketOverview', 'ref-gone'])).toBe(false);
+  });
+});
+
+describe('the Alerts panel', () => {
+  const WITH_ALERTS = [...DEFAULT, panel('alerts', 'alerts')];
+
+  it('is titled Alerts and goes as a tab within Market Overview', () => {
+    expect(panelTitle(panel('alerts', 'alerts'))).toBe('Alerts');
+    expect(defaultPlacements(WITH_ALERTS).find((p) => p.id === 'alerts')).toEqual({ id: 'alerts', beside: { panel: 'marketOverview', direction: 'within' } });
+    const ids = defaultPlacements(WITH_ALERTS).map((p) => p.id);
+    expect(ids.indexOf('alerts')).toBeGreaterThan(ids.indexOf('marketOverview'));
+  });
+
+  it('goes below the lists when Market Overview is closed', () => {
+    const panels = WITH_ALERTS.filter((p) => p.kind !== 'marketOverview');
+    expect(defaultPlacements(panels).find((p) => p.id === 'alerts')).toEqual({ id: 'alerts', beside: { panel: 'lists', direction: 'below' } });
+  });
+
+  it('onlyAlertsMissing: a saved arrangement that lacks just the Alerts panel', () => {
+    const saved = DEFAULT.map((p) => p.id);
+    expect(onlyAlertsMissing(WITH_ALERTS, saved)).toBe('alerts');
+    expect(onlyAlertsMissing(WITH_ALERTS, [...saved, 'alerts'])).toBeNull();
+    expect(onlyAlertsMissing(WITH_ALERTS, saved.filter((id) => id !== 'news'))).toBeNull();
+    expect(onlyAlertsMissing(WITH_ALERTS, [...saved, 'ref-x'])).toBeNull();
   });
 });

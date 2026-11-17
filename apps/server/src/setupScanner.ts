@@ -2,8 +2,13 @@ import {
   crowdCondition,
   dailyCondition,
   divergenceCondition,
+  eventStep,
   gainCondition,
+  newerDivergence,
+  SETUP_ADMISSION_WINDOW_MS,
+  SETUP_ARMED,
   setupStage1,
+  shortlistStep,
   toBinanceSymbol,
   volumeCondition,
   type AlertCondition,
@@ -27,8 +32,8 @@ import type { MarketStore } from './store';
 
 const MIN = 60_000;
 const DAY = 86_400_000;
-/** Admissions to a short list (and daily-open fetches) are counted over this window. */
-const ADMISSION_WINDOW_MS = 5 * MIN;
+/** Daily-open fetches are counted over the same window as admissions. */
+const ADMISSION_WINDOW_MS = SETUP_ADMISSION_WINDOW_MS;
 const CANDLE_BARS = 499;
 /** A check waits for the data it asked for at most this many rounds. */
 const ROUNDS = 3;
@@ -38,8 +43,7 @@ const ROUNDS = 3;
  * next admissions (the 7-day percentile hardly moves in an hour).
  */
 const HOURLY_REFRESH_MS = 60 * MIN;
-/** Fired-state of a coin that was short-listed as its rule was switched on: its next all-five reading is already seen. */
-const ARMED = '*';
+const ARMED = SETUP_ARMED;
 
 type SetupRule = Extract<AlertRule, { kind: 'setup' }>;
 
@@ -81,17 +85,8 @@ interface RuleState {
   lastFiredAt?: number;
 }
 
-/**
- * Whether divergence `key` was confirmed after the `seen` one (its second pivot is later). With
- * oscillator "either", an older divergence of the other oscillator can show again when the younger
- * one is cancelled: that is not a new one.
- */
-export function newerDivergence(seen: string, key: string): boolean {
-  const pivot = (k: string) => Number(k.split(':')[2]);
-  const before = pivot(seen);
-  const after = pivot(key);
-  return Number.isFinite(before) && Number.isFinite(after) && after > before;
-}
+/** Moved to `@scalphelper/shared` (setupFiring); re-exported for existing callers. */
+export { newerDivergence };
 
 const reasonOf = (err: unknown) => (err instanceof OiLimitError ? 'waiting for Binance limit' : 'no data');
 const dropped = (err: unknown) => err instanceof Error && /no longer wanted/.test(err.message);
@@ -211,7 +206,6 @@ export class SetupScanner {
     const market = rule.scope.kind === 'market' ? rule.scope.market : 'crypto';
     const picks = setupStage1(rowList, symbols, market, p);
     const pickOf = new Map(picks.map((pick) => [pick.symbol, pick]));
-    state.admitted = state.admitted.filter((t) => t > now - ADMISSION_WINDOW_MS);
     state.dayFetches = state.dayFetches.filter((t) => t > now - ADMISSION_WINDOW_MS);
 
     // Conditions 1–3. A listed coin leaves when one is false; an unknown daily open (00:00 UTC) keeps it.
@@ -220,25 +214,16 @@ export class SetupScanner {
       const known = open && open.openTime === today ? open.open : null;
       return dailyCondition(rows.get(pick.symbol)?.price ?? null, known, p.side, info.get(pick.symbol)?.priceDecimals ?? 4);
     };
-    for (const id of [...state.list]) {
-      const pick = pickOf.get(id);
-      if (!pick || daily(pick).held === false) this.leave(rule, state, id);
+    const step = shortlistStep({ list: state.list, admitted: state.admitted }, picks, (id) => daily(pickOf.get(id)!).held, p.shortlistCap, now);
+    state.list = step.state.list;
+    state.admitted = step.state.admitted;
+    for (const id of step.left) this.leave(rule, state, id);
+    for (const id of step.needDaily) {
+      const wait = this.fetchDayOpen(id, state, p.shortlistCap, now);
+      if (wait) waits.push(wait);
     }
-    for (const pick of picks) {
-      const listed = state.list.includes(pick.symbol);
-      const room = state.list.length < p.shortlistCap && state.admitted.length < p.shortlistCap;
-      if (!listed && !room) continue;
-      const held = daily(pick).held;
-      if (held === null) {
-        const wait = this.fetchDayOpen(pick.symbol, state, p.shortlistCap, now);
-        if (wait) waits.push(wait);
-        continue;
-      }
-      if (!listed && held) {
-        state.list.push(pick.symbol);
-        state.admitted.push(now);
-        if (state.arming && this.deps.rules.seen(rule.id, pick.symbol) === undefined) this.deps.rules.setSeen(rule.id, pick.symbol, ARMED);
-      }
+    for (const id of step.joined) {
+      if (state.arming && this.deps.rules.seen(rule.id, id) === undefined) this.deps.rules.setSeen(rule.id, id, ARMED);
     }
 
     // Stage 2 for the short list, then the event rule.
@@ -277,19 +262,19 @@ export class SetupScanner {
    * dropped, and stays dropped: the state moves on all the same.
    */
   private event(rule: SetupRule, state: RuleState, id: string, conditions: AlertCondition[], divKey: string | null, now: number): RecordItem | null {
-    if (conditions.some((c) => c.held === null)) return null;
-    const all = conditions.every((c) => c.held === true);
     const seen = this.deps.rules.seen(rule.id, id);
-    const key = divKey ?? '';
-    // The newest divergence seen is kept: an older one showing again does not replace it.
-    const keep = seen !== undefined && seen !== ARMED && !newerDivergence(seen, key);
-    this.deps.rules.setSeen(rule.id, id, all ? (keep ? seen : key) : undefined);
-    if (!all) return null;
-    const isEvent = seen === undefined ? !state.arming : seen !== ARMED && newerDivergence(seen, key);
-    if (!isEvent) return null;
-    const saved = this.deps.rules.cooldown(rule.id, id);
-    if (saved && now < saved.untilMs) return null;
-    this.deps.rules.setCooldown(rule.id, id, now + rule.cooldownMs, divKey ?? undefined);
+    const result = eventStep({
+      conditions,
+      divKey,
+      seen,
+      arming: state.arming === true,
+      cooldownUntil: this.deps.rules.cooldown(rule.id, id)?.untilMs,
+      cooldownMs: rule.cooldownMs,
+      now,
+    });
+    if (result.seen !== seen) this.deps.rules.setSeen(rule.id, id, result.seen);
+    if (!result.fire) return null;
+    this.deps.rules.setCooldown(rule.id, id, result.cooldownUntil!, divKey ?? undefined);
     const name = rule.params.side === 'long' ? 'Long setup' : 'Short setup';
     return { symbol: id, title: `${name} · ${toBinanceSymbol(id)}`, conditions };
   }

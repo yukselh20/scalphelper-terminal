@@ -1,4 +1,4 @@
-import { formatCompact, formatPrice, toBinanceSymbol, type AlertKind, type AlertRule, type AlertScope, type SymbolInfo, type SymbolList } from '@scalphelper/shared';
+import { formatCompact, formatPrice, toBinanceSymbol, type AlertCondition, type AlertKind, type AlertRule, type AlertScope, type SymbolInfo, type SymbolList } from '@scalphelper/shared';
 
 export const KIND_LABELS: Record<AlertKind, string> = {
   setup: 'Setup',
@@ -80,4 +80,24 @@ export const clockText = (t: number) => {
 /** scalphelper-alerts-2026-11-17.json, by the local date. */
 export function alertsExportFileName(now: Date): string {
   return `scalphelper-alerts-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+}
+
+/**
+ * A setup entry in one line, e.g. 'Long setup · BREVUSDT · +95.8 % · #7 vol · 47.8 % long · RSI div 4h':
+ * its title, then the gain, volume rank, long share and divergence read from its conditions. A part
+ * whose condition is missing or reads otherwise is left out.
+ */
+export function setupSummary(title: string, conditions: AlertCondition[]): string {
+  const find = (test: (label: string) => boolean) => conditions.find((c) => test(c.label));
+  const parts = [title];
+  const gain = find((l) => l === 'Top gainer' || l === 'Top loser')?.text.split(' · ').at(-1);
+  if (gain && /%$/.test(gain)) parts.push(gain);
+  const vol = find((l) => l === 'Volume')?.text.match(/^#\d+/)?.[0];
+  if (vol) parts.push(`${vol} vol`);
+  const long = find((l) => l === 'Shorts majority' || l === 'Longs majority')?.text.match(/^\d+(?:\.\d+)? % long/)?.[0];
+  if (long) parts.push(long);
+  const div = find((l) => l.startsWith('Divergence '));
+  const osc = div?.held === true ? div.text.match(/^(Stoch RSI|RSI) /)?.[1] : undefined;
+  if (div && osc) parts.push(`${osc} div ${div.label.slice('Divergence '.length)}`);
+  return parts.join(' · ');
 }

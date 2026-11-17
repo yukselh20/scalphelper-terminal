@@ -1357,6 +1357,25 @@ input:focus-visible,
 .alert-shortlist-coin {
   font-weight: 600;
 }
+.alerts-panel .coin-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.alerts-panel .coin-link.alert-rule-scope {
+  color: var(--accent);
+}
+.alerts-panel .alert-rule.off .coin-link.alert-rule-scope {
+  color: var(--muted);
+}
+.alerts-panel .coin-link:hover {
+  text-decoration: underline;
+}
 .alert-shortlist ul,
 .alert-conditions {
   padding-left: 12px;

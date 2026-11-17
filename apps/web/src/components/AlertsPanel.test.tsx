@@ -142,6 +142,35 @@ describe('AlertsPanel', () => {
     expect(screen.getByText('✓ Daily green 0.01020 above open 0.00810 (+25.9 %)')).toBeTruthy();
   });
 
+  it('a coin in the short list opens in the active tab on a click', async () => {
+    const { actions } = setup();
+    await userEvent.click(within(rowOf('setupLong')).getByRole('button', { name: /short list 1/ }));
+    await userEvent.click(within(rowOf('setupLong')).getByRole('button', { name: 'HUMAUSDT' }));
+    expect(actions.open).toHaveBeenCalledWith('HUMAUSDT_PERP');
+  });
+
+  it("a coin rule's scope opens its coin on a click", async () => {
+    const { actions } = setup();
+    await userEvent.click(within(rowOf('p1')).getByRole('button', { name: 'HUMAUSDT' }));
+    expect(actions.open).toHaveBeenCalledWith('HUMAUSDT_PERP');
+    expect(within(rowOf('o1')).queryByRole('button', { name: 'Signals' })).toBeNull();
+  });
+
+  it('a setup entry shows a one-line summary; the ▸ still opens all five conditions', async () => {
+    const conditions = [
+      { label: 'Top gainer', held: true, text: '#2 of 412 crypto · +95.8 %' },
+      { label: 'Volume', held: true, text: '#7 of 412 · $210.4M' },
+      { label: 'Daily green', held: true, text: '0.01020 above open 0.00810 (+25.9 %)' },
+      { label: 'Shorts majority', held: true, text: '47.8 % long · 7d p20 49.1 · funding −0.010 % / 8h' },
+      { label: 'Divergence 4h', held: true, text: 'RSI Bull, confirmed 2 bars ago' },
+    ];
+    setup({ history: [entry(3, { kind: 'setup', ruleName: 'Long setup', symbol: 'BREVUSDT_PERP', title: 'Long setup · BREVUSDT', conditions })] });
+    await act(async () => {});
+    expect(screen.getByText('Long setup · BREVUSDT · +95.8 % · #7 vol · 47.8 % long · RSI div 4h')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Show conditions of Long setup · BREVUSDT' }));
+    expect(document.querySelectorAll('.alert-conditions li')).toHaveLength(5);
+  });
+
   it('import shows what was added, replaced and refused', async () => {
     const { actions } = setup({ actions: { importAlerts: vi.fn(async () => ({ added: ['a', 'b', 'c', 'd'], replaced: ['x', 'y'], refused: [{ error: "unknown list 'x'" }] })) } });
     const input = screen.getByLabelText('Import alerts file') as HTMLInputElement;

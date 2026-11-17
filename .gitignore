@@ -6,3 +6,4 @@ dist
 .cache
 .data
 apps/web/dist
+backtest-out

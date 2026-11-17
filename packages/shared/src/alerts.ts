@@ -51,6 +51,8 @@ export interface FundingTrendParams {
   minMove: number;
   stepShare: number;
   maxStep: number;
+  /** Fire only while the last 15 closed 1m bars carry more volume than the 15 before them. */
+  requireVolume: boolean;
 }
 export type NoParams = Record<string, never>;
 
@@ -104,7 +106,7 @@ export const ALERT_DEFAULTS: AlertParams = {
   price: { level: 0, direction: 'up', repeat: false },
   oiChange: { windowMin: 15, thresholdPct: 5, direction: 'rise' },
   fundingLevel: { comparison: 'atOrBelow', per8hPct: -0.05 },
-  fundingTrend: { direction: 'falling', window: 30, minMove: 0.05, stepShare: 60, maxStep: 50 },
+  fundingTrend: { direction: 'falling', window: 30, minMove: 0.05, stepShare: 60, maxStep: 50, requireVolume: false },
   lean: {},
   crowdFlip: {},
 };
@@ -227,6 +229,7 @@ export const ALERT_INPUTS: Record<AlertKind, Spec[]> = {
     float('minMove', 'Least move (% / 8h)', 0.001, 1),
     int('stepShare', 'Steps in its direction (%)', 50, 100),
     int('maxStep', 'Largest step (% of the move)', 10, 100),
+    bool('requireVolume', 'Require volume rising'),
   ],
   lean: [],
   crowdFlip: [],

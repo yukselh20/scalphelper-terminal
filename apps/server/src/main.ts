@@ -215,6 +215,7 @@ const alertEngine = new AlertEngine({
   tickerAgeMs: () => stream.tickerAgeMs(),
   oi: history,
   funding: fundingSampler,
+  candles: cache,
   rules: alertStore,
   history: alertHistory,
   workspace,
@@ -243,7 +244,7 @@ const tabAlerts = new TabAlerts({ workspace, store, symbols, funding: fundingSam
 alertStatus = () => [...setupScanner.status(), ...alertEngine.status(), ...tabAlerts.status()];
 poller.onSweep(() => alertEngine.checkOi());
 fundingSampler.onSample(() => {
-  alertEngine.checkFundingTrend();
+  alertEngine.checkFundingTrend().catch((err) => log(`Alerts: funding trend check failed: ${(err as Error).message}`));
   tabAlerts.check().catch((err) => log(`Alerts: tab check failed: ${(err as Error).message}`));
 });
 

@@ -59,7 +59,7 @@ describe('validateRule', () => {
     });
     expect(ALERT_DEFAULTS.oiChange).toEqual({ windowMin: 15, thresholdPct: 5, direction: 'rise' });
     expect(ALERT_DEFAULTS.fundingLevel).toEqual({ comparison: 'atOrBelow', per8hPct: -0.05 });
-    expect(ALERT_DEFAULTS.fundingTrend).toEqual({ direction: 'falling', window: 30, minMove: 0.05, stepShare: 60, maxStep: 50 });
+    expect(ALERT_DEFAULTS.fundingTrend).toEqual({ direction: 'falling', window: 30, minMove: 0.05, stepShare: 60, maxStep: 50, requireVolume: false });
     expect(DEFAULT_COOLDOWN_MS.setup).toBe(4 * 3_600_000);
     expect(DEFAULT_COOLDOWN_MS.price).toBe(3_600_000);
     expect(DEFAULT_COOLDOWN_MS.lean).toBe(3_600_000);

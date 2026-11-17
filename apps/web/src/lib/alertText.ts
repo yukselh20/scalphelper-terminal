@@ -62,7 +62,7 @@ export function ruleSummary(rule: AlertRule, symbols: Record<string, SymbolInfo>
     }
     case 'fundingTrend': {
       const p = rule.params;
-      return `${p.direction} · ${p.window}m · ≥ ${p.minMove} % / 8h · ${cd}`;
+      return `${p.direction} · ${p.window}m · ≥ ${p.minMove} % / 8h${p.requireVolume ? ' · volume rising' : ''} · ${cd}`;
     }
     case 'lean':
     case 'crowdFlip':

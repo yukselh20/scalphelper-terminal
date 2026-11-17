@@ -4,18 +4,24 @@ import {
   fundingText,
   getCheck,
   scopeSymbols,
+  trendWindow,
+  volumeRising,
   toBinanceSymbol,
   type AlertCondition,
   type AlertEntry,
   type AlertRule,
   type AlertStatus,
+  type Candle,
   type CheckData,
   type FundingSample,
   type SymbolInfo,
+  type TimeframeId,
   type WorkspaceFile,
 } from '@scalphelper/shared';
 import type { AlertHistory } from './alertHistory';
 import type { AlertStore } from './alertStore';
+import type { Lane } from './budget';
+import type { Timed } from './candleCache';
 import type { OiHistory } from './oiHistory';
 import type { MarketStore } from './store';
 
@@ -30,6 +36,8 @@ export interface Delivery {
 export const STALE_MS = 10_000;
 const MIN = 60_000;
 const ERROR_LOG_EVERY_MS = MIN;
+/** 30 closed 1m bars and the forming one, plus one spare: weight 1. */
+const VOLUME_CANDLES = 32;
 
 /**
  * Per rule and coin, the previous truth of a condition. A first reading arms silently, so a rule
@@ -98,6 +106,8 @@ interface Deps {
   tickerAgeMs(): number;
   oi: Pick<OiHistory, 'changePctOver' | 'setRetention'>;
   funding: { samples(id: string): FundingSample[] };
+  /** 1m candles for "require volume rising" (the candle cache). */
+  candles?: { candles(id: string, tf: TimeframeId, limit: number, lane: Lane): Promise<Timed<Candle[]>> };
   rules: Pick<AlertStore, 'rules' | 'cooldown' | 'cooldownsOf' | 'setCooldown' | 'markFired' | 'onChange'>;
   history: Pick<AlertHistory, 'append'>;
   workspace: { get(): WorkspaceFile };
@@ -111,7 +121,8 @@ type Candidate = { symbol: string; title: string };
 /**
  * The free alerts: price cross (every second), funding level (every 5 s), OI change (after each
  * OI sweep) and funding trend (after each funding sample). They read only what the server already
- * holds and make no Binance request. Each fires on the change only, per rule and coin, outside the
+ * holds and make no Binance request, apart from a funding trend rule with "require volume rising"
+ * (one 1m candle read per coin whose trend holds). Each fires on the change only, per rule and coin, outside the
  * coin's cooldown.
  */
 export class AlertEngine {
@@ -125,6 +136,7 @@ export class AlertEngine {
   private readonly lastFired = new Map<string, number>();
   private readonly errorLogged = new Map<string, number>();
   private timers: NodeJS.Timeout[] = [];
+  private trendRunning = false;
 
   constructor(private readonly deps: Deps) {
     this.now = deps.now ?? Date.now;
@@ -324,36 +336,59 @@ export class AlertEngine {
     }
   }
 
-  /** The Funding trend row's reading with the rule's inputs: long = falling, short = rising. */
-  checkFundingTrend(): void {
+  /**
+   * The Funding trend row's reading with the rule's inputs: long = falling, short = rising. With
+   * "require volume rising", a coin whose trend holds also needs the last 15 closed 1m bars to
+   * outweigh the 15 before; only those coins cost a candle read (weight 1, `alerts` lane, then kept
+   * live by the kline stream). An unknown volume leaves the coin's state as it was.
+   */
+  async checkFundingTrend(): Promise<void> {
     const def = getCheck('fundingTrend');
-    if (!def) return;
-    const info = new Map(this.deps.symbols.all().map((s) => [s.id, s]));
-    const rows = new Map(this.deps.store.snapshot().map((r) => [r.id, r]));
-    for (const rule of this.rulesOf('fundingTrend')) {
-      this.guarded(rule, () => {
-        const fired: Candidate[] = [];
-        const { direction, window, minMove, stepShare, maxStep } = rule.params;
-        const params = cleanParams(def, { window, minMove, stepShare, maxStep });
-        for (const symbol of this.symbolsOf(rule)) {
-          const data: CheckData = {
-            candles: {},
-            oi: {},
-            row: rows.get(symbol) ?? null,
-            symbol: info.get(symbol) ?? null,
-            rank: null,
-            reasons: {},
-            ratios: {},
-            fundingHist: this.deps.funding.samples(symbol),
-            depth: null,
-          };
-          const result = def.evaluate(data, params);
-          if (result.lean === 'na') continue;
-          const held = direction === 'falling' ? result.lean === 'long' : direction === 'rising' ? result.lean === 'short' : result.lean === 'long' || result.lean === 'short';
-          this.edgeStep(rule, symbol, held, () => result.text, fired);
+    if (!def || this.trendRunning) return;
+    this.trendRunning = true;
+    try {
+      const info = new Map(this.deps.symbols.all().map((s) => [s.id, s]));
+      const rows = new Map(this.deps.store.snapshot().map((r) => [r.id, r]));
+      for (const rule of this.rulesOf('fundingTrend')) {
+        const readings: { symbol: string; held: boolean | null; title: string }[] = [];
+        this.guarded(rule, () => {
+          const { direction, window, minMove, stepShare, maxStep } = rule.params;
+          const params = cleanParams(def, { window, minMove, stepShare, maxStep });
+          for (const symbol of this.symbolsOf(rule)) {
+            const samples = this.deps.funding.samples(symbol);
+            const data: CheckData = { candles: {}, oi: {}, row: rows.get(symbol) ?? null, symbol: info.get(symbol) ?? null, rank: null, reasons: {}, ratios: {}, fundingHist: samples, depth: null };
+            const result = def.evaluate(data, params);
+            if (result.lean === 'na') continue;
+            const held = direction === 'falling' ? result.lean === 'long' : direction === 'rising' ? result.lean === 'short' : result.lean === 'long' || result.lean === 'short';
+            const hours = info.get(symbol)?.fundingIntervalHours ?? 8;
+            const span = trendWindow(samples, hours, window);
+            readings.push({ symbol, held, title: `Funding ${pct3(span[0]!.rate)} → ${pct3(span[span.length - 1]!.rate)} / ${hours}h · ${result.text}` });
+          }
+        });
+        if (rule.params.requireVolume) {
+          for (const reading of readings) {
+            if (!reading.held) continue;
+            reading.held = await this.volumeRisingOf(reading.symbol);
+            if (reading.held === true) reading.title += ' · volume rising';
+          }
         }
-        this.fire(rule, fired);
-      });
+        this.guarded(rule, () => {
+          const fired: Candidate[] = [];
+          for (const r of readings) if (r.held !== null) this.edgeStep(rule, r.symbol, r.held, () => r.title, fired);
+          this.fire(rule, fired);
+        });
+      }
+    } finally {
+      this.trendRunning = false;
+    }
+  }
+
+  private async volumeRisingOf(symbol: string): Promise<boolean | null> {
+    if (!this.deps.candles) return null;
+    try {
+      return volumeRising((await this.deps.candles.candles(symbol, '1m', VOLUME_CANDLES, 'alerts')).data);
+    } catch {
+      return null;
     }
   }
 }

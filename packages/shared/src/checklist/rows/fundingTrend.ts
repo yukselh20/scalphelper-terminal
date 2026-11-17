@@ -1,3 +1,4 @@
+import type { Candle } from '../../types';
 import type { FundingSample } from '../../overview';
 import { missing } from '../missing';
 import type { CheckDef } from '../types';
@@ -40,6 +41,22 @@ export function usableRun(all: FundingSample[], fundingIntervalHours: number): F
     run.unshift(earlier);
   }
   return run;
+}
+
+/** The samples a trend over `window` minutes reads: the newest `window + 1` of the usable run. */
+export function trendWindow(all: FundingSample[], fundingIntervalHours: number, window: number): FundingSample[] {
+  return usableRun(all, fundingIntervalHours).slice(-(window + 1));
+}
+
+/**
+ * Whether the last 15 closed 1m bars carry more volume than the 15 before them (the forming bar,
+ * the last one, is left out); null with fewer than 30 closed bars.
+ */
+export function volumeRising(candles1m: Candle[] | undefined): boolean | null {
+  const closed = candles1m?.slice(0, -1) ?? [];
+  if (closed.length < 2 * VOLUME_BARS) return null;
+  const sum = (from: number, to: number) => closed.slice(from, to).reduce((s, c) => s + c.v, 0);
+  return sum(closed.length - VOLUME_BARS, closed.length) > sum(closed.length - 2 * VOLUME_BARS, closed.length - VOLUME_BARS);
 }
 
 /**
@@ -95,13 +112,7 @@ export const fundingTrend: CheckDef = {
     if (!lean) return { lean: 'neutral', text: `no steady move (${span})` };
 
     // Confirmation only: the last 15 closed 1m bars against the 15 before them.
-    const closed = data.candles['1m']?.slice(0, -1) ?? [];
-    if (closed.length >= 2 * VOLUME_BARS) {
-      const sum = (from: number, to: number) => closed.slice(from, to).reduce((s, c) => s + c.v, 0);
-      const last = sum(closed.length - VOLUME_BARS, closed.length);
-      const before = sum(closed.length - 2 * VOLUME_BARS, closed.length - VOLUME_BARS);
-      if (last > before) text += ' · volume rising';
-    }
+    if (volumeRising(data.candles['1m']) === true) text += ' · volume rising';
     return { lean, text };
   },
 };

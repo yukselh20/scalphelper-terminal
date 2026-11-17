@@ -206,6 +206,19 @@ describe('AlertForm', () => {
     expect(actions.createAlert).toHaveBeenCalledWith(expect.objectContaining({ kind: 'price', params: { level: Number(level), direction, repeat: false } }));
   });
 
+  it('funding trend: "Require volume rising" is a form option and shows in the rule summary', async () => {
+    const { actions, store } = setup();
+    await openForm();
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'fundingTrend');
+    expect((screen.getByLabelText('Require volume rising') as HTMLInputElement).checked).toBe(false);
+    await userEvent.click(screen.getByLabelText('Require volume rising'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(actions.createAlert).toHaveBeenCalledWith(expect.objectContaining({ kind: 'fundingTrend', params: expect.objectContaining({ requireVolume: true }) }));
+    const trend: AlertRule = { id: 't1', kind: 'fundingTrend', name: 'Funding trend', enabled: true, scope: { kind: 'market', market: 'crypto' }, params: { direction: 'falling', window: 30, minMove: 0.05, stepShare: 60, maxStep: 50, requireVolume: true }, cooldownMs: 3_600_000, createdAt: 0 };
+    act(() => store.setState({ rules: [...RULES, trend] }));
+    expect(within(rowOf('t1')).getByText('falling · 30m · ≥ 0.05 % / 8h · volume rising · cd 1h')).toBeTruthy();
+  });
+
   it('a direction the user picks is kept', async () => {
     const { actions } = setup();
     const row = (id: string) => ({ id, price: 100, chgPct: 0, volUsd: 1e8, fundingRate: 0.01, nextFundingTime: null, oiUsd: null, oiChgPct: null });

@@ -1,4 +1,4 @@
-import { defaultWorkspaceFile, type AlertEntry, type FundingSample, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
+import { defaultWorkspaceFile, type AlertEntry, type Candle, type FundingSample, type SymbolInfo, type WorkspaceFile } from '@scalphelper/shared';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,6 +48,9 @@ function setup() {
     oiAsked: [] as [string, number][],
     retention: [] as number[],
     samples: new Map<string, FundingSample[]>(),
+    /** 1m candles per coin, and the requests for them: [coin, timeframe, limit, lane]. */
+    candles: new Map<string, Candle[]>(),
+    candleCalls: [] as [string, string, number, string][],
     tickerAgeMs: 0,
     connected: true,
     delivered: [] as { entries: AlertEntry[]; groupTitle?: string }[],
@@ -69,6 +72,12 @@ function setup() {
       setRetention: (ms) => void state.retention.push(ms),
     },
     funding: { samples: (id) => state.samples.get(id) ?? [] },
+    candles: {
+      candles: async (id, tf, limit, lane) => {
+        state.candleCalls.push([id, tf, limit, lane]);
+        return { data: (state.candles.get(id) ?? []).slice(-limit), cache: 'hit', upstreamMs: 0 };
+      },
+    },
     rules: store,
     history,
     workspace: { get: () => state.file },
@@ -391,7 +400,7 @@ describe('AlertEngine: funding trend', () => {
     engine.checkFundingTrend();
     state.samples.set('AUSDT_PERP', series(-0.002));
     engine.checkFundingTrend();
-    expect(entries().map((e) => e.title)).toEqual(['falling −0.060 % / 8h over 30 min · 30 of 30 steps down']);
+    expect(entries().map((e) => e.title)).toEqual(['Funding 0.010 % → −0.050 % / 8h · falling −0.060 % / 8h over 30 min · 30 of 30 steps down']);
     state.samples.set('AUSDT_PERP', series(0.002));
     engine.checkFundingTrend();
     expect(entries()).toHaveLength(1);
@@ -409,7 +418,51 @@ describe('AlertEngine: funding trend', () => {
     step(-0.002);
     step(0);
     step(0.002);
-    expect(entries().map((e) => e.title.split(' ')[0])).toEqual(['falling', 'rising']);
+    expect(entries().map((e) => e.title.split(' · ')[1]!.split(' ')[0])).toEqual(['falling', 'rising']);
+  });
+
+  it('shows the rate as charged at the start and end of the window: a 1h coin', () => {
+    const { engine, state, create, entries } = setup();
+    vi.setSystemTime(NOW + 35 * MIN); // 09:35: the window lies inside one hourly funding period
+    create({ kind: 'fundingTrend', scope: { kind: 'coin', symbol: 'HUMAUSDT_PERP' } });
+    const hourly = (step: number): FundingSample[] => Array.from({ length: 31 }, (_, i) => ({ t: Date.now() - (30 - i) * MIN, rate: 0.002 + step * i }));
+    state.samples.set('HUMAUSDT_PERP', hourly(0));
+    engine.checkFundingTrend();
+    state.samples.set('HUMAUSDT_PERP', hourly(-0.0005));
+    engine.checkFundingTrend();
+    expect(entries()[0]!.title).toBe('Funding 0.002 % → −0.013 % / 1h · falling −0.120 % / 8h over 30 min · 30 of 30 steps down');
+  });
+
+  /** 32 one-minute bars ending with the forming one: the 15 closed before the last 15 at `before`, the last 15 at `last`. */
+  const volumes = (before: number, last: number): Candle[] =>
+    Array.from({ length: 32 }, (_, i) => ({ t: (Date.now() - (31 - i) * MIN) / 1000, o: 1, h: 1, l: 1, c: 1, v: i === 31 ? 0 : i >= 16 ? last : before }));
+
+  it('"require volume rising": fires only once the last 15 closed 1m bars outweigh the 15 before', async () => {
+    const { engine, state, create, entries } = setup();
+    create({ kind: 'fundingTrend', scope: { kind: 'coin', symbol: 'AUSDT_PERP' }, params: { requireVolume: true } });
+    state.candles.set('AUSDT_PERP', volumes(100, 90));
+    state.samples.set('AUSDT_PERP', series(0));
+    await engine.checkFundingTrend();
+    expect(state.candleCalls).toEqual([]); // no trend, no request
+    state.samples.set('AUSDT_PERP', series(-0.002));
+    await engine.checkFundingTrend();
+    expect(entries()).toEqual([]);
+    expect(state.candleCalls).toEqual([['AUSDT_PERP', '1m', 32, 'alerts']]);
+    state.candles.set('AUSDT_PERP', volumes(100, 120));
+    await engine.checkFundingTrend();
+    expect(entries().map((e) => e.title)).toEqual(['Funding 0.010 % → −0.050 % / 8h · falling −0.060 % / 8h over 30 min · 30 of 30 steps down · volume rising']);
+  });
+
+  it('volume off by default: no candle request', async () => {
+    const { engine, state, create, entries } = setup();
+    create({ kind: 'fundingTrend', scope: { kind: 'coin', symbol: 'AUSDT_PERP' } });
+    state.candles.set('AUSDT_PERP', volumes(100, 90));
+    state.samples.set('AUSDT_PERP', series(0));
+    await engine.checkFundingTrend();
+    state.samples.set('AUSDT_PERP', series(-0.002));
+    await engine.checkFundingTrend();
+    expect(entries()).toHaveLength(1);
+    expect(state.candleCalls).toEqual([]);
   });
 
   it('collecting (n/a) changes nothing', () => {

@@ -60,6 +60,12 @@ export class DepthBook {
   /** `u` of the last applied event; null right after a snapshot that no buffered event reached. */
   private lastU: number | null = null;
   private snapshotId = 0;
+  /**
+   * The snapshot's deepest bid and ask: the range known in full. Diffs carry every level of the
+   * book, so a level beyond these would sit next to a gap of levels that never changed.
+   */
+  private extentBid = Infinity;
+  private extentAsk = -Infinity;
 
   constructor(private readonly bandPct: number) {}
 
@@ -98,6 +104,8 @@ export class DepthBook {
     }
     this.setLevels(this.bids, snapshot.bids);
     this.setLevels(this.asks, snapshot.asks);
+    for (const price of this.bids.keys()) if (price < this.extentBid) this.extentBid = price;
+    for (const price of this.asks.keys()) if (price > this.extentAsk) this.extentAsk = price;
     this.snapshotId = id;
     this.lastU = null;
     this.isSynced = true;
@@ -110,21 +118,14 @@ export class DepthBook {
   reading(): { bidPct: number; bandPct: number } | null {
     if (!this.isSynced || this.bids.size === 0 || this.asks.size === 0) return null;
     let bestBid = -Infinity;
-    let deepestBid = Infinity;
-    for (const price of this.bids.keys()) {
-      if (price > bestBid) bestBid = price;
-      if (price < deepestBid) deepestBid = price;
-    }
+    for (const price of this.bids.keys()) if (price > bestBid) bestBid = price;
     let bestAsk = Infinity;
-    let deepestAsk = -Infinity;
-    for (const price of this.asks.keys()) {
-      if (price < bestAsk) bestAsk = price;
-      if (price > deepestAsk) deepestAsk = price;
-    }
+    for (const price of this.asks.keys()) if (price < bestAsk) bestAsk = price;
     if (!(bestBid < bestAsk)) return null;
     const mid = (bestBid + bestAsk) / 2;
-    // Both sides over the same distance: the band, or less when the book held does not reach it.
-    const covered = Math.min(this.bandPct, ((mid - deepestBid) / mid) * 100, ((deepestAsk - mid) / mid) * 100);
+    // Both sides over the same distance: the band, or less when the snapshot did not reach it.
+    const covered = Math.min(this.bandPct, ((mid - this.extentBid) / mid) * 100, ((this.extentAsk - mid) / mid) * 100);
+    if (!(covered > 0)) return null;
     const low = mid * (1 - covered / 100) * (1 - EPSILON);
     const high = mid * (1 + covered / 100) * (1 + EPSILON);
     let bidNotional = 0;
@@ -153,19 +154,22 @@ export class DepthBook {
     this.asks.clear();
     this.isSynced = false;
     this.lastU = null;
+    this.extentBid = Infinity;
+    this.extentAsk = -Infinity;
   }
 
   private apply(event: DepthEvent): void {
-    this.setLevels(this.bids, event.b);
-    this.setLevels(this.asks, event.a);
+    this.setLevels(this.bids, event.b, (price) => price >= this.extentBid);
+    this.setLevels(this.asks, event.a, (price) => price <= this.extentAsk);
     this.lastU = event.u;
   }
 
-  private setLevels(side: Map<number, number>, levels: [string, string][]): void {
+  private setLevels(side: Map<number, number>, levels: [string, string][], keep?: (price: number) => boolean): void {
     for (const level of levels) {
       const price = Number(level?.[0]);
       const qty = Number(level?.[1]);
       if (!Number.isFinite(price) || !Number.isFinite(qty) || price <= 0 || qty < 0) continue;
+      if (keep && !keep(price)) continue;
       if (qty === 0) side.delete(price);
       else side.set(price, qty);
     }

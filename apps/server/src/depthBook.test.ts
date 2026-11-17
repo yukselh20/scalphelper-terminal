@@ -98,6 +98,33 @@ describe('DepthBook reading', () => {
     expect(reading.bidPct).toBeCloseTo((bid / (bid + ask)) * 100, 6);
   });
 
+  it('keeps the band to what the snapshot covers when a diff adds a level beyond it', () => {
+    // The snapshot reaches 0.2 % on both sides of mid 100.
+    const book = bookOf([[99.9, 1], [99.8, 1]], [[100.1, 1], [100.2, 1]]);
+    const before = book.reading()!;
+    expect(before.bandPct).toBeCloseTo(0.2, 6);
+    // Diffs carry every level of the book; between 0.2 % and 0.9 % only the changed ones would be held.
+    expect(book.onEvent({ U: 100, u: 101, pu: 99, b: [['99.1', '500']], a: [['100.9', '5']] })).toBe('applied');
+    const after = book.reading()!;
+    expect(after.bandPct).toBeCloseTo(0.2, 6);
+    expect(after.bidPct).toBeCloseTo(before.bidPct, 6);
+  });
+
+  it('still applies a diff inside the snapshot range', () => {
+    const book = bookOf([[99.9, 1], [99.8, 1]], [[100.1, 1], [100.2, 1]]);
+    book.onEvent({ U: 100, u: 101, pu: 99, b: [['99.85', '2']], a: [] });
+    const bid = 99.9 + 99.8 + 99.85 * 2;
+    const ask = 100.1 + 100.2;
+    expect(book.reading()!.bidPct).toBeCloseTo((bid / (bid + ask)) * 100, 6);
+    expect(book.reading()!.bandPct).toBeCloseTo(0.2, 6);
+  });
+
+  it('keeps the snapshot extent when its deepest level is removed', () => {
+    const book = bookOf([[99.9, 1], [99.8, 1]], [[100.1, 1], [100.2, 1]]);
+    book.onEvent({ U: 100, u: 101, pu: 99, b: [['99.8', '0']], a: [] });
+    expect(book.reading()!.bandPct).toBeCloseTo(0.2, 6);
+  });
+
   it('gives no reading with an empty side', () => {
     expect(bookOf([], [[100.5, 6]]).reading()).toBeNull();
     expect(bookOf([[99.5, 2]], []).reading()).toBeNull();

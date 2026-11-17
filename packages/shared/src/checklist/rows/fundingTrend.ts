@@ -11,13 +11,26 @@ const round9 = (value: number) => Number(value.toFixed(9));
 const signed3 = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(3)} %`;
 
 /**
- * The newest run of samples one minute apart that does not cross a funding settlement: walk back
- * from the newest sample while the gap to the previous one is at most 90 s and both lie in the same
- * settlement period (settlements are multiples of the interval, UTC).
+ * Samples this close to a settlement are not used: the rate is read from the last mark price frame,
+ * up to a second old, so the sample stamped on the settlement still carries the old period's
+ * prediction, and when Binance switches to the next period's is not known to the minute.
  */
-export function usableRun(samples: FundingSample[], fundingIntervalHours: number): FundingSample[] {
-  if (samples.length === 0) return [];
+const QUIET_BEFORE_MS = 60_000;
+const QUIET_AFTER_MS = 120_000;
+
+/**
+ * The newest run of samples one minute apart that does not cross a funding settlement: leave out
+ * the samples from 1 min before to 2 min after each settlement, then walk back from the newest
+ * sample while the gap to the previous one is at most 90 s and both lie in the same settlement
+ * period (settlements are multiples of the interval, UTC).
+ */
+export function usableRun(all: FundingSample[], fundingIntervalHours: number): FundingSample[] {
   const period = fundingIntervalHours * HOUR;
+  const samples = all.filter((s) => {
+    const sinceSettlement = ((s.t % period) + period) % period;
+    return sinceSettlement > QUIET_AFTER_MS && sinceSettlement < period - QUIET_BEFORE_MS;
+  });
+  if (samples.length === 0) return [];
   const run = [samples[samples.length - 1]!];
   for (let i = samples.length - 2; i >= 0; i--) {
     const earlier = samples[i]!;

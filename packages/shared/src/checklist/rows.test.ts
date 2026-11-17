@@ -554,7 +554,8 @@ describe('fundingTrend', () => {
   });
 
   it('fundingTrend: a 1h-interval coin is read per 8 h', () => {
-    expect(trendOf(walk(0.001, times(30, -0.00025)), { hours: 1 })).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 30 min · 30 of 30 steps down' });
+    // From 12:05, clear of the 12:00 settlement.
+    expect(trendOf(walk(0.001, times(30, -0.00025)), { hours: 1, start: T12 + 5 * 60_000 })).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 30 min · 30 of 30 steps down' });
   });
 
   it('fundingTrend: a gap starts a new run', () => {
@@ -565,8 +566,32 @@ describe('fundingTrend', () => {
   });
 
   it('fundingTrend: a run never spans a settlement', () => {
-    // 07:30 to 08:04 UTC with an 8h interval: only 08:00 to 08:04 count.
-    expect(trendOf(walk(0.01, times(34, -0.002)), { start: Date.UTC(2026, 10, 17, 7, 30) })).toEqual({ lean: 'na', text: 'n/a · collecting (4 min)' });
+    // 07:30 to 08:10 UTC with an 8h interval: only 08:03 to 08:10 count.
+    expect(trendOf(walk(0.01, times(40, -0.002)), { start: Date.UTC(2026, 10, 17, 7, 30) })).toEqual({ lean: 'na', text: 'n/a · collecting (7 min)' });
+  });
+
+  it('fundingTrend: the minute before a settlement is left out', () => {
+    // 07:28 to 07:59 UTC, a steady fall; at 07:59 the prediction already jumps to the next period's.
+    const rates = [...walk(0.1, times(30, -0.002)), 0.5];
+    expect(trendOf(rates, { start: Date.UTC(2026, 10, 17, 7, 28) })).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 30 min · 30 of 30 steps down' });
+  });
+
+  it('fundingTrend: the first 2 minutes after a settlement are left out', () => {
+    // 08:00 to 08:30 UTC: 08:00 to 08:02 still carry the old period's rate, then a steady fall.
+    const rates = [0.5, 0.5, 0.5, ...walk(0.1, times(27, -0.002))];
+    expect(trendOf(rates, { start: Date.UTC(2026, 10, 17, 8) })).toEqual({ lean: 'na', text: 'n/a · collecting (27 min)' });
+    // From 08:03 to 08:33 the window is full and holds no sample from before 08:03.
+    const longer = [0.5, 0.5, 0.5, ...walk(0.1, times(30, -0.002))];
+    expect(trendOf(longer, { start: Date.UTC(2026, 10, 17, 8) })).toEqual({ lean: 'long', text: 'falling −0.060 % / 8h over 30 min · 30 of 30 steps down' });
+  });
+
+  it('fundingTrend: on a 1h coin every hour is a settlement', () => {
+    // 09:00 to 09:30 UTC: 09:00 to 09:02 are left out.
+    const rates = [0.5, 0.5, 0.5, ...walk(0.01, times(27, -0.00025))];
+    expect(trendOf(rates, { hours: 1, start: Date.UTC(2026, 10, 17, 9) })).toEqual({ lean: 'na', text: 'n/a · collecting (27 min)' });
+    // 09:31 to 09:59 UTC: 09:59 is left out.
+    const before = [...walk(0.01, times(27, -0.00025)), 0.5];
+    expect(trendOf(before, { hours: 1, start: Date.UTC(2026, 10, 17, 9, 31) })).toEqual({ lean: 'na', text: 'n/a · collecting (27 min)' });
   });
 
   it('fundingTrend: collecting and loading', () => {
@@ -595,8 +620,11 @@ describe('fundingTrend', () => {
 
 describe('usableRun', () => {
   it('walks back from the newest sample while samples are a minute apart in one settlement period', () => {
-    const list = samples([1, 2, 3, 4], Date.UTC(2026, 10, 17, 7, 58));
-    expect(usableRun(list, 8).map((s) => s.rate)).toEqual([3, 4]);
+    // 07:55 to 08:04: 07:59 to 08:02 are left out, so the run is 08:03 and 08:04.
+    const list = samples([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], Date.UTC(2026, 10, 17, 7, 55));
+    expect(usableRun(list, 8).map((s) => s.rate)).toEqual([9, 10]);
+    // Up to 07:59: the run ends at 07:58.
+    expect(usableRun(list.slice(0, 5), 8).map((s) => s.rate)).toEqual([1, 2, 3, 4]);
     expect(usableRun([], 8)).toEqual([]);
   });
 });

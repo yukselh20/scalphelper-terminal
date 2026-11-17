@@ -38,6 +38,7 @@ function setup() {
     recordCb: (_r: Fundamentals) => {},
     table: [] as Fundamentals[],
     spotCb: (_id: string, _price: number | null) => {},
+    spotLast: new Map<string, number | null>(),
   };
   const deps: ApiDeps = {
     symbols: { all: () => list, has: (id) => list.some((s) => s.id === id) },
@@ -103,7 +104,12 @@ function setup() {
     },
     spot: {
       setCoins: (ids) => state.spotCoins.push(ids),
-      onPrice: (cb) => (state.spotCb = cb),
+      onPrice: (cb) =>
+        (state.spotCb = (id, price) => {
+          state.spotLast.set(id, price);
+          cb(id, price);
+        }),
+      current: (id) => (state.spotLast.has(id) ? state.spotLast.get(id)! : undefined),
     },
     fundamentals: {
       table: () => state.table,
@@ -754,6 +760,26 @@ describe('overview coin', () => {
     await a.settle();
     expect(b.messages.filter((m) => m.type === 'spot')).toEqual([{ type: 'spot', symbol: 'SOLUSDT_PERP', price: 150.5 }]);
     expect(a.messages.slice(beforeA).some((m) => m.type === 'spot')).toBe(false);
+  });
+
+  it('sends a window that turns to a coin already served its last spot value at once, null included', async () => {
+    const { app, state } = setup();
+    const port = await listen(app);
+    const a = await join(port);
+    const b = await join(port);
+    overviewView(a.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await a.waitFor(() => state.pinned.length === 1);
+    state.spotCb('ETHUSDT_PERP', null);
+    await a.waitFor(() => a.messages.some((m) => m.type === 'spot'));
+    overviewView(b.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await b.waitFor(() => b.messages.some((m) => m.type === 'spot'));
+    expect(b.messages.filter((m) => m.type === 'spot')).toEqual([{ type: 'spot', symbol: 'ETHUSDT_PERP', price: null }]);
+    // The same view again sends nothing more.
+    overviewView(b.client, 'ETHUSDT_PERP', 'ETHUSDT_PERP');
+    await b.waitFor(() => state.pinned.length === 3);
+    await b.settle();
+    expect(b.messages.filter((m) => m.type === 'spot')).toHaveLength(1);
+    expect(a.messages.filter((m) => m.type === 'spot')).toHaveLength(1);
   });
 
   it('releases the coin when its window closes', async () => {

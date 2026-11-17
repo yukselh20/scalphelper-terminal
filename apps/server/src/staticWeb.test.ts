@@ -46,7 +46,7 @@ function setup(webDir: string | undefined) {
     ratios: { series: async () => ({ data: [], cache: 'miss', upstreamMs: 0 }) },
     funding: { samples: () => [] },
     depth: { setCoins: () => {}, onReading: () => {} },
-    spot: { setCoins: () => {}, onPrice: () => {} },
+    spot: { setCoins: () => {}, onPrice: () => {}, current: () => undefined },
     fundamentals: { table: () => [], want: () => {}, onRecord: () => {} },
     health: () => ({ ok: true, binance: { rest: true, ws: true }, proxy: false, symbols: 0, oiWindowMin: 15, weight: { used: 0, limit: 2400 }, oiHist: { used: 0, limit: 1000 }, sweep: { targetSec: 30, actualSec: 30 } }),
     flushMs: 0,

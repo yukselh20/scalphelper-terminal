@@ -128,6 +128,32 @@ describe('SpotPrices', () => {
     spot.stop();
   });
 
+  it('does not answer a coin from the price list of a poll that had stopped', async () => {
+    const { spot, state, prices } = setup();
+    spot.setCoins(['BTCUSDT_PERP']);
+    await flush();
+    spot.setCoins([]);
+    state.answer = () => new Response(JSON.stringify([{ symbol: 'BTCUSDT', price: String(spotOf('BTCUSDT') + 10) }]), { status: 200 });
+    spot.setCoins(['BTCUSDT_PERP']);
+    expect(prices).toHaveLength(1);
+    await flush();
+    expect(prices).toHaveLength(2);
+    expect(prices[1]![1]).toBeCloseTo(spotOf('BTCUSDT') + 10, 6);
+    spot.stop();
+  });
+
+  it('tells the last value it reported for a coin, and nothing for a coin not reported', async () => {
+    const { spot } = setup();
+    spot.setCoins(['BTCUSDT_PERP', 'NOSPOTUSDT_PERP']);
+    expect(spot.current('BTCUSDT_PERP')).toBeUndefined();
+    await flush();
+    expect(spot.current('BTCUSDT_PERP')).toBe(spotOf('BTCUSDT'));
+    expect(spot.current('NOSPOTUSDT_PERP')).toBeNull();
+    spot.setCoins(['NOSPOTUSDT_PERP']);
+    expect(spot.current('BTCUSDT_PERP')).toBeUndefined();
+    spot.stop();
+  });
+
   it('polls only while a coin is wanted', async () => {
     const { spot, state } = setup();
     await vi.advanceTimersByTimeAsync(SPOT_POLL_MS * 3);

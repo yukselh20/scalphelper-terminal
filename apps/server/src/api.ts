@@ -48,7 +48,7 @@ export interface ApiDeps {
   /** Order book readings for the overview coins (depthFeed.ts). */
   depth: { setCoins(ids: string[]): void; onReading(cb: (id: string, reading: DepthReading) => void): void };
   /** Spot prices for the overview coins (spotPrices.ts). */
-  spot: { setCoins(ids: string[]): void; onPrice(cb: (id: string, price: number | null) => void): void };
+  spot: { setCoins(ids: string[]): void; onPrice(cb: (id: string, price: number | null) => void): void; current(id: string): number | null | undefined };
   /** The CoinGecko table (fundamentals.ts). */
   fundamentals: { table(): Fundamentals[]; want(symbolIds: string[]): void; onRecord(cb: (record: Fundamentals) => void): void };
   /** Per-minute funding samples (fundingSampler.ts). */
@@ -367,8 +367,13 @@ export function buildApp(deps: ApiDeps): App {
         if (!message || message.type !== 'view') return send(socket, { type: 'error', message: 'Unknown message type' });
         const parsed = parseView(message);
         if (!parsed) return send(socket, { type: 'error', message: 'A view message needs the lists charts, fast and preload' });
+        const overview = parsed.view.overview;
+        const turned = overview !== null && clients.get(socket)?.overview !== overview;
+        // A coin already served is not reported again until its value changes: send what it was.
+        const known = turned ? deps.spot.current(overview) : undefined;
         clients.set(socket, parsed.view);
         applyViews();
+        if (known !== undefined) send(socket, { type: 'spot', symbol: overview!, price: known });
         if (parsed.dropped.length > 0) {
           const named = parsed.dropped.slice(0, 10).join(', ');
           send(socket, { type: 'error', message: `Ignored ${parsed.dropped.length} unknown view entries: ${named}${parsed.dropped.length > 10 ? ', …' : ''}` });

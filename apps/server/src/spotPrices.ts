@@ -55,7 +55,14 @@ export class SpotPrices {
     } else if (!needsPoll && this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
+      // However old it gets from here, a later coin must wait for a fresh list.
+      this.prices = null;
     }
+  }
+
+  /** What `id` was last reported as; undefined when it has not been reported since it was added. */
+  current(id: string): number | null | undefined {
+    return this.reported.has(id) ? this.reported.get(id)! : undefined;
   }
 
   onPrice(cb: (id: string, price: number | null) => void): void {
@@ -67,6 +74,7 @@ export class SpotPrices {
     this.timer = null;
     this.coins = [];
     this.reported.clear();
+    this.prices = null;
   }
 
   private info(id: string): SymbolInfo | undefined {

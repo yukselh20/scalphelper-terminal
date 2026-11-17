@@ -74,10 +74,11 @@ describe('AlertHistory', () => {
   });
 
   it('trim keeps the newest 2,000 entries', () => {
-    const { make, lines } = setup();
+    const { dir, make, lines } = setup();
+    // Written at once: 2,001 separate appends can take seconds on Windows.
+    writeFileSync(join(dir, FILE), Array.from({ length: 2001 }, (_, i) => `${JSON.stringify({ ...entry(), seq: i + 1 })}\n`).join(''));
     const history = make();
     history.load();
-    for (let i = 0; i < 2001; i++) history.append(entry());
     history.trim();
     expect(lines()).toHaveLength(2000);
     expect(JSON.parse(lines()[0]!).seq).toBe(2);

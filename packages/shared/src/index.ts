@@ -15,3 +15,4 @@ export * from './checklist/types';
 export * from './checklist/registry';
 export { fundingText } from './checklist/rows/funding';
 export * from './alerts';
+export * from './alertSetup';

@@ -129,6 +129,24 @@ describe('AlertStore', () => {
     expect(existsSync(join(dir, 'alerts.bak.json'))).toBe(false);
   });
 
+  it('a bad file with a good backup loads the backup and says so', () => {
+    const { dir, make, logs } = setup();
+    const first = make();
+    first.load();
+    const created = first.create(price(2), ctx);
+    first.setLastSeq(9);
+    first.ack(9);
+    first.setSeen(SETUP_LONG_ID, 'HUMAUSDT_PERP', 'bull:1:2');
+    first.flush(); // the backup (the file before this write) now holds the rule and ackSeq
+    writeFileSync(join(dir, 'alerts.json'), '{"version":');
+    const store = make();
+    store.load();
+    expect(store.rules().map((r) => r.id)).toContain(created.status === 200 ? created.rule.id : '');
+    expect(store.ackSeq()).toBe(9);
+    expect(store.loadProblem()).toMatch(/^alerts\.json could not be read \(.+\); set aside as alerts\.bad-20261117-090507\.json, the backup alerts\.bak\.json loaded$/);
+    expect(logs).toEqual([store.loadProblem()]);
+  });
+
   it('refuses the 201st enabled rule; a disabled one is still accepted', () => {
     const { dir, make } = setup();
     // setupLong is enabled: 199 more make 200. Written at once: 199 flushed saves take seconds on Windows.

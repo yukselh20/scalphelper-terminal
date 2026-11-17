@@ -8,9 +8,11 @@ import {
   type AlertRule,
 } from '@scalphelper/shared';
 import * as nodeFs from 'node:fs';
+import { join } from 'node:path';
 import { readOrSetAside, writeSafely, type SafeFs } from './safeFile';
 
 const FILE = 'alerts.json';
+const BACKUP = 'alerts.bak.json';
 const SETUP_IDS = new Set([SETUP_LONG_ID, SETUP_SHORT_ID]);
 
 export interface Cooldown {
@@ -137,6 +139,18 @@ export class AlertStore {
       this.file = result.value;
       this.diskGood = true;
       return;
+    }
+    // The backup is the file before its last write: far better than the defaults.
+    try {
+      const backup = this.parse(JSON.parse(this.fs.readFileSync(join(this.opts.dir, BACKUP), 'utf8')));
+      if ('value' in backup) {
+        this.file = backup.value;
+        this.problem = `${result.problem}, the backup ${BACKUP} loaded`;
+        this.opts.log(this.problem);
+        return;
+      }
+    } catch {
+      // No readable backup: the defaults.
     }
     this.problem = `${result.problem}, defaults loaded`;
     this.opts.log(this.problem);

@@ -48,6 +48,8 @@ function setup() {
     ratioCalls: [] as { id: string; kind: string; period: string; lane: Lane; options?: RunOptions }[],
     pins: [] as Pair[][],
     fired: [] as { rule: AlertRule; items: RecordItem[]; group?: string }[],
+    /** When set, every candle request fails. */
+    candlesDown: false,
   };
   const tabs = new TabAlerts({
     workspace: { get: () => state.file },
@@ -63,6 +65,7 @@ function setup() {
     candles: {
       candles: async (id, tf, limit, lane) => {
         state.candleCalls.push([id, tf, limit, lane]);
+        if (state.candlesDown) throw new Error('no data');
         const up = state.up.get(`${id}|${tf}`);
         return { data: up === undefined ? flatBars : trendBars(up), cache: 'hit', upstreamMs: 0 };
       },
@@ -156,6 +159,32 @@ describe('TabAlerts', () => {
     await check();
     await check();
     expect(items().at(-1)).toEqual({ symbol: 'AUSDT_PERP', title: 'Lean SHORT → MIXED · 1 long · 2 short · 0 neutral', silent: true });
+  });
+
+  it('lean: a data gap is no reading; the first check after a gap of 2 min only records', async () => {
+    const { state, create, trends, check, items } = setup();
+    state.file = { ...state.file, settings: { ...state.file.settings, checklist: TRENDS } };
+    create({ kind: 'lean' });
+    trends('AUSDT_PERP', [true, true, true]);
+    await check(); // LONG: armed silently
+    state.candlesDown = true;
+    await check();
+    await check();
+    await check();
+    expect(items()).toEqual([]); // no "→ NONE"
+    state.candlesDown = false;
+    await check();
+    await check();
+    expect(items()).toEqual([]); // LONG again is no change
+    state.candlesDown = true;
+    await check();
+    await check();
+    trends('AUSDT_PERP', [false, false, false]);
+    state.candlesDown = false;
+    await check(); // first after the gap: SHORT recorded, no alert
+    await check();
+    await check();
+    expect(items()).toEqual([]);
   });
 
   it('lean: a change inside the cooldown is dropped', async () => {

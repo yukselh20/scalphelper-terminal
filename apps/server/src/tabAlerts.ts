@@ -30,6 +30,13 @@ import type { MarketStore } from './store';
 const CANDLE_BARS = 499;
 /** A new reading counts once it is the same on this many checks in a row. */
 const CONFIRM_CHECKS = 2;
+const MIN = 60_000;
+/**
+ * A coin without a reading for this long (two missed checks of one a minute: a fetch failing, or
+ * no check at all) re-arms: the first reading after it is recorded, never alerted, since what
+ * changed in the gap was not seen.
+ */
+const GAP_MS = 3 * MIN;
 
 type TabRule = Extract<AlertRule, { kind: 'lean' | 'crowdFlip' }>;
 
@@ -50,6 +57,8 @@ interface Deps {
 interface Confirm {
   current: string;
   pending?: { value: string; count: number };
+  /** The last check with a reading. */
+  seenAt: number;
 }
 
 const upper = (s: string) => s.toUpperCase();
@@ -59,7 +68,8 @@ const upper = (s: string) => s.toUpperCase();
  * the direction rows of the user's checklist are evaluated (only they vote, so condition rows and
  * their data are skipped) with data fetched in the `alerts` lane. A new reading must hold on two
  * checks in a row; entering LONG / SHORT (or a side) and flipping between them alerts, a move back
- * to neutral is logged silently. The first reading of a coin arms silently.
+ * to neutral is logged silently. The first reading of a coin arms silently, and so does the first
+ * after a gap; a reading that could not be fetched is no reading.
  */
 export class TabAlerts {
   private readonly now: () => number;
@@ -112,6 +122,7 @@ export class TabAlerts {
     const wantsLean = rules.some((r) => r.kind === 'lean');
     const wantsCrowd = rules.some((r) => r.kind === 'crowdFlip');
     const needs = this.needsOf([...(wantsLean ? direction : []), ...(wantsCrowd ? [crowdRow] : [])]);
+    const leanKeys = this.needsOf(direction).map(needKey);
     const tfs = needs.flatMap((n) => (n.kind === 'candles' ? [n.tf] : []));
     this.setPins(coins.flatMap((symbol) => tfs.map((interval) => ({ symbol, interval }))));
 
@@ -130,6 +141,8 @@ export class TabAlerts {
         let value: string;
         let title: (from: string) => string;
         if (rule.kind === 'lean') {
+          // A row that could not be fetched is no vote for "none": the reading is unknown.
+          if (leanKeys.some((k) => data.reasons[k] !== undefined)) return;
           const lean = evaluateChecklist(direction, data).lean;
           value = lean.lean;
           title = (from) => `Lean ${upper(from)} → ${upper(lean.lean)} · ${lean.long} long · ${lean.short} short · ${lean.neutral} neutral`;
@@ -139,7 +152,7 @@ export class TabAlerts {
           value = crowd.side;
           title = (from) => `Crowded side ${from} → ${crowd.side} · ${crowdDef.evaluate(data, crowdParams).text}`;
         }
-        const from = this.confirm(confirms, id, value);
+        const from = this.confirm(confirms, id, value, now);
         if (from === null) return;
         const loud = rule.kind === 'lean' ? value === 'long' || value === 'short' : value === 'shorts' || value === 'longs';
         if (!loud) {
@@ -159,12 +172,13 @@ export class TabAlerts {
   }
 
   /** Returns the previous reading when `value` now counts as a change, else null. */
-  private confirm(confirms: Map<string, Confirm>, id: string, value: string): string | null {
+  private confirm(confirms: Map<string, Confirm>, id: string, value: string, now: number): string | null {
     const state = confirms.get(id);
-    if (!state) {
-      confirms.set(id, { current: value });
+    if (!state || now - state.seenAt >= GAP_MS) {
+      confirms.set(id, { current: value, seenAt: now });
       return null;
     }
+    state.seenAt = now;
     if (value === state.current) {
       delete state.pending;
       return null;
@@ -175,7 +189,7 @@ export class TabAlerts {
       return null;
     }
     const from = state.current;
-    confirms.set(id, { current: value });
+    confirms.set(id, { current: value, seenAt: now });
     return from;
   }
 

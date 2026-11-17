@@ -81,6 +81,18 @@ interface RuleState {
   lastFiredAt?: number;
 }
 
+/**
+ * Whether divergence `key` was confirmed after the `seen` one (its second pivot is later). With
+ * oscillator "either", an older divergence of the other oscillator can show again when the younger
+ * one is cancelled: that is not a new one.
+ */
+export function newerDivergence(seen: string, key: string): boolean {
+  const pivot = (k: string) => Number(k.split(':')[2]);
+  const before = pivot(seen);
+  const after = pivot(key);
+  return Number.isFinite(before) && Number.isFinite(after) && after > before;
+}
+
 const reasonOf = (err: unknown) => (err instanceof OiLimitError ? 'waiting for Binance limit' : 'no data');
 const dropped = (err: unknown) => err instanceof Error && /no longer wanted/.test(err.message);
 
@@ -269,9 +281,11 @@ export class SetupScanner {
     const all = conditions.every((c) => c.held === true);
     const seen = this.deps.rules.seen(rule.id, id);
     const key = divKey ?? '';
-    this.deps.rules.setSeen(rule.id, id, all ? key : undefined);
+    // The newest divergence seen is kept: an older one showing again does not replace it.
+    const keep = seen !== undefined && seen !== ARMED && !newerDivergence(seen, key);
+    this.deps.rules.setSeen(rule.id, id, all ? (keep ? seen : key) : undefined);
     if (!all) return null;
-    const isEvent = seen === undefined ? !state.arming : seen !== ARMED && seen !== key;
+    const isEvent = seen === undefined ? !state.arming : seen !== ARMED && newerDivergence(seen, key);
     if (!isEvent) return null;
     const saved = this.deps.rules.cooldown(rule.id, id);
     if (saved && now < saved.untilMs) return null;

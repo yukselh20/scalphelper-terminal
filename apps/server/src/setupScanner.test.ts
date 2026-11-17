@@ -8,7 +8,7 @@ import type { RecordItem } from './alertEngine';
 import { AlertStore } from './alertStore';
 import type { Lane, RunOptions } from './budget';
 import { OiLimitError, type Pair } from './candleCache';
-import { SetupScanner } from './setupScanner';
+import { SetupScanner, newerDivergence } from './setupScanner';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -400,6 +400,13 @@ describe('SetupScanner', () => {
     again.load();
     expect(again.cooldown(SETUP_LONG_ID, 'C0USDT_PERP')?.untilMs).toBeGreaterThan(NOW);
     expect(again.seen(SETUP_LONG_ID, 'C0USDT_PERP')).toBe(rules.seen(SETUP_LONG_ID, 'C0USDT_PERP'));
+  });
+
+  it('only a divergence confirmed later than the seen one is new (an older one showing again is not)', () => {
+    expect(newerDivergence('bull:100:200', 'bull:150:260')).toBe(true);
+    expect(newerDivergence('bull:150:260', 'hiddenBull:90:180')).toBe(false);
+    expect(newerDivergence('bull:100:200', 'hiddenBull:120:200')).toBe(false);
+    expect(newerDivergence('*', 'bull:1:2')).toBe(false);
   });
 
   it('groups the coins of one check into one toast', async () => {

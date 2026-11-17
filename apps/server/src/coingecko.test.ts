@@ -54,12 +54,37 @@ describe('CoinGecko client', () => {
     expect(state.calls.map((c) => c.at - state.calls[0]!.at)).toEqual([0, 6000, 12000]);
   });
 
-  it('counts every attempted call and hands the count over', async () => {
+  it('counts every call CoinGecko answered, errors included, and hands the count over', async () => {
     const { cg, state } = setup({ used: 5 });
     await cg.get('/a', {});
     state.answer = () => new Response('{}', { status: 500 });
     await cg.get('/b', {}).catch(() => {});
     expect(state.usage.at(-1)).toEqual({ month: '2026-11', used: 7 });
+    expect(cg.used()).toEqual({ used: 7, cap: 100 });
+  });
+
+  it('does not count a call that never reached CoinGecko', async () => {
+    const { cg, state } = setup({ used: 5 });
+    state.answer = () => {
+      throw new TypeError('fetch failed');
+    };
+    await cg.get('/a', {}).catch(() => {});
+    await cg.get('/b', {}).catch(() => {});
+    expect(cg.used()).toEqual({ used: 5, cap: 100 });
+    expect(state.usage).toEqual([]);
+    // The 6 s gap between starts still holds after a failed call.
+    expect(state.calls[1]!.at - state.calls[0]!.at).toBe(6000);
+  });
+
+  it('counts both calls when a refused key is retried without it', async () => {
+    const { cg, state } = setup({ apiKey: KEY, used: 5 });
+    let first = true;
+    state.answer = () => {
+      if (!first) return new Response('[]', { status: 200 });
+      first = false;
+      return new Response('{}', { status: 401 });
+    };
+    await cg.get('/a', {});
     expect(cg.used()).toEqual({ used: 7, cap: 100 });
   });
 

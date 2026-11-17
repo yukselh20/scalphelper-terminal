@@ -31,7 +31,7 @@ export interface CoinGeckoOptions {
   /** Least time between the starts of two calls. Default 6,000 ms. */
   minGapMs?: number;
   usage: CgUsage;
-  /** Called after every counted call; the caller persists it. */
+  /** Called after every counted call (one CoinGecko answered); the caller persists it. */
   onUsage(usage: CgUsage): void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -75,8 +75,6 @@ export function createCoinGecko(options: CoinGeckoOptions): CoinGecko {
     if (wait > 0) await sleep(wait);
     if (atCap()) throw new CoinGeckoError(0, 'monthly cap reached');
     lastStart = now();
-    usage = { month: usage.month, used: usage.used + 1 };
-    options.onUsage({ ...usage });
 
     const query = new URLSearchParams(params).toString();
     const url = `${base}${path}${query ? `?${query}` : ''}`;
@@ -90,6 +88,10 @@ export function createCoinGecko(options: CoinGeckoOptions): CoinGecko {
       // The underlying message is dropped on purpose: it could quote the request.
       throw new CoinGeckoError(0, `CoinGecko ${path}: network error`);
     }
+    // Counted once CoinGecko has answered, whatever the status: a call that never got there is not.
+    rollMonth();
+    usage = { month: usage.month, used: usage.used + 1 };
+    options.onUsage({ ...usage });
     if (res.status === 429) {
       const seconds = Math.max(MIN_BACKOFF_S, Number(res.headers.get('retry-after')) || 0);
       pausedUntil = now() + seconds * 1000;

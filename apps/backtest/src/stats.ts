@@ -91,10 +91,12 @@ export function stat(samples: Sample[], opts: { resamples?: number; seed?: numbe
 /**
  * The grid variant to judge out-of-sample, chosen in-sample only: the highest 4h day mean among
  * variants with ≥ 30 signals and ≥ 15 days whose 1h day mean is not below the baseline's 1h day
- * mean. Ties: more signals, then the id.
+ * mean. Ties: more signals, then the id. A baseline without in-sample 1h results is an error.
  */
 export function chooseVariant(isRows: { variant: string; stat4h: Stat; stat1h: Stat }[], baseline1h: Stat): string | null {
-  const guard = (s: Stat) => baseline1h.n === 0 || s.dayMean >= baseline1h.dayMean;
+  // In a sound run the baseline fires far more often than any grid variant: none means a broken run.
+  if (baseline1h.n === 0) throw new Error('the baseline has no in-sample 1h results, so the grid choice cannot be guarded; the run is broken (check signals.jsonl for baseline rows)');
+  const guard = (s: Stat) => s.dayMean >= baseline1h.dayMean;
   const eligible = isRows.filter((r) => r.stat4h.n >= MIN_SIGNALS && r.stat4h.days >= MIN_DAYS && Number.isFinite(r.stat4h.dayMean) && guard(r.stat1h));
   eligible.sort((a, b) => b.stat4h.dayMean - a.stat4h.dayMean || b.stat4h.n - a.stat4h.n || (a.variant < b.variant ? -1 : 1));
   return eligible[0]?.variant ?? null;

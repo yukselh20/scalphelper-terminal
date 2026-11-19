@@ -73,6 +73,11 @@ describe('chooseVariant', () => {
     expect(chooseVariant(rows, base1h)).toBe('a');
   });
 
+  it('a baseline with no in-sample 1h results stops with an error', () => {
+    const rows = [{ variant: 'a', stat4h: fake(40, 2), stat1h: fake(40, 1) }];
+    expect(() => chooseVariant(rows, fake(0, 0))).toThrow(/baseline has no in-sample/);
+  });
+
   it('none eligible: null', () => {
     expect(chooseVariant([{ variant: 'a', stat4h: fake(10, 1), stat1h: fake(10, 1) }], base1h)).toBeNull();
   });

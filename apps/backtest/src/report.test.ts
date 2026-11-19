@@ -60,6 +60,13 @@ describe('renderReport', () => {
     expect(lines.every((l) => !l.includes('| OOS |'))).toBe(true);
   });
 
+  it('stops with an error when the baseline has no in-sample signals', () => {
+    const noBaseline = input();
+    noBaseline.signals = noBaseline.signals.filter((s) => !(s.row.variant === 'baseline' && s.row.checkMs <= IS_END));
+    expect(() => renderReport(noBaseline)).toThrow(/baseline has no in-sample/);
+    expect(() => signalsCsv(noBaseline)).toThrow(/baseline has no in-sample/);
+  });
+
   it('marks rows with fewer than 30 signals', () => {
     // OOS by quarter splits 40 signals into quarters of fewer than 30.
     expect(md).toContain('too few to judge');
@@ -68,10 +75,10 @@ describe('renderReport', () => {
 
 describe('signalsCsv', () => {
   it('a header and one line per signal and horizon, quoting fields with commas', () => {
-    const one = { ...input(), signals: [signal('full', 1, Date.UTC(2023, 0, 1)), { ...signal('full', 2, Date.UTC(2023, 0, 2)), outcomes: null }] };
+    const one = { ...input(), signals: [signal('full', 1, Date.UTC(2023, 0, 1)), { ...signal('full', 2, Date.UTC(2023, 0, 2)), outcomes: null }, signal('baseline', 3, Date.UTC(2023, 0, 3))] };
     const lines = signalsCsv(one).trim().split('\n');
     expect(lines[0]).toMatch(/^variant,side,symbol,check_time/);
-    expect(lines).toHaveLength(1 + 3 + 1);
+    expect(lines).toHaveLength(1 + 3 + 1 + 3);
     expect(lines[1]).toContain('"#1, of 3"');
     expect(lines[4]).toContain('no entry');
   });

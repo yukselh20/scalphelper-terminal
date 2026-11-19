@@ -344,9 +344,17 @@ class Pipeline {
       const s = syms.get(row.symbol);
       if (!s) continue;
       const months = this.outcomeMonths(s, row.checkMs);
-      const m1 = concatCols(months.map((m) => this.store.m1(s.binance, m)));
+      // 1m months up to the first one missing: a window reaching past them is incomplete.
+      const loaded: KlineCols[] = [];
+      for (const m of months) {
+        const k = this.store.m1(s.binance, m);
+        if (!k) break;
+        loaded.push(k);
+      }
+      const m1 = concatCols(loaded);
+      const m1EndMs = loaded.length ? monthEndMs(months[loaded.length - 1]!) : monthStartMs(months[0] ?? meta.to);
       const funding = months.flatMap((m) => this.store.funding(s.binance, m));
-      const out = outcomes(row.side, row.checkMs, m1, funding, meta.costs, { symbolLastMs: symbolLastMs(s), dataEndMs });
+      const out = outcomes(row.side, row.checkMs, m1, funding, meta.costs, { symbolLastMs: symbolLastMs(s), dataEndMs, m1EndMs });
       if (!out) noEntry++;
       for (const o of out ?? []) if (o.incomplete) incomplete[o.horizon] = (incomplete[o.horizon] ?? 0) + 1;
       results[i] = out;

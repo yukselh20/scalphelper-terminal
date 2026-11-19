@@ -53,15 +53,18 @@ function lowerBound(a: Float64Array, value: number): number {
  * exit at the close of the last 1m bar inside each horizon, fees and slippage on both sides, and
  * the funding settled in (entry, exit]. MFE/MAE from the 1m highs and lows, as percent of entry
  * for the side (MAE ≤ 0). `ends.symbolLastMs` = close time of the coin's last 1m bar;
- * `ends.dataEndMs` = end of the downloaded data.
+ * `ends.dataEndMs` = end of the downloaded data; `ends.m1EndMs` = end of the 1m months loaded
+ * without a hole (a month file missing from the bucket cuts it short): a window past it is
+ * incomplete, never a shorter result.
  */
-export function outcomes(side: 'long' | 'short', checkMs: number, m1: KlineCols, funding: FundingRow[], costs: Costs, ends: { symbolLastMs: number; dataEndMs: number }): Outcome[] | null {
+export function outcomes(side: 'long' | 'short', checkMs: number, m1: KlineCols, funding: FundingRow[], costs: Costs, ends: { symbolLastMs: number; dataEndMs: number; m1EndMs?: number }): Outcome[] | null {
   const e = lowerBound(m1.openMs, checkMs);
   if (e >= m1.openMs.length || m1.openMs[e]! > checkMs + ENTRY_WINDOW_MS) return null;
   const entryMs = m1.openMs[e]!;
   const entry = m1.o[e]!;
   const dir = side === 'long' ? 1 : -1;
   const roundTrip = 2 * (costs.feePct + costs.slipPct);
+  const coveredMs = Math.min(ends.dataEndMs, ends.m1EndMs ?? Infinity);
   return HORIZONS.map(({ id, min }) => {
     const end = entryMs + min * MIN;
     const x = Math.max(e, lowerBound(m1.openMs, end) - 1);
@@ -83,6 +86,7 @@ export function outcomes(side: 'long' | 'short', checkMs: number, m1: KlineCols,
     }
     const fundingPct = dir * rateSum * 100;
     const grossPct = dir * (exit / entry - 1) * 100;
+    const delisted = ends.symbolLastMs < end && end <= ends.dataEndMs && ends.symbolLastMs <= coveredMs;
     return {
       horizon: id,
       entryMs,
@@ -95,8 +99,8 @@ export function outcomes(side: 'long' | 'short', checkMs: number, m1: KlineCols,
       netPct: grossPct - roundTrip - fundingPct,
       mfePct: side === 'long' ? up : -down,
       maePct: side === 'long' ? down : -up,
-      delisted: ends.symbolLastMs < end && end <= ends.dataEndMs,
-      incomplete: end > ends.dataEndMs,
+      delisted,
+      incomplete: end > ends.dataEndMs || (!delisted && end > coveredMs),
     };
   });
 }

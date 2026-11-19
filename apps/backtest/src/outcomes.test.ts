@@ -88,6 +88,16 @@ describe('outcomes', () => {
     expect(byId(list, '24h').delisted).toBe(false);
   });
 
+  it('the next 1m month missing from the bucket: windows past the loaded months are incomplete, not shorter', () => {
+    // Entry 2 h before the month ends; the next month's file is absent, the coin trades on.
+    const list = outcomes('long', T, minutes(T, 2 * 60, () => 100), [], COSTS, { symbolLastMs: FAR, dataEndMs: FAR, m1EndMs: T + 2 * HOUR })!;
+    expect(byId(list, '1h').incomplete).toBe(false);
+    for (const id of ['4h', '24h']) {
+      expect(byId(list, id).incomplete).toBe(true);
+      expect(byId(list, id).delisted).toBe(false);
+    }
+  });
+
   it('MFE and MAE on 100 → 105 → 97 → 102', () => {
     const path = minutes(T, 70, (i) => (i < 10 ? 100 : i < 20 ? 105 : i < 30 ? 97 : 102));
     const long = byId(outcomes('long', T, path, [], COSTS, { symbolLastMs: FAR, dataEndMs: FAR }), '1h');

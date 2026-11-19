@@ -10,6 +10,7 @@ import { DAY_MS, fundingKey, KLINES_PREFIX, kline15mPrefix, klineKey, metricsKey
 import { listKeys, listPrefixes, type Fetcher } from './listing';
 import { CHECK_MS, MarketTimeline } from './market';
 import { outcomes, type Costs, type Outcome } from './outcomes';
+import type { KlineCols } from './parse';
 import { replay, type SignalRow } from './replay';
 import { renderReport, signalsCsv, type Coverage, type ReportInput } from './report';
 import { concatCols, DataStore } from './store';
@@ -330,11 +331,7 @@ class Pipeline {
     const dataEndMs = monthEndMs(meta.to);
     const lastBar = new Map<string, number>();
     const symbolLastMs = (s: Sym) => {
-      if (s.lastMonth >= meta.to) return dataEndMs + DAY_MS;
-      if (!lastBar.has(s.id)) {
-        const k = this.store.m15(s.binance, s.lastMonth);
-        lastBar.set(s.id, k && k.openMs.length ? k.openMs[k.openMs.length - 1]! + 15 * 60_000 : monthStartMs(s.lastMonth));
-      }
+      if (!lastBar.has(s.id)) lastBar.set(s.id, symbolEndMs(s.lastMonth, meta.to, s.lastMonth > meta.to ? null : this.store.m15(s.binance, s.lastMonth)));
       return lastBar.get(s.id)!;
     };
     const signals = this.signalsOf(id);
@@ -358,7 +355,7 @@ class Pipeline {
     for (const k of this.cache.keysIn('missing')) missing[dataType(k)] = (missing[dataType(k)] ?? 0) + 1;
     const coverage: Coverage = {
       symbols: universe.length,
-      delisted: universe.filter((s) => s.lastMonth < meta.to).length,
+      delisted: universe.filter((s) => symbolLastMs(s) < dataEndMs).length,
       fromMs: Date.parse(`${this.opts.signalsFrom}T00:00:00Z`),
       toMs: dataEndMs,
       missing,
@@ -381,6 +378,21 @@ class Pipeline {
     writeFileSync(join(dir, 'signals.csv'), signalsCsv(input));
     this.deps.log(`Report written: ${join(dir, 'report.md')}`);
   }
+}
+
+/** A coin whose last 15m bar closes within this time of the data end still trades at the end. */
+const ALIVE_AT_END_MS = 3_600_000;
+
+/**
+ * When a symbol's data ends: the close of its last 15m bar, or past the data end (`dataEnd` + 1
+ * day) when it trades on to the end of month `to`. A coin delisted inside the last month ends at
+ * its last bar like any other.
+ */
+export function symbolEndMs(lastMonth: string, to: string, last15m: KlineCols | null): number {
+  const dataEndMs = monthEndMs(to);
+  if (lastMonth > to) return dataEndMs + DAY_MS;
+  const close = last15m && last15m.openMs.length ? last15m.openMs[last15m.openMs.length - 1]! + 15 * 60_000 : monthStartMs(lastMonth);
+  return lastMonth === to && close >= dataEndMs - ALIVE_AT_END_MS ? dataEndMs + DAY_MS : close;
 }
 
 /** Runs one CLI command; returns the exit code. */

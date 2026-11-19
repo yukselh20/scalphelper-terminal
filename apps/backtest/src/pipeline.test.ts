@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runCommand } from './pipeline';
+import { runCommand, symbolEndMs } from './pipeline';
+import { cols } from './testKlines';
 import { fakeBinance } from './testBucket';
 
 const dirs: string[] = [];
@@ -57,5 +58,25 @@ describe('runCommand', () => {
   it('an unknown command prints the usage and exits 2', async () => {
     const { deps } = setup();
     expect(await runCommand(['frobnicate'], deps())).toBe(2);
+  });
+});
+
+describe('symbolEndMs', () => {
+  const bars = (lastOpen: number) => cols([{ t: lastOpen - 15 * 60_000, o: 1, c: 1 }, { t: lastOpen, o: 1, c: 1 }]);
+  const dataEnd = Date.UTC(2026, 10, 1);
+
+  it('a coin delisted inside the last data month ends at its last bar', () => {
+    const last = Date.UTC(2026, 9, 10, 12, 0);
+    expect(symbolEndMs('2026-10', '2026-10', bars(last))).toBe(last + 15 * 60_000);
+  });
+
+  it('a coin trading to the end of the last month is still trading', () => {
+    expect(symbolEndMs('2026-10', '2026-10', bars(dataEnd - 15 * 60_000))).toBeGreaterThan(dataEnd);
+    expect(symbolEndMs('2026-11', '2026-10', null)).toBeGreaterThan(dataEnd);
+  });
+
+  it('a coin whose files stop before the last month ends at its last bar', () => {
+    const last = Date.UTC(2025, 2, 3, 8, 45);
+    expect(symbolEndMs('2025-03', '2026-10', bars(last))).toBe(last + 15 * 60_000);
   });
 });

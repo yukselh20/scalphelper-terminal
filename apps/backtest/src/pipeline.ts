@@ -56,6 +56,12 @@ interface Opts {
   buckets: BucketSpec;
 }
 
+/** `candidates-<side>.json`: the coin-days to fetch, and the grid they were picked for. */
+interface CandidatesFile {
+  grid: GridSpec;
+  days: Record<string, string[]>;
+}
+
 interface Sym extends UniverseSymbol {
   firstMonth: string;
   lastMonth: string;
@@ -246,12 +252,21 @@ class Pipeline {
   prepare(): void {
     const { startMs, dataEndMs } = this.range();
     const days = candidateDays(this.timeline(), startMs, dataEndMs - CHECK_MS, this.opts.side, Math.max(...this.opts.grid.topN), DEFAULT_GRID.volume.find((v) => v.name === 'default')!);
-    writeJson(this.path(`candidates-${this.opts.side}.json`), Object.fromEntries([...days].map(([id, set]) => [id, [...set].sort()])));
+    const file: CandidatesFile = { grid: this.opts.grid, days: Object.fromEntries([...days].map(([id, set]) => [id, [...set].sort()])) };
+    writeJson(this.path(`candidates-${this.opts.side}.json`), file);
     this.deps.log(`Candidates (${this.opts.side}): ${days.size} coins, ${[...days.values()].reduce((n, s) => n + s.size, 0)} coin-days.`);
   }
 
+  /** The prepared candidates; their grid must be the one asked for now, or its data was never fetched. */
+  private candidates(): Record<string, string[]> {
+    const file = readJson<CandidatesFile>(this.path(`candidates-${this.opts.side}.json`)) ?? fail('no candidates yet: run `prepare` first');
+    if (JSON.stringify(file.grid) !== JSON.stringify(this.opts.grid))
+      fail(`the grid options differ from the ones \`prepare\` used (${JSON.stringify(file.grid)}); run \`prepare\` and \`download --stage candidates\` again with the same options`);
+    return file.days;
+  }
+
   candidateKeys(): string[] {
-    const cand = readJson<Record<string, string[]>>(this.path(`candidates-${this.opts.side}.json`)) ?? fail('no candidates yet: run `prepare` first');
+    const cand = this.candidates();
     const life = new Map(this.universe().map((s) => [s.id, new Set(this.life(s))]));
     const keys: string[] = [];
     for (const [id, days] of Object.entries(cand)) {
@@ -281,6 +296,7 @@ class Pipeline {
   }
 
   run(argv: string[]): string {
+    this.candidates();
     const id = this.newRunId();
     const dir = join(this.deps.outDir, id);
     mkdirSync(dir, { recursive: true });

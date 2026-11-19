@@ -55,6 +55,20 @@ describe('runCommand', () => {
     expect(fake.calls.data).toBe(0);
   });
 
+  it('run with grid options other than prepare used stops with an error', async () => {
+    const { deps } = setup();
+    const logs: string[] = [];
+    const d = { ...deps(), log: (m: string) => void logs.push(m) };
+    await runCommand(['symbols', ...RANGE], d);
+    expect(await runCommand(['download', '--stage', 'base', '--yes', ...RANGE], d)).toBe(0);
+    expect(await runCommand(['prepare', '--side', 'long', ...RANGE, ...ONE_GRID], d)).toBe(0);
+    const wider = ONE_GRID.map((a) => (a === '10' ? '20' : a));
+    expect(await runCommand(['run', '--side', 'long', ...RANGE, ...wider], d)).toBe(1);
+    expect(logs.at(-1)).toMatch(/grid options differ/);
+    expect(await runCommand(['download', '--stage', 'candidates', '--yes', ...RANGE, ...wider], d)).toBe(1);
+    expect(existsSync(d.outDir)).toBe(false);
+  }, 120_000);
+
   it('an unknown command prints the usage and exits 2', async () => {
     const { deps } = setup();
     expect(await runCommand(['frobnicate'], deps())).toBe(2);

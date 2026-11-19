@@ -10,6 +10,8 @@ followed each signal. Design: `docs/superpowers/specs/2026-11-18-milestone-5-bac
 - Runs are written to `backtest-out/<run id>/` (gitignored): `report.md`, `signals.csv`, `signals.jsonl`, `run.json`.
   `signals.csv` holds in-sample results of every variant, and out-of-sample results only of the
   chosen grid variant and the baseline (the others stay unseen: no grid snooping).
+  `signals.jsonl` is the hand-off from `run` to `report`: every variant's signals in both periods,
+  with no returns. Don't count its out-of-sample rows by variant; that is the snooping the CSV avoids.
 
 ## Run it
 

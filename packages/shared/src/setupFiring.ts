@@ -9,6 +9,12 @@ import type { Stage1Pick } from './alertSetup';
 export const SETUP_ARMED = '*';
 /** Admissions to a short list are counted over this window. */
 export const SETUP_ADMISSION_WINDOW_MS = 300_000;
+/**
+ * A long/short point counts as available this long after its timestamp (user's ruling,
+ * 2026-11-20). The backtest reads a point at a check only from then on; the live setup scanner
+ * asks for a new hourly point then.
+ */
+export const RATIO_POINT_LAG_MS = 300_000;
 
 /**
  * Whether divergence `key` was confirmed after the `seen` one (its second pivot is later). With

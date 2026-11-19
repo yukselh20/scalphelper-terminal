@@ -1,4 +1,4 @@
-import type { Candle, RatioPoint } from '@scalphelper/shared';
+import { RATIO_POINT_LAG_MS, type Candle, type RatioPoint } from '@scalphelper/shared';
 import { longShare, type KlineCols, type MetricsCols } from './parse';
 
 /** Live holds 499 bars of the divergence timeframe, the last one forming. */
@@ -6,8 +6,8 @@ export const DIV_BARS = 499;
 /** Live's long/short series: 289 5m points and 168 hourly points. */
 export const RATIO_5M = 289;
 export const RATIO_1H = 168;
-/** A metrics row is used at T only when it is this old (conservative; live gets it ~20 s after its period). */
-export const RATIO_LAG_MS = 300_000;
+/** A metrics row is used at T only when it is this old: a point counts as available 5 min after its timestamp. */
+export const RATIO_LAG_MS = RATIO_POINT_LAG_MS;
 
 const MIN = 60_000;
 const HOUR = 3_600_000;

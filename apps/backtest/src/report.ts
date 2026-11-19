@@ -89,7 +89,7 @@ export function renderReport(input: ReportInput): string {
   out.push(`- Costs: fee ${input.costs.feePct} % and slippage ${input.costs.slipPct} % per side (${(2 * (input.costs.feePct + input.costs.slipPct)).toFixed(2)} % round trip), plus funding settled in the window.`);
   out.push('- Approximations:');
   out.push('  1. Timing: live checks every 5 s; the backtest sees a setup only at the next 15-minute boundary, so entries can be up to 15 minutes late, and ranks are taken at 15-minute points.');
-  out.push('  2. Ratio publication: metrics rows are used only when 5 minutes old (live gets them about 20 s after the period).');
+  out.push('  2. Ratio publication: a long/short point counts as available 5 minutes after its timestamp (ruling of 2026-11-20); the live scanner asks for a new hourly point at the same time. If Binance publishes sooner, live can see a 5m point up to 5 minutes earlier.');
   out.push('  3. Hourly ratio points: verified live on 2026-11-18 (the on-the-hour 5-minute snapshot, 4-decimal shares); not an approximation.');
   out.push("  4. Funding text: condition 4's funding text is left out; funding never decides the condition.");
   out.push(`- Rows with fewer than 30 signals say "too few to judge". Day mean = each day's signals averaged first.`, '');

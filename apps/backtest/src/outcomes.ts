@@ -76,7 +76,11 @@ export function outcomes(side: 'long' | 'short', checkMs: number, m1: KlineCols,
     const up = (hi / entry - 1) * 100;
     const down = (lo / entry - 1) * 100;
     let rateSum = 0;
-    for (const f of funding) if (f.tMs > entryMs && f.tMs <= exitMs) rateSum += f.rate;
+    // The files stamp settlements a few ms late (00:00:00.015): on the minute they belong to.
+    for (const f of funding) {
+      const settledMs = Math.round(f.tMs / MIN) * MIN;
+      if (settledMs > entryMs && settledMs <= exitMs) rateSum += f.rate;
+    }
     const fundingPct = dir * rateSum * 100;
     const grossPct = dir * (exit / entry - 1) * 100;
     return {

@@ -47,6 +47,17 @@ describe('outcomes', () => {
     expect(atExit.fundingPct).toBeCloseTo(0.1, 10);
   });
 
+  it('settlement stamps a few ms past the minute (as in the real files) count as on the minute', () => {
+    // BTCUSDT-fundingRate-2025-01 settles at 1735689600015: 00:00:00.015.
+    const D = 1735689600000;
+    expect(1735689600015 - D).toBe(15);
+    const path = minutes(D, 26 * 60, (i) => (i === 0 ? 100 : 102));
+    const atEntry = byId(outcomes('long', D, path, [{ tMs: 1735689600015, rate: 0.001 }], COSTS, ends), '1h');
+    expect(atEntry.fundingPct).toBe(0);
+    const at24h = byId(outcomes('long', D, path, [{ tMs: D + 24 * HOUR + 15, rate: 0.001 }], COSTS, ends), '24h');
+    expect(at24h.fundingPct).toBeCloseTo(0.1, 10);
+  });
+
   it('no bar at the check minute: entry is the first bar after it, and horizons count from there', () => {
     const late = minutes(T + 2 * MIN, 26 * 60, (i) => (i === 0 ? 100 : 102));
     const o = byId(outcomes('long', T, late, [], COSTS, ends), '1h');

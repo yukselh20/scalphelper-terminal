@@ -71,6 +71,23 @@ describe('renderReport', () => {
     // OOS by quarter splits 40 signals into quarters of fewer than 30.
     expect(md).toContain('too few to judge');
   });
+
+  it('a too-few row prints no percentiles: no MFE or MAE medians either', () => {
+    const rows = md.split('\n').filter((l) => l.includes('| OOS |') && l.includes('too few to judge'));
+    expect(rows.length).toBeGreaterThan(0);
+    // Only the delisted share keeps a value ("0 %"); no signed percentages.
+    for (const r of rows) expect(r).not.toMatch(/[+−]\d/);
+  });
+
+  it('the stop table says "too few to judge" for fewer than 30 winners, with no percentiles', () => {
+    // Out-of-sample, 40 signals per variant, 24 of them winners.
+    const stops = md.split('## Horizons and stops')[1]!.split('## Filters')[0]!.split('\n').filter((l) => /^\| `full` \| (1h|4h|24h) \| \d+ \|/.test(l));
+    expect(stops).toHaveLength(3);
+    for (const r of stops) {
+      expect(r).toContain('| 24 | too few to judge |');
+      expect(r).not.toMatch(/[+−]\d/);
+    }
+  });
 });
 
 describe('signalsCsv', () => {

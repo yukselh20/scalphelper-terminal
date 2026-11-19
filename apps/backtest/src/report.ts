@@ -1,7 +1,7 @@
 import { bucket, DEFAULT_BUCKETS, type BucketSpec, type Readings } from './filters';
 import type { Costs, HorizonId, Outcome } from './outcomes';
 import type { SignalRow } from './replay';
-import { chooseVariant, keptBuckets, period, quantile, quarter, stat, type Sample, type Stat } from './stats';
+import { chooseVariant, keptBuckets, MIN_SIGNALS, period, quantile, quarter, stat, type Sample, type Stat } from './stats';
 
 export interface Coverage {
   symbols: number;
@@ -49,9 +49,9 @@ function samples(sigs: Sig[], h: HorizonId): Sample[] {
 
 const STAT_HEAD = '| Variant | Period | Horizon | Signals | Days | Win | Mean | Median | Day mean | 95 % CI (day mean) | MFE med | MAE med | Delisted |\n|---|---|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|';
 function statRow(label: string, per: string, h: string, s: Stat): string {
-  const judged = s.tooFew
-    ? 'too few to judge | | | | '
-    : `${share(s.winRate)} | ${pct(s.mean)} | ${pct(s.median)} | ${pct(s.dayMean)} | ${pct(s.ci95[0])} … ${pct(s.ci95[1])}`;
+  // Too few: no verdict columns and no percentiles (the MFE and MAE medians are left out too).
+  if (s.tooFew) return `| ${label} | ${per} | ${h} | ${s.n} | ${s.days} | too few to judge | | | | | | | ${share(s.delistedShare)} |`;
+  const judged = `${share(s.winRate)} | ${pct(s.mean)} | ${pct(s.median)} | ${pct(s.dayMean)} | ${pct(s.ci95[0])} … ${pct(s.ci95[1])}`;
   return `| ${label} | ${per} | ${h} | ${s.n} | ${s.days} | ${judged} | ${pct(s.mfeMedian)} | ${pct(s.maeMedian)} | ${share(s.delistedShare)} |`;
 }
 
@@ -129,7 +129,8 @@ export function renderReport(input: ReportInput): string {
     for (const h of HORIZONS) {
       const maes = samples(of(v, 'OOS'), h).filter((s) => s.netPct > 0).map((s) => s.maePct);
       // MAE is ≤ 0: the 90th percentile of the loss is the 10 % quantile.
-      out.push(`| \`${v}\` | ${h} | ${maes.length} | ${pct(quantile(maes, 0.5))} | ${pct(quantile(maes, 0.25))} | ${pct(quantile(maes, 0.1))} |`);
+      if (maes.length < MIN_SIGNALS) out.push(`| \`${v}\` | ${h} | ${maes.length} | too few to judge | | |`);
+      else out.push(`| \`${v}\` | ${h} | ${maes.length} | ${pct(quantile(maes, 0.5))} | ${pct(quantile(maes, 0.25))} | ${pct(quantile(maes, 0.1))} |`);
     }
   out.push('');
 

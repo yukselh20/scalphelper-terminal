@@ -5,6 +5,7 @@ import {
   eventStep,
   gainCondition,
   newerDivergence,
+  RATIO_POINT_LAG_MS,
   SETUP_ADMISSION_WINDOW_MS,
   SETUP_ARMED,
   setupStage1,
@@ -31,6 +32,7 @@ import { OiLimitError, type Pair, type Timed } from './candleCache';
 import type { MarketStore } from './store';
 
 const MIN = 60_000;
+const HOUR = 3_600_000;
 const DAY = 86_400_000;
 /** Daily-open fetches are counted over the same window as admissions. */
 const ADMISSION_WINDOW_MS = SETUP_ADMISSION_WINDOW_MS;
@@ -38,9 +40,9 @@ const CANDLE_BARS = 499;
 /** A check waits for the data it asked for at most this many rounds. */
 const ROUNDS = 3;
 /**
- * A coin's 1h series is asked for again an hour after its own last answer, not at the hour
- * boundary, so the refreshes of coins admitted together do not land in one 5 minutes with the
- * next admissions (the 7-day percentile hardly moves in an hour).
+ * A coin's 1h series is asked for again as soon as its next hourly point counts as available
+ * (newest point + 1 h + `RATIO_POINT_LAG_MS`), so live reads the same newest closed point as the
+ * backtest; and in any case an hour after its own last answer.
  */
 const HOURLY_REFRESH_MS = 60 * MIN;
 const ARMED = SETUP_ARMED;
@@ -303,15 +305,18 @@ export class SetupScanner {
     return false;
   }
 
-  /** Starts a request for one piece; returns its promise when the piece had no data (worth waiting for). */
-  private fetchPiece<T>(map: Map<string, Held<T>>, key: string, refresh: boolean, run: () => Promise<Timed<T>>, maxAgeMs = 0): Promise<void> | null {
+  /**
+   * Starts a request for one piece; returns its promise when the piece had no data (worth waiting
+   * for). Held data is asked for again on a refresh pass once `maxAgeMs` old, or when `due` says so.
+   */
+  private fetchPiece<T>(map: Map<string, Held<T>>, key: string, refresh: boolean, run: () => Promise<Timed<T>>, maxAgeMs = 0, due?: (data: T) => boolean): Promise<void> | null {
     let held = map.get(key);
     if (!held) {
       held = {};
       map.set(key, held);
     }
     if (held.inflight) return null;
-    if (held.data !== undefined && (!refresh || this.now() - (held.at ?? 0) < maxAgeMs)) return null;
+    if (held.data !== undefined && (!refresh || (this.now() - (held.at ?? 0) < maxAgeMs && !due?.(held.data)))) return null;
     const entry = held;
     const missing = entry.data === undefined;
     entry.inflight = run()
@@ -334,10 +339,16 @@ export class SetupScanner {
     const out = [
       this.fetchPiece(this.r5, id, refresh, () => this.deps.ratios.series(id, 'longShort', '5m', 'alerts', wanted)),
       this.fetchPiece(this.bars, `${id}|${p.divTf}`, refresh, () => this.deps.candles.candles(id, p.divTf, CANDLE_BARS, 'alerts')),
-      p.confirmPercentile ? this.fetchPiece(this.r1, id, refresh, () => this.deps.ratios.series(id, 'longShort', '1h', 'alerts', wanted), HOURLY_REFRESH_MS) : null,
+      p.confirmPercentile ? this.fetchPiece(this.r1, id, refresh, () => this.deps.ratios.series(id, 'longShort', '1h', 'alerts', wanted), HOURLY_REFRESH_MS, this.nextHourDue) : null,
     ];
     return out.filter((w): w is Promise<void> => w !== null);
   }
+
+  /** The held 1h series lacks a point that counts as available by now. */
+  private readonly nextHourDue = (points: RatioPoint[]): boolean => {
+    const newest = points.at(-1)?.t;
+    return newest !== undefined && this.now() >= newest + HOUR + RATIO_POINT_LAG_MS;
+  };
 
   private crowd(id: string, p: SetupParams, row: WatchRow | null, hours: number | null): AlertCondition {
     const r5 = this.r5.get(id);

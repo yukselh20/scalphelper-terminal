@@ -268,6 +268,21 @@ describe('SetupScanner', () => {
     expect(state.fired).toHaveLength(1);
   });
 
+  it('asks for the 1h series again once its next point counts as available: newest + 1 h + 5 min', async () => {
+    vi.setSystemTime(Date.UTC(2026, 10, 17, 12, 30));
+    const { state, market, check } = setup();
+    const hourly = () => state.ratioCalls.filter((c) => c.period === '1h').length;
+    market(ids(1));
+    await check(); // newest hourly point 12:00
+    expect(hourly()).toBe(1);
+    vi.setSystemTime(Date.UTC(2026, 10, 17, 13, 4, 55));
+    await check();
+    expect(hourly()).toBe(1);
+    vi.setSystemTime(Date.UTC(2026, 10, 17, 13, 5));
+    await check();
+    expect(hourly()).toBe(2);
+  });
+
   it('no time-based re-fire: all true for 10 hours gives one entry', async () => {
     const { state, market, check } = setup();
     market(ids(1));

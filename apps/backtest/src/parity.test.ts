@@ -14,6 +14,8 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const D = Date.UTC(2023, 4, 10);
 const at = (day: number, h: number, m = 0) => D + day * DAY + h * HOUR + m * MIN;
+/** Live checks every 5 s. */
+const LIVE_CHECK_MS = 5_000;
 
 /**
  * Six coins and ten fillers over three days:
@@ -73,11 +75,15 @@ async function live(fromMs: number, toMs: number): Promise<Firing[]> {
     },
     now: () => now,
   });
-  for (now = fromMs; now <= toMs; now += 15 * MIN) {
-    // Live candles and ratios are current (kept by the stream / refetched at each boundary). Held
-    // copies are cleared so each check reads the data at its own time, as the backtest does.
-    for (const held of [scanner['r5'], scanner['r1'], scanner['bars']]) held.clear();
-    await scanner.check();
+  // The market only changes on 15-minute boundaries, so live's 5-second checks reduce to the one at
+  // the boundary and the one 5 s after it. Nothing is reset between checks: a listed coin is read
+  // with the data held from its previous check, as live does.
+  for (let t = fromMs; t <= toMs; t += 15 * MIN) {
+    for (now = t; now <= t + LIVE_CHECK_MS; now += LIVE_CHECK_MS) {
+      await scanner.check();
+      // Requests started in this check land before the next one, 5 s later.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   }
   return fired;
 }
@@ -90,7 +96,7 @@ function backtest(fromMs: number, toMs: number): Firing[] {
 }
 
 describe('parity with the live SetupScanner', () => {
-  it('fires the same coins at the same checks with the same divergence', async () => {
+  it('fires the same coins with the same divergence, live at most one live check (5 s) late', async () => {
     const from = at(0, 0);
     const to = at(2, 23, 45);
     const expected = await live(from, to);
@@ -99,6 +105,7 @@ describe('parity with the live SetupScanner', () => {
     const summary = expected.map((f) => `${f.symbol.replace('USDT_PERP', '')} ${new Date(f.t).toISOString().slice(5, 16)}`);
     expect(summary).toEqual(['A 05-10T00:00', 'C 05-10T00:00', 'D 05-10T00:00', 'F 05-10T00:00', 'D 05-10T20:00', 'F 05-11T00:00', 'C 05-11T06:00', 'A 05-11T12:00']);
     expect(expected.at(-1)!.divKey).not.toBe(expected[0]!.divKey);
-    expect(actual).toEqual(expected);
-  });
+    expect(expected.map(({ symbol, divKey }) => ({ symbol, divKey }))).toEqual(actual.map(({ symbol, divKey }) => ({ symbol, divKey })));
+    expected.forEach((f, i) => expect([0, LIVE_CHECK_MS]).toContain(f.t - actual[i]!.t));
+  }, 60_000);
 });

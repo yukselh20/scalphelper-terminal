@@ -379,7 +379,8 @@ class Pipeline {
     for (const k of this.cache.keysIn('missing')) missing[dataType(k)] = (missing[dataType(k)] ?? 0) + 1;
     const coverage: Coverage = {
       symbols: universe.length,
-      delisted: universe.filter((s) => symbolLastMs(s) < dataEndMs).length,
+      // Delisted inside the data range: symbols that had stopped before it never enter the replay.
+      delisted: universe.filter((s) => this.life(s).length > 0 && symbolLastMs(s) < dataEndMs).length,
       fromMs: Date.parse(`${this.opts.signalsFrom}T00:00:00Z`),
       toMs: dataEndMs,
       missing,

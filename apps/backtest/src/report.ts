@@ -84,7 +84,7 @@ export function renderReport(input: ReportInput): string {
   out.push(`# Setup backtest: ${side}`, '');
   out.push('## Data and assumptions', '');
   out.push(`- Signals ${date(c.fromMs)} → ${date(c.toMs)}; in-sample to ${date(input.isEndMs)}, out-of-sample after. Commit \`${input.commit}\`.`);
-  out.push(`- ${c.symbols} symbols, ${c.delisted} of them delisted before the data end. Missing files: ${Object.entries(c.missing).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`);
+  out.push(`- ${c.symbols} symbols, ${c.delisted} of them delisted inside the data range. Missing files: ${Object.entries(c.missing).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`);
   out.push(`- ${c.checks} checks. Short-listed coin checks with the crowd n/a: ${c.naCrowd}; with the divergence n/a: ${c.naDiv} (full setup). Signals without an entry bar: ${c.noEntry}. Incomplete windows left out: ${Object.entries(c.incomplete).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`);
   out.push(`- Costs: fee ${input.costs.feePct} % and slippage ${input.costs.slipPct} % per side (${(2 * (input.costs.feePct + input.costs.slipPct)).toFixed(2)} % round trip), plus funding settled in the window.`);
   out.push('- Approximations:');

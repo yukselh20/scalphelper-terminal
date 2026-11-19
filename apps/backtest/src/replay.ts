@@ -71,7 +71,7 @@ export function replay(
   history: HistoryAt,
   variants: Variant[],
   range: { startMs: number; signalsFromMs: number; toMs: number },
-  onSignal: (s: SignalRow) => void,
+  onSignal: (s: SignalRow, snap: Snapshot) => void,
 ): { checks: number; naCrowd: number; naDiv: number } {
   const states: VariantState[] = variants.map((v) => ({ v, assume: new Set(v.assume), list: { list: [], admitted: [] }, seen: new Map(), cooldown: new Map() }));
   const divMemo = new Map<string, ReturnType<typeof divergenceCondition>>();
@@ -84,6 +84,8 @@ export function replay(
     const crowdCache = new Map<string, AlertCondition>();
     const rows = new Map(snap.rows.map((r) => [r.id, r]));
     const decimals = new Map(snap.symbols.map((s) => [s.id, s.priceDecimals]));
+    const pickCache = new Map<string, ReturnType<typeof setupStage1>>();
+    const dailyCache = new Map<string, AlertCondition>();
     if (divMemo.size > MEMO_LIMIT) divMemo.clear();
 
     const divergence = (id: string, p: SetupParams) => {
@@ -107,9 +109,16 @@ export function replay(
       const { v, assume } = st;
       const p = v.params;
       const stageParams: SetupParams = { ...p, ...(assume.has(1) ? { topN: Infinity } : {}), ...(assume.has(2) ? { maxRank: Infinity } : {}) };
-      const picks = setupStage1(snap.rows, snap.symbols, 'crypto', stageParams);
+      const pickKey = `${p.side}|${stageParams.topN}|${stageParams.maxRank}|${stageParams.minVolUsd}`;
+      let picks = pickCache.get(pickKey);
+      if (!picks) pickCache.set(pickKey, (picks = setupStage1(snap.rows, snap.symbols, 'crypto', stageParams)));
       const pickOf = new Map(picks.map((pick) => [pick.symbol, pick]));
-      const daily = (id: string) => dailyCondition(rows.get(id)?.price ?? null, snap.dayOpen(id), p.side, decimals.get(id) ?? 6);
+      const daily = (id: string) => {
+        const key = `${p.side}|${id}`;
+        let c = dailyCache.get(key);
+        if (!c) dailyCache.set(key, (c = dailyCondition(rows.get(id)?.price ?? null, snap.dayOpen(id), p.side, decimals.get(id) ?? 6)));
+        return c;
+      };
       const step = shortlistStep(st.list, picks, (id) => (assume.has(3) ? true : daily(id).held), v.cap, t);
       st.list = step.state;
       for (const id of step.left) st.seen.delete(id);
@@ -135,7 +144,7 @@ export function replay(
         st.seen.set(id, r.seen);
         if (!r.fire) continue;
         st.cooldown.set(id, r.cooldownUntil!);
-        if (t >= range.signalsFromMs) onSignal({ variant: v.id, side: p.side, symbol: id, checkMs: t, conditions, divKey });
+        if (t >= range.signalsFromMs) onSignal({ variant: v.id, side: p.side, symbol: id, checkMs: t, conditions, divKey }, snap);
       }
     });
   }

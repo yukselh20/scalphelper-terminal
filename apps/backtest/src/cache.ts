@@ -43,6 +43,13 @@ export class Cache {
     renameSync(`${path}.part`, path);
   }
 
+  /** Keys recorded with state `s`. */
+  keysIn(s: 'ok' | 'missing'): string[] {
+    return Object.entries(this.entries)
+      .filter(([, e]) => e.s === s)
+      .map(([k]) => k);
+  }
+
   save(): void {
     if (!this.dirty) return;
     mkdirSync(this.root, { recursive: true });

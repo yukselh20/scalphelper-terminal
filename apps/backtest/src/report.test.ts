@@ -75,4 +75,11 @@ describe('signalsCsv', () => {
     expect(lines[1]).toContain('"#1, of 3"');
     expect(lines[4]).toContain('no entry');
   });
+
+  it('in-sample lines for every variant; out-of-sample lines only for the chosen grid variant and the baseline', () => {
+    const rows = signalsCsv(input()).trim().split('\n').slice(1).map((l) => l.split(','));
+    const variants = (per: string) => new Set(rows.filter((c) => c[4] === per).map((c) => c[0]));
+    expect(variants('IS')).toEqual(new Set(VARIANTS));
+    expect(variants('OOS')).toEqual(new Set(['baseline', 'grid:n10-vdefault-p1-4h-h1']));
+  });
 });

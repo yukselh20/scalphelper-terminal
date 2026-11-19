@@ -8,6 +8,8 @@ followed each signal. Design: `docs/superpowers/specs/2026-11-18-milestone-5-bac
 - The conditions and the firing rule are the live alert's own code (`packages/shared`), so the backtest
   and the alerts cannot disagree; `src/parity.test.ts` checks it against the live `SetupScanner`.
 - Runs are written to `backtest-out/<run id>/` (gitignored): `report.md`, `signals.csv`, `signals.jsonl`, `run.json`.
+  `signals.csv` holds in-sample results of every variant, and out-of-sample results only of the
+  chosen grid variant and the baseline (the others stay unseen: no grid snooping).
 
 ## Run it
 

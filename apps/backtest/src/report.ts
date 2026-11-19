@@ -55,8 +55,10 @@ function statRow(label: string, per: string, h: string, s: Stat): string {
   return `| ${label} | ${per} | ${h} | ${s.n} | ${s.days} | ${judged} | ${pct(s.mfeMedian)} | ${pct(s.maeMedian)} | ${share(s.delistedShare)} |`;
 }
 
-export function renderReport(input: ReportInput): string {
-  const buckets = input.buckets ?? DEFAULT_BUCKETS;
+const st = (sigs: Sig[], h: HorizonId) => stat(samples(sigs, h));
+
+/** Signals by variant, and the grid variant chosen in-sample (the only grid variant whose out-of-sample results are written). */
+function selection(input: ReportInput) {
   const byVariant = new Map<string, Sig[]>();
   for (const s of input.signals) {
     const list = byVariant.get(s.row.variant);
@@ -64,7 +66,16 @@ export function renderReport(input: ReportInput): string {
     else byVariant.set(s.row.variant, [s]);
   }
   const of = (variant: string, per?: 'IS' | 'OOS') => (byVariant.get(variant) ?? []).filter((s) => !per || period(s.row.checkMs, input.isEndMs) === per);
-  const st = (sigs: Sig[], h: HorizonId) => stat(samples(sigs, h));
+  const gridIds = [...byVariant.keys()].filter((v) => v.startsWith('grid:')).sort();
+  const isRows = gridIds.map((variant) => ({ variant, stat4h: st(of(variant, 'IS'), '4h'), stat1h: st(of(variant, 'IS'), '1h') }));
+  const base1h = st(of('baseline', 'IS'), '1h');
+  const chosen = chooseVariant(isRows, base1h);
+  return { byVariant, of, isRows, base1h, chosen };
+}
+
+export function renderReport(input: ReportInput): string {
+  const buckets = input.buckets ?? DEFAULT_BUCKETS;
+  const { byVariant, of, isRows, base1h, chosen } = selection(input);
   const rowsFor = (variant: string, pers: readonly ('IS' | 'OOS')[] = PERIODS) => pers.flatMap((per) => HORIZONS.map((h) => statRow(`\`${variant}\``, per, h, st(of(variant, per), h))));
   const side = input.side === 'long' ? 'Long' : 'Short';
   const out: string[] = [];
@@ -99,10 +110,6 @@ export function renderReport(input: ReportInput): string {
     }
   out.push('');
 
-  const gridIds = [...byVariant.keys()].filter((v) => v.startsWith('grid:')).sort();
-  const isRows = gridIds.map((variant) => ({ variant, stat4h: st(of(variant, 'IS'), '4h'), stat1h: st(of(variant, 'IS'), '1h') }));
-  const base1h = st(of('baseline', 'IS'), '1h');
-  const chosen = chooseVariant(isRows, base1h);
   out.push('## Threshold grid', '', `In-sample only. Chosen by the highest 4h day mean (≥ 30 signals, ≥ 15 days) whose 1h day mean is not below the baseline's (${pct(base1h.dayMean)}).`, '');
   out.push('| Variant | Period | Signals | Days | 4h day mean | 4h 95 % CI | 1h day mean |', '|---|---|---:|---:|---:|---|---:|');
   const rank = (s: Stat) => (Number.isFinite(s.dayMean) ? s.dayMean : -Infinity);
@@ -172,11 +179,18 @@ const CSV_HEAD = [
   ...[1, 2, 3, 4, 5].flatMap((k) => [`c${k}_held`, `c${k}_text`]),
 ];
 
-/** One line per signal and horizon (one "no entry" line for a signal without an entry bar). */
+/**
+ * One line per signal and horizon (one "no entry" line for a signal without an entry bar).
+ * In-sample signals of every variant; out-of-sample signals only of the chosen grid variant and
+ * the baseline, so the other variants' out-of-sample results are never written (no grid snooping).
+ */
 export function signalsCsv(input: ReportInput): string {
+  const { chosen } = selection(input);
+  const oosShown = new Set(['baseline', ...(chosen ? [chosen] : [])]);
   const lines = [CSV_HEAD.join(',')];
   for (const s of input.signals) {
     const r = s.row;
+    if (period(r.checkMs, input.isEndMs) === 'OOS' && !oosShown.has(r.variant)) continue;
     const head = [r.variant, r.side, r.symbol, time(r.checkMs), period(r.checkMs, input.isEndMs), quarter(r.checkMs), s.readings.btc, s.readings.oiChgPct, s.readings.takerMean, s.readings.dayOpenDistPct, r.divKey];
     const conds = [0, 1, 2, 3, 4].flatMap((k) => [r.conditions[k]?.held, r.conditions[k]?.text]);
     const outs: (Outcome | null)[] = s.outcomes ?? [null];

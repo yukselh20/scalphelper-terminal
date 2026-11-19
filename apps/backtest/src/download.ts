@@ -13,7 +13,10 @@ export interface DownloadDeps {
 }
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const SAVE_EVERY = 200;
+/** Progress is logged every this many files. */
+const LOG_EVERY = 200;
+/** The manifest is saved at most this often (it is written whole, so per-file saves grow with its square). */
+const SAVE_EVERY_MS = 30_000;
 
 type One = 'ok' | 'missing' | 'failed';
 
@@ -27,15 +30,17 @@ export async function downloadAll(keys: string[], deps: DownloadDeps): Promise<{
   const result = { ok: 0, missing: 0, failed: [] as string[] };
   let next = 0;
   let done = 0;
+  let savedAt = Date.now();
   const worker = async () => {
     while (next < todo.length) {
       const key = todo[next++]!;
       const r = await one(key, deps);
       if (r === 'failed') result.failed.push(key);
       else result[r]++;
-      if (++done % SAVE_EVERY === 0) {
+      if (++done % LOG_EVERY === 0) deps.log(`downloaded ${done} / ${todo.length}`);
+      if (Date.now() - savedAt >= SAVE_EVERY_MS) {
         deps.cache.save();
-        deps.log(`downloaded ${done} / ${todo.length}`);
+        savedAt = Date.now();
       }
     }
   };

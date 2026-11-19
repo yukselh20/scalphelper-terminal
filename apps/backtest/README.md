@@ -38,5 +38,5 @@ Options: `--from 2021-09` (download start), `--to YYYY-MM` (default: newest mont
 grid overrides `--grid-topn 5,10,20 --grid-volume strict,default,loose --grid-percentile 1,0 --grid-tf 4h,1h --grid-hidden 1,0`,
 filter buckets `--buckets-oi -5,5 --buckets-taker 0.9,1.1 --buckets-dist 5,15,30`.
 
-`tradfi-symbols.json` lists delisted TradFi symbols by hand (current ones come from `exchangeInfo`).
+TradFi symbols are told apart by Binance's own `exchangeInfo` fields (`contractType` `TRADIFI_PERPETUAL`, or "TradFi" in `underlyingSubType`), with the shared `symbolKind` the live app uses too; `exchangeInfo` still lists delisted symbols (status `SETTLING`). The setup ranks count crypto only.
 `HTTPS_PROXY` is honoured.

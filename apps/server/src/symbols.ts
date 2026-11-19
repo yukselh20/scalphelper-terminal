@@ -1,4 +1,4 @@
-import { decimalsFromTickSize, toSymbolId, type SymbolInfo } from '@scalphelper/shared';
+import { decimalsFromTickSize, symbolKind, toSymbolId, type SymbolInfo } from '@scalphelper/shared';
 import type { BinanceRest } from './binanceRest';
 
 /** Trading USDT-quoted perpetuals (crypto and TradFi) from Binance exchangeInfo + fundingInfo. */
@@ -21,7 +21,7 @@ export function parseSymbols(exchangeInfo: any, fundingInfo: any[] | null | unde
       priceDecimals: decimalsFromTickSize(tick),
       qtyDecimals: Number.isInteger(s.quantityPrecision) && s.quantityPrecision >= 0 ? s.quantityPrecision : 0,
       fundingIntervalHours: intervals.get(s.symbol) ?? 8,
-      kind: s.contractType === 'TRADIFI_PERPETUAL' ? 'tradfi' : 'crypto',
+      kind: symbolKind(s),
     });
   }
   return out;

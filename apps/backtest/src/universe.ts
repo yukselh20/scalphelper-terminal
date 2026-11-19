@@ -1,4 +1,4 @@
-import { toSymbolId } from '@scalphelper/shared';
+import { symbolKind, toSymbolId } from '@scalphelper/shared';
 
 export interface UniverseSymbol {
   /** Binance name, e.g. `BTCUSDT`. */
@@ -10,14 +10,15 @@ export interface UniverseSymbol {
 
 /**
  * USDT-quoted perpetuals from the klines folder names (delisted included). Quarterly delivery
- * contracts carry `_YYMMDD` and are left out. TradFi when on the static list or
- * `TRADIFI_PERPETUAL` in the current exchangeInfo; everything else is crypto.
+ * contracts carry `_YYMMDD` and are left out. Crypto or TradFi by the shared `symbolKind`, from
+ * the current exchangeInfo, which also lists delisted symbols (status SETTLING); a symbol it no
+ * longer lists at all is crypto (every such one in 2026-11 is an old crypto name).
  */
-export function buildUniverse(folders: string[], tradfiStatic: string[], exchangeInfo: unknown | null): UniverseSymbol[] {
-  const tradfi = new Set(tradfiStatic);
+export function buildUniverse(folders: string[], exchangeInfo: unknown | null): UniverseSymbol[] {
+  const tradfi = new Set<string>();
   const symbols = (exchangeInfo as { symbols?: unknown } | null)?.symbols;
   for (const s of Array.isArray(symbols) ? symbols : []) {
-    if (s && s.contractType === 'TRADIFI_PERPETUAL' && typeof s.symbol === 'string') tradfi.add(s.symbol);
+    if (s && typeof s.symbol === 'string' && symbolKind(s) === 'tradfi') tradfi.add(s.symbol);
   }
   const names = new Set<string>();
   for (const folder of folders) {

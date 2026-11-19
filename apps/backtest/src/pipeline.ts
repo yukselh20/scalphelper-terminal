@@ -31,7 +31,6 @@ export interface PipelineDeps {
 }
 
 export const EXCHANGE_INFO_URL = 'https://fapi.binance.com/fapi/v1/exchangeInfo';
-const TRADFI_FILE = new URL('../tradfi-symbols.json', import.meta.url);
 /** Rough zip sizes per data type, for the estimate before a download. */
 const PER_FILE_BYTES: Record<string, number> = { 'klines/15m': 120e3, 'klines/1h': 35e3, 'klines/4h': 10e3, 'klines/1m': 1.8e6, metrics: 12e3, fundingRate: 3e3 };
 /** Months of 4h history before a candidate day (499 bars ≈ 83 days). */
@@ -175,8 +174,7 @@ class Pipeline {
       info = JSON.parse(new TextDecoder().decode(res.body));
       writeJson(this.path('exchangeInfo.json'), info);
     }
-    const tradfi = existsSync(TRADFI_FILE) ? (JSON.parse(readFileSync(TRADFI_FILE, 'utf8')) as string[]) : [];
-    const universe = buildUniverse(folders, tradfi, info ?? null);
+    const universe = buildUniverse(folders, info ?? null);
     // One listing per symbol (cached): which months of 15m klines exist.
     const allKeys = readJson<Record<string, string[]>>(this.path('listings.json')) ?? {};
     const missing = universe.filter((s) => this.opts.relist || !allKeys[kline15mPrefix(s.binance)]);

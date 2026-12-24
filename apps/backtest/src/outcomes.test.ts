@@ -40,6 +40,26 @@ describe('outcomes', () => {
     expect(byId(outcomes('short', T, flatUp, funding, COSTS, ends), '1h').netPct).toBeCloseTo(-2.13, 10);
   });
 
+  it('short: a falling path wins; the return is a share of the entry price', () => {
+    const down = minutes(T, 26 * 60, (i) => (i === 0 ? 100 : 80));
+    const o = byId(outcomes('short', T, down, [], COSTS, ends), '4h');
+    expect(o.grossPct).toBeCloseTo(20, 10);
+    expect(o.netPct).toBeCloseTo(19.86, 10);
+    // Bars reach from 100 (entry) down to 80: all in favour, nothing against.
+    expect(o.mfePct).toBeCloseTo(20, 10);
+    expect(o.maePct).toBeCloseTo(0, 10);
+  });
+
+  it('negative funding: shorts pay, longs receive; every settlement in the window adds up', () => {
+    const funding = [{ tMs: T + 8 * HOUR, rate: -0.002 }, { tMs: T + 16 * HOUR, rate: 0.0005 }, { tMs: T + 24 * HOUR, rate: -0.001 }];
+    const short = byId(outcomes('short', T, flatUp, funding, COSTS, ends), '24h');
+    expect(short.fundingPct).toBeCloseTo(0.25, 10);
+    expect(short.netPct).toBeCloseTo(-2 - 0.14 - 0.25, 10);
+    const long = byId(outcomes('long', T, flatUp, funding, COSTS, ends), '24h');
+    expect(long.fundingPct).toBeCloseTo(-0.25, 10);
+    expect(long.netPct).toBeCloseTo(2 - 0.14 + 0.25, 10);
+  });
+
   it('a settlement at entry does not count; one at exit does', () => {
     const atEntry = byId(outcomes('long', T, flatUp, [{ tMs: T, rate: 0.001 }], COSTS, ends), '1h');
     expect(atEntry.fundingPct).toBe(0);

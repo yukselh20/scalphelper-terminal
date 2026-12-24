@@ -20,6 +20,12 @@ npm run backtest -- all --side long      # asks before each download; --yes to s
 npm run backtest -- all --side short
 ```
 
+The full run of one side, with pinned dates, a log (`backtest-out/<side>-run.log`) and resume:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\backtest.ps1 -Side short              # -FromStep N resumes
+```
+
 Or stage by stage (each stage reuses the cache):
 
 | Command | Does |

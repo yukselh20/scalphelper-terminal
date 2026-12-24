@@ -24,6 +24,16 @@ describe('candidateDays', () => {
     expect(pumpDays).toEqual(['2023-05-03', '2023-05-04', '2023-05-05', '2023-05-06', '2023-05-07', '2023-05-08', '2023-05-09', '2023-05-10']);
   });
 
+  it('short: the largest loser is the candidate, the largest gainer is not', () => {
+    const move = (to: number) => series15m(D0, 96 * 2, (i) => ({ o: 1, c: i < 96 ? 1 : to, qv: 1 }));
+    const data: Record<string, ReturnType<typeof series15m>> = { UPUSDT: move(1.5), DOWNUSDT: move(0.6), MILDUSDT: move(0.9) };
+    const tl = new MarketTimeline(Object.keys(data).map((b) => ({ binance: b, id: `${b}_PERP`, kind: 'crypto' as const })), (b, m) => byMonth(data[b]!)(m));
+    const T = D0 + DAY + 12 * 3_600_000;
+    const pick = (side: 'long' | 'short') => [...candidateDays(tl, T, T, side, 1, { maxRank: 0, minVolUsd: 0 }).keys()];
+    expect(pick('short')).toEqual(['DOWNUSDT_PERP']);
+    expect(pick('long')).toEqual(['UPUSDT_PERP']);
+  });
+
   it('a coin passing the volume level is a candidate whatever its gain', () => {
     const data = { BIGUSDT: series15m(D0, 96 * 3, () => ({ o: 1, c: 1, qv: 1e7 })), SMALLUSDT: series15m(D0, 96 * 3, () => ({ o: 1, c: 1.1, qv: 1 })) };
     const tl = new MarketTimeline(

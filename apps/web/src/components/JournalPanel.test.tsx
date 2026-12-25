@@ -61,6 +61,16 @@ describe('Trades', () => {
     expect(within(screen.getByRole('region', { name: 'Paper trades' })).getByText('1 pending: not in these numbers yet')).toBeTruthy();
   });
 
+  it('a void that is still checked offers nothing more; a refused one says so', async () => {
+    setup([openTrade({ voidAskedAt: 5 }), doneTrade(2, -1, 0, { voidAskedAt: 5, symbol: 'BUSDT_PERP' })]);
+    expect(screen.queryByRole('button', { name: /^(Close|Void)/ })).toBeNull();
+    expect(screen.getByText('pending')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Show details of AUSDT' }));
+    expect(screen.getByText('asked, being checked against the data up to the click')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Show details of BUSDT' }));
+    expect(screen.getByText('refused: the trade had ended before the click')).toBeTruthy();
+  });
+
   it("the 5 minutes run on Binance's time, not the PC's", () => {
     const hour = 3_600_000;
     // The PC is an hour ahead: the trade is one minute old, not 61.

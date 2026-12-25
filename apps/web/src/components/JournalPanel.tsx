@@ -122,14 +122,14 @@ function Trades({ trades, clockOffset, loaded, actions }: { trades: TradeView[];
 
 function TradeRow({ trade, now, open, onToggle, onClose, onVoid, onCoin }: { trade: TradeView; now: number; open: boolean; onToggle(): void; onClose(): void; onVoid(): void; onCoin(): void }) {
   const decimals = useWatchlistStore((s) => s.symbols[trade.symbol]?.priceDecimals ?? 4);
-  const running = trade.exit === null && trade.closeAskedAt === null;
+  const running = trade.exit === null && trade.closeAskedAt === null && trade.voidAskedAt === null;
   const live = useWatchlistStore((s) => (running ? (s.rows[trade.symbol]?.price ?? null) : null));
   const coin = toBinanceSymbol(trade.symbol);
   // What closing now would make, before funding.
   const now0 = live === null ? null : dirOf(trade.side) * (live / trade.entry - 1) * 100 - JOURNAL.costPct;
   const net = trade.result?.netPct ?? now0;
   const r = trade.result?.r ?? (now0 === null ? null : now0 / trade.stopPct);
-  const active = isOpen(trade) && trade.closeAskedAt === null;
+  const active = isOpen(trade) && trade.closeAskedAt === null && trade.voidAskedAt === null;
   return (
     <li className={`journal-trade${trade.void ? ' void' : ''}`} data-trade={trade.id}>
       <div className="journal-line">
@@ -174,6 +174,7 @@ function TradeDetails({ trade, decimals }: { trade: TradeView; decimals: number 
     ['Confidence', `${trade.confidence} of 3`],
     ...(trade.waiting ? [['Pending', trade.waiting] as [string, string]] : []),
     ...(trade.void ? [['Void', trade.void.reason] as [string, string]] : []),
+    ...(trade.voidAskedAt !== null && !trade.void ? [['Void', trade.exit ? 'refused: the trade had ended before the click' : 'asked, being checked against the data up to the click'] as [string, string]] : []),
     ...(trade.exit
       ? ([
           ['Closed', `${dayClock(trade.exit.t)}${trade.exit.partial ? ' · a minute could not be checked any more: a touched stop is assumed' : ''}`],

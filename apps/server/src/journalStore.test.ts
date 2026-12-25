@@ -43,9 +43,10 @@ describe('JournalStore', () => {
     store.append({ type: 'exit', tradeId: 'trade-1', exit: { kind: 'manual', t: 5, price: 101, bestPct: 1, worstPct: 0, partial: false } });
     store.append({ type: 'result', tradeId: 'trade-1', result: { netPct: 0.86, r: 0.43, fundingPct: 0, btcPct: 0 } });
     store.append({ type: 'horizon', tradeId: 'trade-1', horizon: '1h', result: { price: 1, fundingPct: 0, netPct: 2 } });
-    store.append({ type: 'void', tradeId: 'trade-2', t: 9, reason: 'wrong coin' });
+    store.append({ type: 'voidAsk', tradeId: 'trade-2', ask: { t: 9, reason: 'wrong coin' } });
+    store.append({ type: 'void', tradeId: 'trade-2' });
     expect(store.trades().map((t) => t.id)).toEqual(['trade-2', 'trade-1']);
-    expect(revs).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(revs).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(readFileSync(main, 'utf8')).toBe(readFileSync(backup, 'utf8'));
     const again = make();
     expect(again.all()).toEqual(store.all());
@@ -210,15 +211,28 @@ describe('JournalStore', () => {
     expect(make().notices()).toEqual([expect.stringContaining('2 journal lines are missing from both copies')]);
   });
 
-  it('a void line that breaks the rules does not count: too late, or after the end', () => {
+  it('a void line that breaks the rules does not count: too late, after the end or a close by hand, or never asked for', () => {
     const { make } = setup();
     const store = make();
     store.append(open('trade-1', 1000));
-    store.append({ type: 'void', tradeId: 'trade-1', t: 1000 + 5 * 60_000 + 1, reason: 'x' });
+    store.append({ type: 'voidAsk', tradeId: 'trade-1', ask: { t: 1000 + 5 * 60_000 + 1, reason: 'x' } });
+    store.append({ type: 'void', tradeId: 'trade-1' });
     store.append(open('trade-2', 1000));
+    store.append({ type: 'voidAsk', tradeId: 'trade-2', ask: { t: 50_000, reason: 'x' } });
     store.append({ type: 'exit', tradeId: 'trade-2', exit: { kind: 'stop', t: 60_000, price: 98, bestPct: 0, worstPct: -2, partial: false } });
-    store.append({ type: 'void', tradeId: 'trade-2', t: 70_000, reason: 'x' });
-    expect(store.trades().map((t) => t.void)).toEqual([null, null]);
+    store.append({ type: 'void', tradeId: 'trade-2' });
+    store.append(open('trade-3', 1000));
+    store.append({ type: 'void', tradeId: 'trade-3' });
+    store.append(open('trade-4', 1000));
+    store.append({ type: 'closeAsk', tradeId: 'trade-4', ask: { t: 2000, price: 101, btc: 1 } });
+    store.append({ type: 'voidAsk', tradeId: 'trade-4', ask: { t: 3000, reason: 'x' } });
+    store.append({ type: 'void', tradeId: 'trade-4' });
+    store.append(open('trade-5', 1000));
+    store.append({ type: 'voidAsk', tradeId: 'trade-5', ask: { t: 1000 + 5 * 60_000, reason: 'in time' } });
+    store.append({ type: 'void', tradeId: 'trade-5' });
+    for (const again of [store, make()]) {
+      expect(again.trades().filter((t) => t.void).map((t) => [t.id, t.void])).toEqual([['trade-5', { t: 1000 + 5 * 60_000, reason: 'in time' }]]);
+    }
   });
 
   it('files that exist but cannot be read are never written over', () => {

@@ -28,7 +28,7 @@ export function statusText(trade: TradeView): string {
 }
 
 /** Only for a trade that can still be voided. */
-export const canVoid = (trade: TradeView, now: number, windowMs: number) => trade.void === null && trade.exit === null && trade.closeAskedAt === null && now - trade.t <= windowMs;
+export const canVoid = (trade: TradeView, now: number, windowMs: number) => trade.void === null && trade.exit === null && trade.closeAskedAt === null && trade.voidAskedAt === null && now - trade.t <= windowMs;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** '25 Dec 14:32', local time. */

@@ -123,6 +123,8 @@ export interface TradeView extends Trade {
   context: TradeContext | null;
   /** A manual close that is still being checked against the candles before it. */
   closeAskedAt: number | null;
+  /** A void was asked for then; it is granted once the data shows no touch before it. */
+  voidAskedAt: number | null;
   /** What it is waiting for: due data that Binance has not given yet. Not saved. */
   waiting: string | null;
   exit: TradeExit | null;
@@ -372,8 +374,8 @@ export function tradeResult(trade: Pick<Trade, 'side' | 'entry' | 'btcEntry' | '
 }
 
 /** It has ended or may have, and data for its result is still missing: in no number, but counted. */
-export const isPending = (trade: Pick<TradeView, 'exit' | 'result' | 'closeAskedAt' | 'waiting' | 'void'>) =>
-  trade.void === null && trade.result === null && (trade.exit !== null || trade.closeAskedAt !== null || trade.waiting !== null);
+export const isPending = (trade: Pick<TradeView, 'exit' | 'result' | 'closeAskedAt' | 'voidAskedAt' | 'waiting' | 'void'>) =>
+  trade.void === null && trade.result === null && (trade.exit !== null || trade.closeAskedAt !== null || trade.voidAskedAt !== null || trade.waiting !== null);
 
 /** Neither ended nor void as far as is known. */
 export const isOpen = (trade: Pick<TradeView, 'exit' | 'void'>) => trade.exit === null && trade.void === null;

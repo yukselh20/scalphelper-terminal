@@ -60,8 +60,9 @@ describe('journalStats', () => {
       doneTrade(2, 0, 0, { ...open, waiting: 'waiting for 1m candles' }),
       doneTrade(3, 0, 0, { ...open, closeAskedAt: 5 }),
       doneTrade(4, 0, 0, { result: null }),
+      doneTrade(5, 0, 0, { ...open, voidAskedAt: 5 }),
     ];
-    expect(journalStats(trades, 'paper')).toMatchObject({ all: { n: 1 }, open: 1, pending: 3 });
+    expect(journalStats(trades, 'paper')).toMatchObject({ all: { n: 1 }, open: 1, pending: 4 });
   });
   it('trades with a minute that could not be checked are counted', () => {
     const exit = { ...doneTrade(1, 1, 0).exit!, partial: true };

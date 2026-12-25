@@ -16,6 +16,12 @@ export interface CloseAsk {
   btc: number;
 }
 
+/** A void as asked. It counts from `t`, once the data shows no touch before it. */
+export interface VoidAsk {
+  t: number;
+  reason: string;
+}
+
 /** The entry's own minute from the entry on, with its candle's close. */
 export type EntryMinute = PartCheck & { close: number };
 
@@ -29,13 +35,16 @@ export type JournalEvent =
   | { type: 'exit'; tradeId: string; exit: TradeExit }
   | { type: 'result'; tradeId: string; result: TradeResult }
   | { type: 'horizon'; tradeId: string; horizon: TradeHorizonId; result: HorizonResult }
-  | { type: 'void'; tradeId: string; t: number; reason: string };
+  | { type: 'voidAsk'; tradeId: string; ask: VoidAsk }
+  /** The void that was asked for is granted. */
+  | { type: 'void'; tradeId: string };
 
 export interface JournalRecord {
   view: TradeView;
   touch: Touch | null;
   entryMinute: EntryMinute | null;
   closeAsk: CloseAsk | null;
+  voidAsk: VoidAsk | null;
 }
 
 interface Line {
@@ -262,8 +271,8 @@ export class JournalStore {
   private apply(event: JournalEvent): void {
     if (event.type === 'open') {
       if (this.records.has(event.trade.id)) return;
-      const view: TradeView = { ...event.trade, fast: event.fast, context: null, closeAskedAt: null, waiting: null, exit: null, result: null, horizons: {}, void: null };
-      this.records.set(event.trade.id, { view, touch: null, entryMinute: null, closeAsk: null });
+      const view: TradeView = { ...event.trade, fast: event.fast, context: null, closeAskedAt: null, voidAskedAt: null, waiting: null, exit: null, result: null, horizons: {}, void: null };
+      this.records.set(event.trade.id, { view, touch: null, entryMinute: null, closeAsk: null, voidAsk: null });
       return;
     }
     const record = this.records.get(event.tradeId);
@@ -283,6 +292,11 @@ export class JournalStore {
         record.closeAsk ??= event.ask;
         view.closeAskedAt ??= event.ask.t;
         break;
+      case 'voidAsk':
+        if (event.ask.t - view.t > JOURNAL.voidWindowMs || record.closeAsk || view.exit) break;
+        record.voidAsk ??= event.ask;
+        view.voidAskedAt ??= event.ask.t;
+        break;
       case 'exit':
         view.exit ??= event.exit;
         break;
@@ -293,8 +307,9 @@ export class JournalStore {
         view.horizons[event.horizon] ??= event.result;
         break;
       case 'void':
-        if (event.t - view.t > JOURNAL.voidWindowMs || (view.exit && view.exit.t < event.t)) break;
-        view.void ??= { t: event.t, reason: event.reason };
+        // It is saved before any exit, so one that follows an exit breaks the rules.
+        if (!record.voidAsk || view.exit) break;
+        view.void ??= { ...record.voidAsk };
         break;
     }
   }

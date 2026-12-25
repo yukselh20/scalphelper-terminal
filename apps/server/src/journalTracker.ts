@@ -27,7 +27,7 @@ import {
   type Walk,
 } from '@scalphelper/shared';
 import { BTC_ID, contextWithout, type JournalContext } from './journalContext';
-import type { CloseAsk, JournalEvent, JournalRecord, JournalStore } from './journalStore';
+import type { CloseAsk, JournalEvent, JournalRecord, JournalStore, VoidAsk } from './journalStore';
 
 const MIN = 60_000;
 const TICK_MS = 1000;
@@ -182,8 +182,8 @@ export class JournalTracker {
     if (refused) return { status: 400, error: refused };
     const moment = this.deps.context.moment(symbol);
 
-    // One that was closed by hand or is past its 24 h has ended, even while its result is pending.
-    const holder = () => this.deps.store.all().find((r) => r.view.symbol === symbol && r.view.mode === mode && isOpen(r.view) && !r.closeAsk && t < r.view.t + JOURNAL.holdMs);
+    // One that was closed by hand, is being voided or is past its 24 h has ended, even while its result is pending.
+    const holder = () => this.deps.store.all().find((r) => r.view.symbol === symbol && r.view.mode === mode && isOpen(r.view) && !r.closeAsk && !r.voidAsk && t < r.view.t + JOURNAL.holdMs);
     const held = holder();
     // It may have ended while the app was closed, or since the last look at the candles.
     if (held) await this.answerSoon(this.settle(held.view.id));
@@ -228,6 +228,7 @@ export class JournalTracker {
     const { view } = record;
     if (view.void) return { status: 409, error: 'This trade is void' };
     if (view.exit) return { status: 409, error: `This trade is already closed (${view.exit.kind})` };
+    if (record.voidAsk) return { status: 409, error: 'A void was asked for this trade and is being checked' };
     const live = this.live(view.symbol);
     if (!record.closeAsk && 'error' in live) return live;
     if (!record.closeAsk && !('error' in live) && live.t < view.t + JOURNAL.holdMs) {
@@ -251,25 +252,24 @@ export class JournalTracker {
     if (reason === '' || reason.length > JOURNAL.noteLength) return { status: 400, error: `Say why it is void, in at most ${JOURNAL.noteLength} characters` };
     const t = this.deps.now();
     if (t === null) return NO_TIME;
-    if (record.view.void) return { status: 409, error: 'This trade is already void' };
-    if (t - record.view.t > JOURNAL.voidWindowMs) return { status: 409, error: 'A trade can be voided only in the first 5 minutes. Close it instead.' };
-    const ended = (): JournalAnswer | null =>
-      record.view.exit || record.closeAsk ? { status: 409, error: `Only an open trade can be voided; this one ended${record.view.exit ? ` (${record.view.exit.kind})` : ''}` } : null;
-    if (ended()) return ended()!;
-    this.tick();
-    const checked = await this.answerSoon(this.settle(id));
-    // A second click while the first one was checked.
-    if (record.view.void) return { status: 200, trade: record.view };
-    if (ended()) return ended()!;
-    const track = this.tracks.get(id);
-    if (!checked || !track || track.walk.nextMs < minuteOf(t)) return { status: 503, error: 'The stop could not be checked against the candles. Try again.' };
-    if (record.touch) return { status: 409, error: `The ${record.touch.kind} was already touched, so this trade cannot be voided` };
-    try {
-      this.deps.store.append({ type: 'void', tradeId: id, t, reason });
-    } catch (err) {
-      return { status: 500, error: message(err) };
+    const { view } = record;
+    if (view.void) return { status: 409, error: 'This trade is already void' };
+    if (view.exit) return { status: 409, error: `This trade is already closed (${view.exit.kind})` };
+    if (record.closeAsk) return { status: 409, error: 'This trade was already closed by hand' };
+    if (!record.voidAsk) {
+      if (t - view.t > JOURNAL.voidWindowMs) return { status: 409, error: 'A trade can be voided only in the first 5 minutes. Close it instead.' };
+      this.tick();
+      if (record.touch) return { status: 409, error: `The ${record.touch.kind} was already touched, so this trade cannot be voided` };
+      try {
+        this.deps.store.append({ type: 'voidAsk', tradeId: id, ask: { t, reason } });
+      } catch (err) {
+        return { status: 500, error: message(err) };
+      }
     }
-    return { status: 200, trade: record.view };
+    await this.answerSoon(this.settle(id));
+    const { exit, void: granted } = record.view;
+    if (exit && !granted) return { status: 409, error: `The trade had already ended before the click (${exit.kind}), so it cannot be voided` };
+    return { status: 200, trade: view };
   }
 
   /** The live price of the coin and of BTC with Binance's time, or why there is none. */
@@ -319,7 +319,7 @@ export class JournalTracker {
         track.nextTry = now !== null && track.tries >= FAST_TRIES ? now + SLOW_RETRY_MS - CHECK_AT_MS : 0;
         const { view } = record;
         // One late candle of a running trade is nothing to report.
-        const due = view.exit !== null || view.closeAskedAt !== null || (now !== null && now >= track.walk.endMs);
+        const due = view.exit !== null || view.closeAskedAt !== null || (view.voidAskedAt !== null && !view.void) || (now !== null && now >= track.walk.endMs);
         if (due || track.tries >= TELL_AFTER) this.deps.store.setWaiting(id, message(err));
         throw err;
       }
@@ -382,6 +382,10 @@ export class JournalTracker {
     const { walk } = track;
     const entryMinute = minuteOf(view.t);
     const askMinute = ask ? minuteOf(ask.t) : Infinity;
+    // A void still to be decided. One asked in the entry's minute is decided before that minute is saved.
+    const voidAsk = view.void ? null : record.voidAsk;
+    const voidMinute = voidAsk ? minuteOf(voidAsk.t) : Infinity;
+    const voidNotOver = () => new Error('the minute of the void is not over yet');
     const inEntry = () => {
       if (track.entryWalked || !record.entryMinute) return;
       track.entryWalked = true;
@@ -396,6 +400,7 @@ export class JournalTracker {
     const due = Math.min(minuteOf(now), askMinute + MIN);
     if (first >= due) {
       if (ask) throw new Error('the minute of the close is not over yet');
+      if (voidAsk && voidMinute >= due) throw voidNotOver();
       return;
     }
     const last = Math.min(now, walk.endMs + MIN, askMinute + MIN);
@@ -408,12 +413,25 @@ export class JournalTracker {
       if (!candle) throw new Error(`waiting for 1m candles from Binance (${hourMinute(minute)} UTC is missing)`);
       return candle;
     };
+    // Granted only when nothing was touched from the start of its minute up to the click.
+    const decideVoid = async (ask: VoidAsk) => {
+      const part = await this.part(track, record, candleOf(voidMinute), Math.max(view.t, voidMinute), ask.t);
+      if (!part.touch && !part.partial) this.deps.store.append({ type: 'void', tradeId: id });
+    };
     if (!record.entryMinute && askMinute > entryMinute) {
+      if (voidAsk && voidMinute === entryMinute) await decideVoid(voidAsk);
       const candle = candleOf(entryMinute);
       const part = await this.part(track, record, candle, view.t, entryMinute + MIN - 1);
       this.deps.store.append({ type: 'entryMinute', tradeId: id, minute: { ...part, close: candle.c } });
       inEntry();
       if (walk.exit) return;
+    }
+    if (voidAsk && voidMinute > entryMinute && walk.nextMs <= voidMinute) {
+      walkBars(walk, closed, { delistedAt, beforeMs: voidMinute });
+      if (walk.exit) return;
+      if (walk.nextMs < voidMinute) candleOf(walk.nextMs);
+      if (voidMinute >= due) throw voidNotOver();
+      await decideVoid(voidAsk);
     }
     walkBars(walk, closed, { delistedAt, beforeMs: askMinute });
     if (walk.exit) return;

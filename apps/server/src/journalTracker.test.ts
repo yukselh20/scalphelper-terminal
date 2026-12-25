@@ -570,6 +570,18 @@ describe('closing by hand', () => {
     expect(await app.tracker.close(trade.id)).toMatchObject({ status: 200, trade: { exit: { kind: 'manual', price: 101, partial: false } } });
   });
 
+  it("a stop found while closing takes BTC's close of its own minute, not of the one before", async () => {
+    const { m, open } = setup();
+    m.btcShape.set(-1, 48_000);
+    const app = open();
+    const trade = await logged(app);
+    m.price = 97;
+    await seconds(m, app, 1);
+    await app.tracker.close(trade.id);
+    await minutes(m, app, 2);
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'stop', t: M0 + MIN - 1 }, result: { btcPct: 0 } });
+  });
+
   it('does not beat a stop touched before, in a candle or in the running minute', async () => {
     const a = setup();
     const app = a.open();

@@ -421,7 +421,8 @@ export class JournalTracker {
       }
     }
     if (ask) {
-      walkRange(walk, ask.range, ask.t);
+      // An exit counts from the end of its minute, as in the candles.
+      walkRange(walk, ask.range, minuteOf(ask.t) + MIN - 1);
       finishByHand(walk, ask.t, ask.price);
     }
   }

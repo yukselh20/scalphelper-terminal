@@ -1,4 +1,4 @@
-import { toBinanceInterval, toBinanceSymbol, type Candle, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
+import { toBinanceInterval, toBinanceSymbol, type Candle, type FundingSample, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
 import type { BinanceRest } from './binanceRest';
 import type { Budget, Lane, RunOptions } from './budget';
 import { costOf } from './weights';
@@ -79,5 +79,20 @@ export class CandleService {
     const raw = await budgetedGet<any>(this.rest, this.budget, lane, '/futures/data/openInterestHist', params);
     if (!Array.isArray(raw)) return [];
     return raw.map((p) => ({ tMs: Number(p?.timestamp), oi: Number(p?.sumOpenInterest) })).filter((p) => Number.isFinite(p.tMs) && Number.isFinite(p.oi));
+  }
+
+  /** 1m candles of a time range (the trade journal), alerts lane. */
+  async klines(id: string, query: { startTime?: number; endTime?: number; limit: number }): Promise<Candle[]> {
+    const params: Record<string, string | number> = { symbol: toBinanceSymbol(id), interval: '1m', limit: query.limit };
+    if (query.startTime !== undefined) params.startTime = query.startTime;
+    if (query.endTime !== undefined) params.endTime = query.endTime;
+    return parseKlines(await budgetedGet(this.rest, this.budget, 'alerts', '/fapi/v1/klines', params));
+  }
+
+  /** Settled funding rates in percent, oldest first, alerts lane. */
+  async fundingRates(id: string, startTime: number, endTime: number): Promise<FundingSample[]> {
+    const raw = await budgetedGet<any>(this.rest, this.budget, 'alerts', '/fapi/v1/fundingRate', { symbol: toBinanceSymbol(id), startTime, endTime, limit: 100 });
+    if (!Array.isArray(raw)) throw new Error('Binance sent no funding list');
+    return raw.map((r) => ({ t: Number(r?.fundingTime), rate: Number(r?.fundingRate) * 100 })).filter((r) => Number.isFinite(r.t) && Number.isFinite(r.rate));
   }
 }

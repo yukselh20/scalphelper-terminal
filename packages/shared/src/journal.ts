@@ -299,7 +299,8 @@ export function fundingPaid(side: TradeSide, rates: FundingSample[], fromMs: num
     const settled = Math.round(t / MIN) * MIN;
     if (settled > fromMs && settled <= toMs) sum += rate;
   }
-  return dirOf(side) * sum;
+  // Never −0.
+  return dirOf(side) * sum || 0;
 }
 
 export const netPct = (side: TradeSide, entry: number, exit: number, fundingPct: number) => dirOf(side) * (exit / entry - 1) * 100 - JOURNAL.costPct - fundingPct;

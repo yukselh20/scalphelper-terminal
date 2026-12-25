@@ -1,0 +1,427 @@
+import { startWalk, type Candle, type FastContext, type FundingSample, type TradeView } from '@scalphelper/shared';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { contextWithout } from './journalContext';
+import { JournalStore } from './journalStore';
+import { JournalTracker, type KlineQuery } from './journalTracker';
+
+const SEC = 1000;
+const MIN = 60 * SEC;
+const HOUR = 60 * MIN;
+const COIN = 'AUSDT_PERP';
+const BTC = 'BTCUSDT_PERP';
+/** 10:20:37, away from a full hour. */
+const T0 = Date.UTC(2026, 11, 1, 10, 20, 37);
+const M0 = T0 - 37 * SEC;
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const FAST: FastContext = { fundingPct: 0.01, fundingHours: 8, oiChgPct: 1, oiWindowMin: 15, chgPct: 5, volUsd: 1e8, volRank: null, btcChgPct: 1, book: null };
+
+/** A market whose prices are 100 and 50,000 except where `shape` changes a minute's candle. */
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), 'scalphelper-tracker-'));
+  dirs.push(dir);
+  let ids = 0;
+  const m = {
+    now: T0,
+    price: 100 as number | null,
+    btc: 50_000,
+    age: 0,
+    listed: true,
+    down: false,
+    /** Minutes from the entry's minute → o, h, l, c. */
+    shape: new Map<number, [number, number, number, number]>(),
+    btcShape: new Map<number, number>(),
+    /** No candle of the coin from this time on. */
+    endOfData: Infinity,
+    /** Binance's clock behind the PC's. */
+    lag: 0,
+    rates: [] as FundingSample[],
+    klineCalls: [] as { id: string; query: KlineQuery }[],
+    fundingCalls: 0,
+  };
+  const candle = (id: string, openMs: number): Candle => {
+    const n = Math.round((openMs - M0) / MIN);
+    if (id === BTC) {
+      const c = m.btcShape.get(n) ?? 50_000;
+      return { t: openMs / 1000, o: c, h: c, l: c, c, v: 1 };
+    }
+    const [o, h, l, c] = m.shape.get(n) ?? [100, 100.1, 99.9, 100];
+    return { t: openMs / 1000, o, h, l, c, v: 1 };
+  };
+  const logs: string[] = [];
+  const open = () => {
+    const store = new JournalStore({ dir, log: (x) => logs.push(x), newId: () => `e${++ids}` });
+    store.load();
+    const tracker = new JournalTracker({
+      store,
+      context: {
+        moment: () => ({ fast: FAST, row: null, symbol: null, rank: null, depth: null }),
+        capture: async (_id, at) => contextWithout(FAST, 'test', at),
+      },
+      price: (id) => (id === BTC ? m.btc : m.price),
+      tickerAgeMs: () => m.age,
+      symbols: { has: (id) => id === COIN || id === 'BUSDT_PERP' ? m.listed : id === BTC },
+      klines: async (id, query) => {
+        m.klineCalls.push({ id, query });
+        if (m.down) throw new Error('Binance is not reachable');
+        const upTo = Math.min(m.now - m.lag, id === BTC ? Infinity : m.endOfData - 1);
+        const out: Candle[] = [];
+        if (query.startTime !== undefined) for (let t = Math.ceil(query.startTime / MIN) * MIN; t <= upTo && out.length < query.limit; t += MIN) out.push(candle(id, t));
+        else for (let t = Math.floor(Math.min(query.endTime!, upTo) / MIN) * MIN; out.length < query.limit; t -= MIN) out.unshift(candle(id, t));
+        return out;
+      },
+      fundingRates: async (_id, from, to) => {
+        m.fundingCalls++;
+        return m.rates.filter((r) => r.t >= from && r.t <= to && r.t <= m.now);
+      },
+      log: (x) => logs.push(x),
+      now: () => m.now,
+    });
+    return { store, tracker };
+  };
+  return { m, open, logs };
+}
+type Harness = ReturnType<ReturnType<typeof setup>['open']>;
+
+const INPUT = { id: 'trade-0001', symbol: COIN, side: 'long', mode: 'paper', stop: 98, target: null, tags: ['OI'], note: '', confidence: 2 };
+const flush = () => new Promise((r) => setImmediate(r));
+
+async function logged(app: Harness, patch: object = {}): Promise<TradeView> {
+  const answer = await app.tracker.log({ ...INPUT, ...patch });
+  if (answer.status !== 200) throw new Error(answer.error);
+  await flush();
+  return answer.trade;
+}
+/** Runs the app second by second. */
+async function seconds(m: ReturnType<typeof setup>['m'], app: Harness, n: number) {
+  for (let i = 0; i < n; i++) {
+    m.now += SEC;
+    app.tracker.tick();
+  }
+}
+/** Runs the app minute by minute, 3 s after each. */
+async function minutes(m: ReturnType<typeof setup>['m'], app: Harness, n: number) {
+  for (let i = 0; i < n; i++) {
+    m.now = Math.floor(m.now / MIN) * MIN + MIN + 3 * SEC;
+    app.tracker.tick();
+    await app.tracker.check();
+  }
+}
+
+describe('logging', () => {
+  it('stamps the live price and time, and locks the context when it is read', async () => {
+    const { open } = setup();
+    const app = open();
+    const trade = await logged(app, { t: 1, entry: 1 });
+    expect(trade).toMatchObject({ t: T0, entry: 100, btcEntry: 50_000, stopPct: 2, fast: FAST });
+    expect(app.store.get(trade.id)!.view.context).toMatchObject({ sealedAt: T0 });
+  });
+
+  it('refuses without a fresh price, with a stop under 0.3 %, and an unknown coin', async () => {
+    const { m, open } = setup();
+    const app = open();
+    m.age = 11_000;
+    expect(await app.tracker.log(INPUT)).toMatchObject({ status: 503 });
+    m.age = 0;
+    m.price = null;
+    expect(await app.tracker.log(INPUT)).toMatchObject({ status: 503 });
+    m.price = 100;
+    expect(await app.tracker.log({ ...INPUT, stop: 99.8 })).toMatchObject({ status: 400, error: expect.stringContaining('0.3 %') });
+    expect(await app.tracker.log({ ...INPUT, symbol: 'NOPE' })).toMatchObject({ status: 400 });
+    expect(app.store.trades()).toEqual([]);
+  });
+
+  it('a repeated save is one trade', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const [a, b] = await Promise.all([app.tracker.log(INPUT), app.tracker.log(INPUT)]);
+    m.price = 105;
+    const c = await app.tracker.log(INPUT);
+    expect([a, b, c].map((x) => x.status === 200 && x.trade.entry)).toEqual([100, 100, 100]);
+    expect(app.store.trades()).toHaveLength(1);
+  });
+
+  it('one open trade per coin within real and within paper', async () => {
+    const { open } = setup();
+    const app = open();
+    await logged(app);
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0002', side: 'short', stop: 102 })).toMatchObject({ status: 409, error: expect.stringContaining('still open') });
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0003', mode: 'real' })).toMatchObject({ status: 200 });
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0004', symbol: 'BUSDT_PERP' })).toMatchObject({ status: 200 });
+  });
+
+  it('a first trade that hit its stop while the app was closed does not block a second', async () => {
+    const { m, open } = setup();
+    await logged(open());
+    m.shape.set(5, [100, 100, 97, 99]);
+    m.now = T0 + 10 * MIN;
+    const app = open();
+    // Logged at once, before the first look at the candles is done.
+    app.tracker.start();
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0002' })).toMatchObject({ status: 200, trade: { t: T0 + 10 * MIN } });
+    app.tracker.stop();
+    expect(app.store.get('trade-0001')!.view.exit).toMatchObject({ kind: 'stop' });
+  });
+});
+
+describe('exits', () => {
+  it.each([
+    ['stop', [[5, [100, 100.5, 97.5, 98.2]]], { kind: 'stop', price: 98 }],
+    ['target', [[5, [100, 104.5, 99.5, 104]]], { kind: 'target', price: 104 }],
+    ['both in one candle', [[5, [100, 104.5, 97.5, 104]]], { kind: 'stop', price: 98 }],
+    ['24 h', [[1439, [100, 101, 99.9, 101]]], { kind: 'time', price: 101 }],
+  ] as [string, [number, [number, number, number, number]][], object][])('%s: the same live and after a restart', async (_name, shape, exit) => {
+    const run = async (closed: boolean) => {
+      const { m, open } = setup();
+      for (const [n, bar] of shape) m.shape.set(n, bar);
+      m.btcShape.set(shape[0]![0], 50_500);
+      m.rates = [{ t: Date.UTC(2026, 11, 1, 16) + 7, rate: 0.01 }];
+      let app = open();
+      const trade = await logged(app, { target: 104 });
+      await seconds(m, app, 30);
+      if (closed) {
+        m.now = T0 + 25 * HOUR;
+        app.tracker.tick();
+        app = open();
+        app.tracker.start();
+        for (let i = 0; i < 20; i++) await flush();
+        app.tracker.stop();
+      } else await minutes(m, app, 1445);
+      return app.store.get(trade.id)!.view;
+    };
+    const live = await run(false);
+    const later = await run(true);
+    expect(live.exit).toMatchObject({ ...exit, partial: false });
+    expect(live.result!.btcPct).toBeCloseTo(1);
+    expect(live.horizons).toMatchObject({ '1h': {}, '4h': {}, '24h': {} });
+    // Closed inside the entry's minute, the rest of that minute is unknown and says so.
+    expect({ ...later.exit, partial: false }).toEqual(live.exit);
+    expect(later.exit!.partial).toBe(true);
+    expect(later.result).toEqual(live.result);
+    expect(later.horizons).toEqual(live.horizons);
+  });
+
+  it('a stop touched in the entry minute, after the entry', async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    await seconds(m, app, 5);
+    m.price = 97.9;
+    await seconds(m, app, 1);
+    m.price = 100;
+    await seconds(m, app, 20);
+    await minutes(m, app, 1);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', price: 98, t: M0 + MIN - 1, partial: false });
+  });
+
+  it('prices of the entry minute from before the entry do not count', async () => {
+    const { m, open } = setup();
+    m.shape.set(0, [97, 105, 90, 100]);
+    const app = open();
+    await logged(app);
+    await minutes(m, app, 3);
+    expect(app.store.trades()[0]!.exit).toBeNull();
+  });
+
+  it('a candle still forming is not read as closed when the PC clock runs ahead', async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    m.lag = 10 * SEC;
+    // By the PC the first minute is over; Binance is still inside it and its low may yet fall.
+    await minutes(m, app, 2);
+    m.shape.set(1, [100, 100, 97, 99]);
+    await minutes(m, app, 1);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', t: M0 + 2 * MIN - 1 });
+  });
+
+  it('Binance unreachable: the trade stays open, is retried, and nothing is guessed', async () => {
+    const { m, open, logs } = setup();
+    const app = open();
+    await logged(app);
+    m.shape.set(3, [100, 100, 97, 99]);
+    m.down = true;
+    await minutes(m, app, 6);
+    expect(app.store.trades()[0]!.exit).toBeNull();
+    expect(logs.filter((l) => l.includes('not reachable'))).toHaveLength(1);
+    m.down = false;
+    await minutes(m, app, 1);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', t: M0 + 4 * MIN - 1 });
+  });
+
+  it('a delisted coin exits at its last price; a short answer for a listed one does not', async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    m.shape.set(9, [100, 100, 99, 99.2]);
+    m.endOfData = M0 + 10 * MIN;
+    m.now = T0 + 24 * HOUR + 6 * MIN;
+    await app.tracker.check();
+    expect(app.store.trades()[0]!.exit).toBeNull();
+    m.listed = false;
+    await app.tracker.check();
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'delisted', price: 99.2 }, horizons: { '1h': { price: 99.2 }, '24h': { price: 99.2 } } });
+  });
+});
+
+describe('closing by hand', () => {
+  it('at the live price, with BTC over the same window signed by the side', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app, { side: 'short', stop: 102 });
+    await seconds(m, app, 25);
+    await minutes(m, app, 5);
+    m.price = 99;
+    m.btc = 50_500;
+    const answer = await app.tracker.close(trade.id);
+    expect(answer).toMatchObject({ status: 200, trade: { exit: { kind: 'manual', price: 99, t: m.now }, result: { fundingPct: 0 } } });
+    const { result } = app.store.get(trade.id)!.view;
+    expect(result!.netPct).toBeCloseTo(0.86);
+    expect(result!.r).toBeCloseTo(0.43);
+    expect(result!.btcPct).toBeCloseTo(-1);
+    expect(m.fundingCalls).toBe(0);
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 409 });
+  });
+
+  it('in the minute of the entry', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    m.price = 101;
+    await seconds(m, app, 10);
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 200, trade: { exit: { kind: 'manual', price: 101, partial: false } } });
+  });
+
+  it('does not beat a stop touched before, in a candle or in the running minute', async () => {
+    const a = setup();
+    const app = a.open();
+    const trade = await logged(app);
+    a.m.shape.set(2, [100, 100, 97.5, 99]);
+    a.m.now = M0 + 3 * MIN + 20 * SEC;
+    a.m.price = 103;
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 200, trade: { exit: { kind: 'stop', price: 98 } } });
+
+    const b = setup();
+    const app2 = b.open();
+    const second = await logged(app2);
+    await minutes(b.m, app2, 2);
+    b.m.price = 97;
+    await seconds(b.m, app2, 1);
+    b.m.price = 103;
+    await seconds(b.m, app2, 1);
+    expect(await app2.tracker.close(second.id)).toMatchObject({ trade: { exit: { kind: 'stop', price: 98 } } });
+  });
+
+  it('asked while Binance is unreachable, it keeps its price and is worked out later, also after a restart', async () => {
+    const { m, open } = setup();
+    let app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 3);
+    m.down = true;
+    m.now += 2 * MIN;
+    m.price = 101;
+    const asked = m.now;
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 200, trade: { exit: null, closeAskedAt: asked } });
+    m.down = false;
+    m.now = T0 + 30 * HOUR;
+    app = open();
+    app.tracker.start();
+    for (let i = 0; i < 20; i++) await flush();
+    app.tracker.stop();
+    expect(app.store.get(trade.id)!.view.exit).toMatchObject({ kind: 'manual', price: 101, t: asked });
+  });
+
+  it('the 1h / 4h / 24h returns fill in after an early exit', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 2);
+    await app.tracker.close(trade.id);
+    m.shape.set(59, [102, 102, 102, 102]);
+    m.rates = [{ t: Date.UTC(2026, 11, 1, 11) + 5, rate: 0.05 }];
+    await minutes(m, app, 62);
+    const { horizons } = app.store.get(trade.id)!.view;
+    expect(horizons['1h']).toMatchObject({ price: 102, fundingPct: 0.05 });
+    expect(horizons['1h']!.netPct).toBeCloseTo(1.81);
+    expect(horizons['4h']).toBeUndefined();
+  });
+});
+
+describe('void', () => {
+  it('only within 5 minutes and only while open; it frees the coin and is still measured', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    expect(await app.tracker.voidTrade(trade.id, ' ')).toMatchObject({ status: 400 });
+    await seconds(m, app, 60);
+    expect(await app.tracker.voidTrade(trade.id, 'wrong coin')).toMatchObject({ status: 200, trade: { void: { reason: 'wrong coin' }, exit: null } });
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 409 });
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0002' })).toMatchObject({ status: 200 });
+    m.shape.set(8, [100, 100, 97, 97]);
+    await minutes(m, app, 10);
+    expect(app.store.get(trade.id)!.view).toMatchObject({ exit: { kind: 'stop' }, result: { r: expect.closeTo(-1.07) } });
+  });
+
+  it('refused after 5 minutes', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    m.now = T0 + 5 * MIN + 1;
+    expect(await app.tracker.voidTrade(trade.id, 'x')).toMatchObject({ status: 409, error: expect.stringContaining('5 minutes') });
+  });
+
+  it('refused once the stop was touched: in a candle not read yet, or a second ago', async () => {
+    const a = setup();
+    const app = a.open();
+    const trade = await logged(app);
+    a.m.shape.set(1, [100, 100, 97, 100]);
+    a.m.now = M0 + 2 * MIN + 10 * SEC;
+    expect(await app.tracker.voidTrade(trade.id, 'x')).toMatchObject({ status: 409, error: expect.stringContaining('stop') });
+    expect(app.store.get(trade.id)!.view).toMatchObject({ void: null, exit: { kind: 'stop' } });
+
+    const b = setup();
+    const app2 = b.open();
+    const second = await logged(app2);
+    b.m.price = 97;
+    await seconds(b.m, app2, 1);
+    b.m.price = 100;
+    await seconds(b.m, app2, 1);
+    expect(await app2.tracker.voidTrade(second.id, 'x')).toMatchObject({ status: 409, error: expect.stringContaining('stop was already touched') });
+  });
+
+  it('refused while the candles cannot be read', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    m.down = true;
+    m.now += 2 * MIN;
+    expect(await app.tracker.voidTrade(trade.id, 'x')).toMatchObject({ status: 503 });
+  });
+});
+
+describe('requests', () => {
+  it('a small one per open trade and minute, one for the whole catch-up', async () => {
+    const { m, open } = setup();
+    let app = open();
+    await logged(app);
+    m.klineCalls.length = 0;
+    await minutes(m, app, 10);
+    expect(m.klineCalls.length).toBeLessThanOrEqual(10);
+    expect(Math.max(...m.klineCalls.map((c) => c.query.limit))).toBeLessThanOrEqual(100);
+    m.now = T0 + 23 * HOUR;
+    m.klineCalls.length = 0;
+    app = open();
+    app.tracker.start();
+    for (let i = 0; i < 20; i++) await flush();
+    app.tracker.stop();
+    expect(m.klineCalls.filter((c) => c.query.limit > 2)).toHaveLength(1);
+    expect(startWalk(app.store.trades()[0]!).endMs).toBe(T0 + 24 * HOUR);
+  });
+});

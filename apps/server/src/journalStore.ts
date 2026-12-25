@@ -1,4 +1,4 @@
-import type { FastContext, HorizonResult, PriceRange, Trade, TradeContext, TradeExit, TradeHorizonId, TradeResult, TradeView } from '@scalphelper/shared';
+import { JOURNAL, type FastContext, type HorizonResult, type PriceRange, type Trade, type TradeContext, type TradeExit, type TradeHorizonId, type TradeResult, type TradeView } from '@scalphelper/shared';
 import * as nodeFs from 'node:fs';
 import { join } from 'node:path';
 import { writeSafely, type SafeFs } from './safeFile';
@@ -112,6 +112,16 @@ export class JournalStore {
     if (lost > 0) this.notice(`${lost} journal line${lost === 1 ? '' : 's'} could not be read in either copy; set aside in ${BAD}`);
     else if (a.bad.length + b.bad.length > 0) this.opts.log(`Journal: ${a.bad.length + b.bad.length} damaged line(s) recovered from the other copy`);
     if (differing > 0) this.notice(`${differing} journal line${differing === 1 ? ' differs' : 's differ'} between ${FILE} and ${BACKUP}: one was changed outside the app. ${FILE} is shown.`);
+
+    const only = (count: number, bad: number, name: string) => {
+      const extra = count - bad;
+      if (extra > 0) this.notice(`${extra} journal line${extra === 1 ? ' was' : 's were'} only in ${name}: the other copy was not written, or one of them was changed outside the app. Both have ${extra === 1 ? 'it' : 'them'} now.`);
+    };
+    only(onlyA, b.bad.length, FILE);
+    only(onlyB, a.bad.length, BACKUP);
+    // Every line has the next number, so what was taken out of both copies leaves a hole.
+    const gone = this.n - new Set(lines.map((line) => line.n)).size - lost;
+    if (gone > 0) this.notice(`${gone} journal line${gone === 1 ? ' is' : 's are'} missing from both copies: removed outside the app.`);
 
     const whole = lines.map((line) => `${line.text}\n`).join('');
     this.torn[FILE] = a.text !== '' && !a.text.endsWith('\n');
@@ -276,6 +286,7 @@ export class JournalStore {
         view.horizons[event.horizon] ??= event.result;
         break;
       case 'void':
+        if (event.t - view.t > JOURNAL.voidWindowMs || (view.exit && view.exit.t < event.t)) break;
         view.void ??= { t: event.t, reason: event.reason };
         break;
     }

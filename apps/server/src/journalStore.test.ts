@@ -188,6 +188,39 @@ describe('JournalStore', () => {
     expect(readFileSync(backup, 'utf8')).toBe(readFileSync(main, 'utf8'));
   });
 
+  it('lines that are in one copy only are named: added by hand, or lost from the other', () => {
+    for (const from of ['main', 'backup'] as const) {
+      const files = setup();
+      const store = files.make();
+      store.append(open('trade-1'));
+      store.append(open('trade-2'));
+      const path = files[from];
+      writeFileSync(path, `${files.lines(path)[0]}\n`);
+      const again = files.make();
+      expect(again.trades()).toHaveLength(2);
+      expect(again.notices()).toEqual([expect.stringMatching(from === 'main' ? /1 journal line was only in journal.bak.jsonl/ : /1 journal line was only in journal.jsonl/)]);
+    }
+  });
+
+  it('lines removed from both copies leave a hole in the numbers, which is named', () => {
+    const { make, main, backup, lines } = setup();
+    const store = make();
+    for (const id of ['trade-1', 'trade-2', 'trade-3', 'trade-4']) store.append(open(id));
+    for (const path of [main, backup]) writeFileSync(path, lines(path).filter((l) => !/trade-[13]/.test(l)).map((l) => `${l}\n`).join(''));
+    expect(make().notices()).toEqual([expect.stringContaining('2 journal lines are missing from both copies')]);
+  });
+
+  it('a void line that breaks the rules does not count: too late, or after the end', () => {
+    const { make } = setup();
+    const store = make();
+    store.append(open('trade-1', 1000));
+    store.append({ type: 'void', tradeId: 'trade-1', t: 1000 + 5 * 60_000 + 1, reason: 'x' });
+    store.append(open('trade-2', 1000));
+    store.append({ type: 'exit', tradeId: 'trade-2', exit: { kind: 'stop', t: 60_000, price: 98, bestPct: 0, worstPct: -2, partial: false } });
+    store.append({ type: 'void', tradeId: 'trade-2', t: 70_000, reason: 'x' });
+    expect(store.trades().map((t) => t.void)).toEqual([null, null]);
+  });
+
   it('files that exist but cannot be read are never written over', () => {
     const { make, main } = setup();
     make().append(open('trade-1'));

@@ -1,4 +1,4 @@
-import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo, type TradeInput, toBinanceSymbol } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { alertDelivery, alertsActions, ackAlerts, openAlertCoin } from './alertsPage';
 import { BEAT_MS } from './lib/alertDelivery';
@@ -12,7 +12,7 @@ import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
-import { api, apiSend } from './lib/api';
+import { api, apiSend, logTrade } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
@@ -24,6 +24,9 @@ import { connectBackend, type Backend } from './socket';
 import { alertsStore } from './stores/alertsStore';
 import { journalStore } from './stores/journalStore';
 import { JournalPanel } from './components/JournalPanel';
+import { TradeForm } from './components/TradeForm';
+import { closeTradeForm, tradeFormStore } from './journalPage';
+import { useStore } from 'zustand';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
 import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
@@ -175,6 +178,19 @@ function startWorkspaceSync(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') workspaceSync.flush();
   });
+}
+
+/** The log form, over everything, while a chart or a panel asked for it. */
+function LogTrade() {
+  const draft = useStore(tradeFormStore, (s) => s.draft);
+  if (!draft) return null;
+  const usedTags = [...new Set(journalStore.getState().trades.flatMap((t) => t.tags))];
+  const onLog = async (trade: TradeInput) => {
+    const saved = await logTrade(trade);
+    alertsStore.getState().pushToast({ title: `Logged ${saved.mode} ${saved.side} ${toBinanceSymbol(saved.symbol)} at ${saved.entry}` });
+    return saved;
+  };
+  return <TradeForm key={`${draft.symbol}|${draft.stop}|${draft.alertSeq}`} draft={draft} usedTags={usedTags} onLog={onLog} onClose={closeTradeForm} />;
 }
 
 /** Nothing is drawn before the saved workspace has arrived, so nothing is saved over it either. */
@@ -331,6 +347,7 @@ function Trading() {
         <DockFrame store={tabsStore} renderPanel={renderPanel} reveal={reveal} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
+      <LogTrade />
       <Toasts store={alertsStore} onOpen={openAlertCoin} onAck={ackAlerts} />
     </div>
   );

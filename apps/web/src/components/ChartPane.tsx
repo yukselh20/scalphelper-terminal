@@ -14,11 +14,13 @@ import {
 } from '@scalphelper/shared';
 import { useEffect, useRef, useState } from 'react';
 import { alertsActions } from '../alertsPage';
+import { openTradeForm } from '../journalPage';
 import { createAlertGestures, type AlertGestures, type AlertMenuItem } from '../lib/alertLines';
 import { apiTimed } from '../lib/api';
 import { candleCloseMs } from '../lib/chartData';
 import { chartFeed } from '../lib/chartFeed';
 import type { CrosshairHub } from '../lib/crosshair';
+import { tradeItemAt, type TradeMenuItem } from '../lib/journalMenu';
 import { createLwcPort, type LwcPort } from '../lib/lwcPort';
 import { createPaneData, type PaneData, type PaneState } from '../lib/paneData';
 import { PaneEngine, type LegendRow } from '../lib/paneEngine';
@@ -73,7 +75,7 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [layout, setLayout] = useState<{ boxes: { top: number; height: number }[]; axisWidth: number }>({ boxes: [], axisWidth: 64 });
-  const [alertMenu, setAlertMenu] = useState<{ x: number; y: number; item: AlertMenuItem } | null>(null);
+  const [alertMenu, setAlertMenu] = useState<{ x: number; y: number; item: AlertMenuItem | null; trade: (TradeMenuItem & { symbol: string }) | null } | null>(null);
   const alertRules = useAlertsStore((s) => s.rules);
 
   const symbolsLoaded = useWatchlistStore((s) => Object.keys(s.symbols).length > 0);
@@ -178,10 +180,12 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
     const onContextMenu = (event: MouseEvent) => {
       const y = priceY(event);
       const item = y === null ? null : gestures.menuAt(y);
-      if (!item) return;
+      const offered = y === null || shownSymbol === null ? null : tradeItemAt(lwc.port.priceAt(y), engine.lastBar()?.c ?? null, engine.priceFormat());
+      const trade = offered && shownSymbol !== null ? { ...offered, symbol: shownSymbol } : null;
+      if (!item && !trade) return;
       event.preventDefault();
       const rect = container.getBoundingClientRect();
-      setAlertMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, item });
+      setAlertMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, item, trade });
     };
     const onDragMove = (event: MouseEvent) => {
       const y = priceY(event, true);
@@ -364,18 +368,33 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
         <div ref={countdownRef} className="candle-countdown" aria-label="Time to candle close" />
         {alertMenu && (
           <div role="menu" aria-label="Chart" className="menu-list alert-context-menu" style={{ left: alertMenu.x, top: alertMenu.y }}>
-            <button
-              type="button"
-              role="menuitem"
-              autoFocus
-              onClick={() => {
-                const { item } = alertMenu;
-                setAlertMenu(null);
-                void chartRef.current?.gestures.run(item);
-              }}
-            >
-              {alertMenu.item.text}
-            </button>
+            {alertMenu.item && (
+              <button
+                type="button"
+                role="menuitem"
+                autoFocus
+                onClick={() => {
+                  const { item } = alertMenu;
+                  setAlertMenu(null);
+                  if (item) void chartRef.current?.gestures.run(item);
+                }}
+              >
+                {alertMenu.item.text}
+              </button>
+            )}
+            {alertMenu.trade && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const { symbol: coin, side, stop } = alertMenu.trade!;
+                  setAlertMenu(null);
+                  openTradeForm({ symbol: coin, side, stop });
+                }}
+              >
+                {alertMenu.trade.text}
+              </button>
+            )}
           </div>
         )}
         {!listed && (

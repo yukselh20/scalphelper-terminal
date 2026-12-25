@@ -1,6 +1,7 @@
 import { browserChannel, browserNotify, createDelivery, type Delivery } from './lib/alertDelivery';
 import { createAlert, deleteAlert, importAlerts, updateAlert } from './lib/api';
 import type { AlertsActions } from './components/AlertsPanel';
+import { openTradeForm } from './journalPage';
 import { alertsStore } from './stores/alertsStore';
 import { tabsStore } from './stores/tabsStore';
 
@@ -34,5 +35,6 @@ export const alertsActions: AlertsActions = {
   importAlerts,
   askPermission: () => alertDelivery().askPermission(),
   open: openAlertCoin,
+  logTrade: (symbol, alertSeq) => openTradeForm({ symbol, ...(alertSeq !== undefined ? { alertSeq } : {}) }),
 };
 

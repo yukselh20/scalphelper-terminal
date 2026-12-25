@@ -1,4 +1,4 @@
-import { alertsExport, toBinanceSymbol, type AlertCondition, type AlertEntry, type AlertRule } from '@scalphelper/shared';
+import { activeTab, alertsExport, toBinanceSymbol, type AlertCondition, type AlertEntry, type AlertRule } from '@scalphelper/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore, type StoreApi } from 'zustand';
 import type { ImportReply } from '../lib/api';
@@ -16,6 +16,8 @@ export interface AlertsActions extends AlertFormActions {
   importAlerts(file: unknown): Promise<ImportReply>;
   /** Loads the coin in the active tab, as a watchlist click does. */
   open(symbol: string): void;
+  /** Opens the journal's log form; from a history entry with that alert's `seq`. */
+  logTrade?(symbol: string, alertSeq?: number): void;
 }
 
 const PAGE = 100;
@@ -111,6 +113,11 @@ export function AlertsPanel({ store, tabs, actions }: { store: StoreApi<AlertsSt
         {muted ? <span className="muted">sound muted</span> : !unlocked && <span className="muted">sound off</span>}
         {permission === 'denied' && <span className="alerts-blocked">browser notifications blocked</span>}
         <span className="spacer" />
+        {actions.logTrade && (
+          <button type="button" className="menu-button" onClick={() => actions.logTrade!(activeTab(tabs.getState().workspace).symbolId)}>
+            Log trade
+          </button>
+        )}
         <button type="button" className="menu-button" onClick={exportRules}>
           ⤓ Export
         </button>
@@ -197,7 +204,7 @@ export function AlertsPanel({ store, tabs, actions }: { store: StoreApi<AlertsSt
       </div>
 
       <h3 className="alerts-heading">History</h3>
-      <AlertHistory store={store} missedSeqs={missedSeqs} onOpen={actions.open} />
+      <AlertHistory store={store} missedSeqs={missedSeqs} onOpen={actions.open} onLogTrade={actions.logTrade} />
 
       {(editing?.kind === 'new' || editing?.kind === 'edit') && (
         <AlertForm
@@ -249,7 +256,7 @@ function ConditionLines({ conditions }: { conditions: AlertCondition[] }) {
 }
 
 /** Newest first, 100 per page; a click opens the coin and acknowledges up to that entry. */
-function AlertHistory({ store, missedSeqs, onOpen }: { store: StoreApi<AlertsState>; missedSeqs: number[]; onOpen(symbol: string): void }) {
+function AlertHistory({ store, missedSeqs, onOpen, onLogTrade }: { store: StoreApi<AlertsState>; missedSeqs: number[]; onOpen(symbol: string): void; onLogTrade: AlertsActions['logTrade'] }) {
   const history = useStore(store, (s) => s.history);
   const [more, setMore] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -302,6 +309,11 @@ function AlertHistory({ store, missedSeqs, onOpen }: { store: StoreApi<AlertsSta
                 {!entry.title.startsWith(entry.ruleName) && <span className="alert-history-rule">{entry.ruleName}</span>}
                 <span className="alert-history-title">{entry.kind === 'setup' && entry.conditions ? setupSummary(entry.title, entry.conditions) : entry.title}</span>
               </button>
+              {onLogTrade && (
+                <button type="button" className="icon-button" aria-label={`Log a trade from ${entry.title}`} title="Log a trade" onClick={() => onLogTrade(entry.symbol, entry.seq)}>
+                  ✚
+                </button>
+              )}
               {entry.conditions && (
                 <button
                   type="button"

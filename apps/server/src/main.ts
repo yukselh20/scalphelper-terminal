@@ -202,7 +202,7 @@ const journalTracker = new JournalTracker({
   now: () => stream.binanceNow(),
   symbols,
   klines: (id, query) => candles.klines(id, query),
-  fundingRates: (id, from, to) => candles.fundingRates(id, from, to),
+  fundingRates: (id, from) => candles.fundingRates(id, from),
   log,
 });
 

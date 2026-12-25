@@ -40,7 +40,7 @@ function setup() {
   const timed = <T,>(data: T) => ({ data, cache: 'miss' as const, upstreamMs: 0 });
   const context = new JournalContext({
     store: { snapshot: () => [row(BTC, 9e9), row(COIN, 5e7), row('BUSDT_PERP', 6e7), row('GOLD_PERP', 8e9)] },
-    symbols: { all: () => [sym(BTC), sym(COIN), sym('BUSDT_PERP'), sym('GOLD_PERP', 'tradfi')] },
+    symbols: { fundingHours: (id) => (id === COIN ? 4 : null), all: () => [sym(BTC), sym(COIN), sym('BUSDT_PERP'), sym('GOLD_PERP', 'tradfi')] },
     workspace: { get: () => file },
     funding: { samples: () => state.samples },
     ratios: {
@@ -88,6 +88,8 @@ describe('JournalContext', () => {
       fundingPct: 0.02, fundingHours: 4, oiChgPct: 2.5, oiWindowMin: 15, chgPct: 7, volUsd: 5e7,
       volRank: { position: 3, of: 3, kind: 'crypto' }, btcChgPct: -1.5, book: { bidPct: 62, bandPct: 1, source: '60 s average' },
     });
+    // Not in fundingInfo: not known, instead of a guess of 8 h.
+    expect(context.moment('GOLD_PERP').fast.fundingHours).toBeNull();
     expect(context.moment('GOLD_PERP').fast.volRank).toEqual({ position: 1, of: 1, kind: 'tradfi' });
   });
 

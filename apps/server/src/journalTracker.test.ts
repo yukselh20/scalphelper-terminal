@@ -47,7 +47,13 @@ function setup() {
     endOfData: Infinity,
     /** Binance's clock behind the PC's. */
     lag: 0,
+    /** Settlements other than 0 %. */
     rates: [] as FundingSample[],
+    /** The coin's interval by fundingInfo now, and the one Binance really settles by. */
+    fundingHours: 8 as number | null,
+    settlesEvery: 8,
+    /** Settlements from this time on are not published yet. */
+    ratesEnd: Infinity,
     klineCalls: [] as { id: string; query: KlineQuery }[],
     fundingCalls: 0,
   };
@@ -67,11 +73,11 @@ function setup() {
     const tracker = new JournalTracker({
       store,
       context: {
-        moment: () => ({ fast: FAST, row: null, symbol: null, rank: null, depth: null, fundingHist: [] }),
+        moment: () => ({ fast: { ...FAST, fundingHours: m.fundingHours }, row: null, symbol: null, rank: null, depth: null, fundingHist: [] }),
         capture: async (_id, at) => contextWithout(FAST, 'test', at),
       },
       price: (id) => (id === BTC ? m.btc : m.price),
-      symbols: { delistedAt: (id) => (id === BTC ? null : m.delistedAt), has: (id) => id === COIN || id === 'BUSDT_PERP' ? m.listed : id === BTC },
+      symbols: { fundingHours: () => m.fundingHours, delistedAt: (id) => (id === BTC ? null : m.delistedAt), has: (id) => id === COIN || id === 'BUSDT_PERP' ? m.listed : id === BTC },
       klines: async (id, query) => {
         m.klineCalls.push({ id, query });
         if (m.down) throw new Error('Binance is not reachable');
@@ -84,9 +90,12 @@ function setup() {
         else for (let t = Math.floor(Math.min(query.endTime!, upTo) / MIN) * MIN; out.length < query.limit; t -= MIN) out.unshift(candle(id, t));
         return out;
       },
-      fundingRates: async (_id, from, to) => {
+      fundingRates: async (_id, from) => {
         m.fundingCalls++;
-        return m.rates.filter((r) => r.t >= from && r.t <= to && r.t <= m.now);
+        const every = m.settlesEvery * HOUR;
+        const out: FundingSample[] = [];
+        for (let t = Math.ceil(from / every) * every; t <= m.now && t < m.ratesEnd; t += every) out.push(m.rates.find((r) => Math.abs(r.t - t) < SEC) ?? { t: t + 3, rate: 0 });
+        return out;
       },
       log: (x) => logs.push(x),
       // Binance's time; none without a fresh price frame.
@@ -100,6 +109,12 @@ type Harness = ReturnType<ReturnType<typeof setup>['open']>;
 
 const INPUT = { id: 'trade-0001', symbol: COIN, side: 'long', mode: 'paper', stop: 98, target: null, tags: ['OI'], note: '', confidence: 2 };
 const flush = () => new Promise((r) => setImmediate(r));
+
+/** The coin's funding interval, for the entry's context too. */
+const everyHours = (m: ReturnType<typeof setup>['m'], hours: number) => {
+  m.fundingHours = hours;
+  m.settlesEvery = hours;
+};
 
 async function logged(app: Harness, patch: object = {}): Promise<TradeView> {
   const answer = await app.tracker.log({ ...INPUT, ...patch });
@@ -455,6 +470,78 @@ describe('missing candles never end anything', () => {
   });
 });
 
+describe('funding', () => {
+  const H = (hour: number) => Date.UTC(2026, 11, 1, hour);
+  /** The minute that opens at a full hour, counted from the entry's. */
+  const at = (hour: number) => Math.round((H(hour) - M0) / MIN);
+
+  it.each([['long', 98, -2.64], ['short', 102, -1.64]] as const)('a settlement published late is waited for, with its sign: %s', async (side, stop, net) => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app, { side, stop });
+    m.rates = [{ t: H(16) + 5, rate: 0.5 }];
+    m.ratesEnd = H(16);
+    await minutes(m, app, at(16));
+    m.shape.set(at(16), side === 'long' ? [100, 100, 97, 98] : [100, 103, 100, 102]);
+    await minutes(m, app, 40);
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'stop' }, result: null, waiting: expect.stringContaining('funding') });
+    m.ratesEnd = Infinity;
+    await minutes(m, app, 12);
+    expect(app.store.trades()[0]!.result).toMatchObject({ fundingPct: side === 'long' ? 0.5 : -0.5, netPct: expect.closeTo(net) });
+  });
+
+  it("only the coin's own settlement hours are waited for: 4 h", async () => {
+    const { m, open } = setup();
+    everyHours(m, 4);
+    const app = open();
+    const trade = await logged(app);
+    // 11:00 is none of its hours: no request.
+    await minutes(m, app, 60);
+    await app.tracker.close(trade.id);
+    await minutes(m, app, 2);
+    expect(app.store.trades()[0]).toMatchObject({ result: { fundingPct: 0 }, horizons: { '1h': {} } });
+    expect(m.fundingCalls).toBe(0);
+    // 12:00 lies in the 4 h.
+    m.rates = [{ t: H(12) + 5, rate: 0.03 }];
+    m.ratesEnd = H(12);
+    await minutes(m, app, 200);
+    expect(app.store.trades()[0]!.horizons['4h']).toBeUndefined();
+    m.ratesEnd = Infinity;
+    await minutes(m, app, 12);
+    expect(app.store.trades()[0]!.horizons['4h']).toMatchObject({ fundingPct: 0.03 });
+  });
+
+  it('the interval changed or is not known: complete once a later settlement is there', async () => {
+    for (const change of [4, null]) {
+      const { m, open } = setup();
+      const app = open();
+      await logged(app);
+      m.fundingHours = change;
+      m.settlesEvery = 4;
+      m.rates = [{ t: H(12) + 5, rate: 0.03 }];
+      m.shape.set(at(12) + 5, [100, 100, 97, 98]);
+      await minutes(m, app, at(12) + 60);
+      expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'stop' }, result: null });
+      m.now = H(16) + 3 * SEC;
+      await minutes(m, app, 11);
+      expect(app.store.trades()[0]!.result).toMatchObject({ fundingPct: 0.03 });
+    }
+  });
+
+  it('a delisted coin settles no more after it: the interval of the entry counts', async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    m.fundingHours = null;
+    m.delistedAt = H(17);
+    m.rates = [{ t: H(16) + 5, rate: 0.03 }];
+    m.ratesEnd = H(17);
+    m.now = T0 + 25 * HOUR;
+    await app.tracker.check();
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'delisted' }, result: { fundingPct: 0.03 }, horizons: { '4h': { fundingPct: 0 }, '24h': { fundingPct: 0.03 } } });
+  });
+});
+
 describe('closing by hand', () => {
   it('at the live price, with BTC over the same window signed by the side', async () => {
     const { m, open } = setup();
@@ -524,6 +611,7 @@ describe('closing by hand', () => {
 
   it('the 1h / 4h / 24h returns fill in after an early exit', async () => {
     const { m, open } = setup();
+    everyHours(m, 1);
     const app = open();
     const trade = await logged(app);
     await minutes(m, app, 2);

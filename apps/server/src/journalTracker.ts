@@ -1,8 +1,8 @@
 import {
   checkStop,
   finishByHand,
+  fundingComplete,
   fundingPaid,
-  hasHour,
   isOpen,
   JOURNAL,
   minuteOf,
@@ -25,7 +25,6 @@ import { BTC_ID, contextWithout, type JournalContext } from './journalContext';
 import type { CloseAsk, JournalEvent, JournalRecord, JournalStore } from './journalStore';
 
 const MIN = 60_000;
-const HOUR = 60 * MIN;
 const TICK_MS = 1000;
 /** The candles are read this long after each full minute. */
 const CHECK_AT_MS = 3000;
@@ -36,8 +35,6 @@ const FAST_TRIES = 10;
 const SLOW_RETRY_MS = 10 * MIN;
 /** A running trade says that it is waiting from this try on. */
 const TELL_AFTER = 3;
-/** Binance publishes a settlement a little after the hour. */
-const FUNDING_DELAY_MS = 2 * MIN;
 /** How long a click waits for the candles before it is answered. */
 const ANSWER_MS = 10_000;
 const MAX_BARS = 1500;
@@ -53,11 +50,11 @@ interface Deps {
   context: Pick<JournalContext, 'moment' | 'capture'>;
   /** The live last price. */
   price(id: string): number | null;
-  symbols: { has(id: string): boolean; delistedAt(id: string): number | null };
+  symbols: { has(id: string): boolean; delistedAt(id: string): number | null; fundingHours(id: string): number | null };
   /** 1m candles, alerts lane. */
   klines(id: string, query: KlineQuery): Promise<Candle[]>;
-  /** Settled funding in [startTime, endTime], percent, alerts lane. */
-  fundingRates(id: string, startTime: number, endTime: number): Promise<FundingSample[]>;
+  /** Settled funding from startTime on, percent, alerts lane. */
+  fundingRates(id: string, startTime: number): Promise<FundingSample[]>;
   log(message: string): void;
   /** Binance's time, never the PC's; null when no price came in lately. */
   now(): number | null;
@@ -80,7 +77,7 @@ interface Track {
   /** Read by this run of the app, waiting to be saved. */
   context: TradeContext | null;
   capturing: boolean;
-  funding: { upTo: number; rates: FundingSample[] } | null;
+  funding: FundingSample[];
   lock: Promise<unknown>;
   problem: string | null;
   /** Tries in a row without the data that is due, and when the next one is. */
@@ -305,7 +302,7 @@ export class JournalTracker {
   }
 
   private track({ view }: JournalRecord): Track {
-    const track: Track = { walk: startWalk(view), ticks: null, entryRange: null, rangeWalked: false, context: null, capturing: false, funding: null, lock: Promise.resolve(), problem: null, tries: 0, nextTry: 0 };
+    const track: Track = { walk: startWalk(view), ticks: null, entryRange: null, rangeWalked: false, context: null, capturing: false, funding: [], lock: Promise.resolve(), problem: null, tries: 0, nextTry: 0 };
     this.tracks.set(view.id, track);
     return track;
   }
@@ -435,15 +432,18 @@ export class JournalTracker {
     return at !== null && at > view.t && at <= this.now() ? at : null;
   }
 
-  /** Funding paid from the entry to `to`, percent. Throws while a settlement in it may not be published yet. */
+  /** Funding paid from the entry to `to`, percent. Throws while a settlement due in it is not published. */
   private async funding(track: Track, view: TradeView, to: number): Promise<number> {
-    if (!hasHour(view.t, to)) return 0;
-    if (!track.funding || track.funding.upTo < to) {
-      if (this.now() < Math.floor(to / HOUR) * HOUR + FUNDING_DELAY_MS) throw new Error('waiting for the funding of the last full hour');
-      // Settlements are stamped a few ms after their hour.
-      track.funding = { upTo: to, rates: await this.deps.fundingRates(view.symbol, view.t, to + MIN) };
+    const atEntry = view.fast.fundingHours;
+    // 8 h: every interval Binance uses settles at those hours too.
+    const hours = this.delistedAt(view) !== null ? (atEntry ?? 8) : atEntry === this.deps.symbols.fundingHours(view.symbol) ? atEntry : null;
+    const complete = () => fundingComplete(track.funding, view.t, to, hours);
+    if (!complete()) {
+      // Settlements are stamped a few ms around their hour.
+      track.funding = await this.deps.fundingRates(view.symbol, view.t - MIN);
+      if (!complete()) throw new Error(hours === null ? "waiting for the next funding settlement: the coin's interval changed or is not known" : 'waiting for a funding settlement to be published');
     }
-    return fundingPaid(view.side, track.funding.rates, view.t, to);
+    return fundingPaid(view.side, track.funding, view.t, to);
   }
 
   /** The close of the last 1m candle that ended by `ms`. Throws while that very candle is not there or not closed. */

@@ -1,12 +1,18 @@
 import { decimalsFromTickSize, symbolKind, toSymbolId, type SymbolInfo } from '@scalphelper/shared';
 import type { BinanceRest } from './binanceRest';
 
-/** Trading USDT-quoted perpetuals (crypto and TradFi) from Binance exchangeInfo + fundingInfo. */
-export function parseSymbols(exchangeInfo: any, fundingInfo: any[] | null | undefined): SymbolInfo[] {
+/** Binance symbol -> hours between two settlements, for the coins fundingInfo names. */
+function fundingIntervals(fundingInfo: any[] | null | undefined): Map<string, number> {
   const intervals = new Map<string, number>();
   for (const f of Array.isArray(fundingInfo) ? fundingInfo : []) {
     if (f && typeof f.symbol === 'string' && Number(f.fundingIntervalHours) > 0) intervals.set(f.symbol, Number(f.fundingIntervalHours));
   }
+  return intervals;
+}
+
+/** Trading USDT-quoted perpetuals (crypto and TradFi) from Binance exchangeInfo + fundingInfo. */
+export function parseSymbols(exchangeInfo: any, fundingInfo: any[] | null | undefined): SymbolInfo[] {
+  const intervals = fundingIntervals(fundingInfo);
   const out: SymbolInfo[] = [];
   for (const s of Array.isArray(exchangeInfo?.symbols) ? exchangeInfo.symbols : []) {
     if (!s || s.status !== 'TRADING' || s.quoteAsset !== 'USDT') continue;
@@ -40,6 +46,8 @@ export class SymbolService {
   private byId = new Map<string, SymbolInfo>();
   /** Delivery dates of perpetuals that stopped trading; kept when Binance drops them from the list. */
   private readonly delisted = new Map<string, number>();
+  /** Funding intervals as fundingInfo gave them last. */
+  private hours = new Map<string, number>();
   private readonly listeners: Array<(list: SymbolInfo[]) => void> = [];
   private timer: NodeJS.Timeout | null = null;
   private readonly weightListeners: Array<(limit: number) => void> = [];
@@ -59,6 +67,9 @@ export class SymbolService {
     const limit = requestWeightLimit(exchangeInfo);
     if (limit !== null) for (const listener of this.weightListeners) listener(limit);
     if (list.length === 0) throw new Error('Binance exchangeInfo contained no tradable USDT perpetuals');
+    // A failed read keeps what is known.
+    const intervals = fundingIntervals(fundingInfo);
+    if (intervals.size > 0) this.hours = new Map([...intervals].map(([symbol, hours]) => [toSymbolId(symbol), hours]));
     for (const s of Array.isArray(exchangeInfo?.symbols) ? exchangeInfo.symbols : []) {
       if (typeof s?.symbol !== 'string' || !String(s.contractType ?? '').endsWith('PERPETUAL')) continue;
       if (s.status === 'TRADING') this.delisted.delete(toSymbolId(s.symbol));
@@ -92,6 +103,11 @@ export class SymbolService {
   /** When exchangeInfo says the coin was, or will be, delisted; null while it trades or was never named. */
   delistedAt(id: string): number | null {
     return this.delisted.get(id) ?? null;
+  }
+
+  /** Hours between two funding settlements; null when fundingInfo has not said. */
+  fundingHours(id: string): number | null {
+    return this.hours.get(id) ?? null;
   }
 
   /** Reports Binance's request-weight limit per minute each time the symbol list is loaded. */

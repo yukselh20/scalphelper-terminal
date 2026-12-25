@@ -293,12 +293,28 @@ export function finishByHand(walk: Walk, t: number, price: number): void {
 /** A full hour lies in (from, to]: only then can funding have been settled. */
 export const hasHour = (fromMs: number, toMs: number) => Math.floor(toMs / HOUR) * HOUR > fromMs;
 
+const settledAt = (sample: FundingSample) => Math.round(sample.t / MIN) * MIN;
+
+/**
+ * Every settlement in (from, to] is among `rates`. With the coin's interval known: one for each of
+ * its hours (Binance counts them from 00:00 UTC). With `hours` null, because the interval is unknown
+ * or changed on the way: a settlement after `to` is there, and Binance publishes them in order.
+ */
+export function fundingComplete(rates: FundingSample[], fromMs: number, toMs: number, hours: number | null): boolean {
+  if (!hasHour(fromMs, toMs)) return true;
+  const settled = new Set(rates.map(settledAt));
+  if (hours === null) return [...settled].some((t) => t > toMs);
+  const every = hours * HOUR;
+  for (let t = (Math.floor(fromMs / every) + 1) * every; t <= toMs; t += every) if (!settled.has(t)) return false;
+  return true;
+}
+
 /** Funding paid by the side (negative = received) over (from, to], percent. Settlements count on their minute. */
 export function fundingPaid(side: TradeSide, rates: FundingSample[], fromMs: number, toMs: number): number {
   let sum = 0;
-  for (const { t, rate } of rates) {
-    const settled = Math.round(t / MIN) * MIN;
-    if (settled > fromMs && settled <= toMs) sum += rate;
+  for (const sample of rates) {
+    const settled = settledAt(sample);
+    if (settled > fromMs && settled <= toMs) sum += sample.rate;
   }
   // Never −0.
   return dirOf(side) * sum || 0;

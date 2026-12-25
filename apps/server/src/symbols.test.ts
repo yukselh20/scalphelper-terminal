@@ -109,6 +109,23 @@ describe('SymbolService', () => {
     expect(service.delistedAt('XUSDT_PERP')).toBeNull();
   });
 
+  it('fundingHours: what fundingInfo said last, never the 8 h guess', async () => {
+    let info: unknown = [{ symbol: 'BTCUSDT', fundingIntervalHours: 4 }];
+    const service = new SymbolService({
+      pausedUntil: () => 0,
+      get: async (path: string) => {
+        if (path.includes('exchangeInfo')) return exchangeInfo;
+        if (info === null) throw new Error('down');
+        return info as any;
+      },
+    });
+    await service.load();
+    expect([service.fundingHours('BTCUSDT_PERP'), service.fundingHours('ETHUSDT_PERP')]).toEqual([4, null]);
+    info = null;
+    await service.load();
+    expect(service.fundingHours('BTCUSDT_PERP')).toBe(4);
+  });
+
   it('keeps the previous list when a refresh fails', async () => {
     let fail = false;
     const flaky = { pausedUntil: () => 0, get: async (path: string) => { if (fail) throw new Error('down'); return rest.get(path); } };

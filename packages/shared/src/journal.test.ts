@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkStop, finishByHand, fundingPaid, hasHour, startWalk, tradeResult, validateTradeInput, walkBars, walkRange, type TradeSide } from './journal';
+import { checkStop, finishByHand, fundingComplete, fundingPaid, hasHour, startWalk, tradeResult, validateTradeInput, walkBars, walkRange, type TradeSide } from './journal';
 import type { Candle } from './types';
 
 const MIN = 60_000;
@@ -130,6 +130,20 @@ describe('results', () => {
     expect(hasHour(T0, T0 + 60 * MIN - 1)).toBe(false);
     expect(hasHour(T0, T0 + 60 * MIN)).toBe(true);
     expect(hasHour(T0 + 1, T0 + 5 * MIN)).toBe(false);
+  });
+  it('funding is complete with every settlement of the interval, or with a later one when the interval is not certain', () => {
+    const at = (h: number) => T0 + h * 60 * MIN;
+    const r = (...hours: number[]) => hours.map((h) => ({ t: at(h) + 9, rate: 0.01 }));
+    // T0 is 10:00. Of (10:00, 21:30]: 12, 16 and 20 for 4 h; only 16 for 8 h.
+    const to = at(11.5);
+    expect(fundingComplete(r(2, 6, 10), T0, to, 4)).toBe(true);
+    expect(fundingComplete(r(2, 10), T0, to, 4)).toBe(false);
+    expect(fundingComplete(r(6), T0, to, 8)).toBe(true);
+    expect(fundingComplete([], T0, to, 8)).toBe(false);
+    expect(fundingComplete(r(6), T0, to, null)).toBe(false);
+    expect(fundingComplete(r(6, 14), T0, to, null)).toBe(true);
+    expect(fundingComplete([], T0, at(5), 8)).toBe(true);
+    expect(fundingComplete([], T0, T0 + 59 * MIN, null)).toBe(true);
   });
   it('net after 0.14 % and funding, R by the stop distance, BTC signed by the side', () => {
     const long = tradeResult({ side: 'long', entry: 100, btcEntry: 50_000, stopPct: 2 }, 98, 50_500, 0.01);

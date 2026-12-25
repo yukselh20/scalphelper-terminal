@@ -89,9 +89,9 @@ export class CandleService {
     return parseKlines(await budgetedGet(this.rest, this.budget, 'alerts', '/fapi/v1/klines', params));
   }
 
-  /** Settled funding rates in percent, oldest first, alerts lane. */
-  async fundingRates(id: string, startTime: number, endTime: number): Promise<FundingSample[]> {
-    const raw = await budgetedGet<any>(this.rest, this.budget, 'alerts', '/fapi/v1/fundingRate', { symbol: toBinanceSymbol(id), startTime, endTime, limit: 100 });
+  /** Settled funding rates from `startTime` on in percent, oldest first (100 reach over 4 days even hourly), alerts lane. */
+  async fundingRates(id: string, startTime: number): Promise<FundingSample[]> {
+    const raw = await budgetedGet<any>(this.rest, this.budget, 'alerts', '/fapi/v1/fundingRate', { symbol: toBinanceSymbol(id), startTime, limit: 100 });
     if (!Array.isArray(raw)) throw new Error('Binance sent no funding list');
     return raw.map((r) => ({ t: Number(r?.fundingTime), rate: Number(r?.fundingRate) * 100 })).filter((r) => Number.isFinite(r.t) && Number.isFinite(r.rate));
   }

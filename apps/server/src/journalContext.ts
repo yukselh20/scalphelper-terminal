@@ -41,7 +41,7 @@ const BARS: Need[] = [
 
 interface Deps extends CheckSources {
   store: { snapshot(): WatchRow[] };
-  symbols: { all(): SymbolInfo[] };
+  symbols: { all(): SymbolInfo[]; fundingHours(id: string): number | null };
   workspace: { get(): WorkspaceFile };
   /** `/fapi/v1/depth` in the alerts lane, for a coin the Market Overview does not show. */
   depthSnapshot(id: string, wanted: () => boolean): Promise<DepthSnapshot>;
@@ -124,7 +124,7 @@ export class JournalContext {
       fundingHist: [...this.deps.funding.samples(id)],
       fast: {
         fundingPct: row?.fundingRate ?? null,
-        fundingHours: symbol?.fundingIntervalHours ?? null,
+        fundingHours: this.deps.symbols.fundingHours(id),
         oiChgPct: row?.oiChgPct ?? null,
         oiWindowMin: this.deps.oiWindowMin,
         chgPct: row?.chgPct ?? null,

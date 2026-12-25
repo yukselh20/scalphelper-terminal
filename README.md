@@ -57,6 +57,7 @@ flowchart TB
   S <--> D[(Local files)]
   H[Binance bulk history] --> T[Backtester] --> R[Reports]
   P["Shared package<br/>indicators and alert conditions"] -.-> S
+  P -.-> W
   P -.-> T
 ```
 
@@ -79,7 +80,7 @@ I tested four ideas on signals from January 2022 to October 2026.
 | Daily trend following, 30 most traded coins | Alpha t-value 1.09 where 2 was required |
 | Short top gainers with a long-heavy crowd | In-sample 24h mean +0.25 % against a bar of +0.30 %, dropped |
 
-So an alert means "look at this coin", not "trade it".
+None had a proven edge, so an alert means "look at this coin", not "trade it".
 
 <details>
 <summary><b>How I avoided fooling myself</b></summary>
@@ -114,10 +115,10 @@ TradingView is far bigger, and this is not a replacement for it. ScalpHelper is 
 ## 🚀 Run and test
 
 ```bash
-npm install         # Node 22.13+ (22 line) or 24+
-npm start           # then open http://127.0.0.1:8787
+npm install   # Node 22.13+ or 24+
+npm start     # http://127.0.0.1:8787
 
-npm test            # never contacts Binance
+npm test      # never contacts Binance
 npm run typecheck
 ```
 

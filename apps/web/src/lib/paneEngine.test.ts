@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bullishCloses, fromCloses } from '../../../../packages/shared/src/indicators/testSeries';
+import { doneTrade } from '../../../../packages/shared/src/testTrades';
 import type { AlertLine } from './alertLines';
 import { DOWN_COLOR, PaneEngine, UP_COLOR, type ChartPort, type MarkShape, type Point, type SeriesPort } from './paneEngine';
 
@@ -596,5 +597,30 @@ describe('PaneEngine alert lines', () => {
     engine.showAlertsFor('1000PEPEUSDT_PERP');
     engine.setCoin(PEPE);
     expect(port.alertCalls.at(-1)!.lines).toEqual([{ id: 'p', price: 0.0123, label: 'alert 0.0123000 ↑' }]);
+  });
+
+  it('draws the stops of open trades next to the alerts, follows a move and a drag, and drops a closed trade', () => {
+    const { port, engine } = setup(template(), BTC, BTC_BARS);
+    const trade = doneTrade(1, 0, 0, { symbol: 'BTCUSDT_PERP', stop: 94_000, exit: null, result: null });
+    const stop = (price: number, text: string) => ({ id: 'stop:trade-1', price, label: `paper long stop ${text}`, kind: 'stop' });
+    const alert = { id: 'a', price: 95_000, label: 'alert 95,000.0 ↑' };
+    engine.showAlertsFor('BTCUSDT_PERP');
+    engine.setAlertRules([rule('a', 'BTCUSDT_PERP', 95_000)]);
+    engine.setTrades([trade]);
+    expect(port.alertCalls.at(-1)!.lines).toEqual([alert, stop(94_000, '94,000.0')]);
+    // A right-click or drag of an alert never finds a stop.
+    expect(engine.alertLines()).toEqual([alert]);
+    expect(engine.stopLines()).toEqual([stop(94_000, '94,000.0')]);
+    engine.previewStop('trade-1', 94_500);
+    expect(port.alertCalls.at(-1)!.lines[1]).toEqual(stop(94_500, '94,500.0'));
+    engine.previewStop('trade-1', null);
+    expect(port.alertCalls.at(-1)!.lines[1]).toEqual(stop(94_000, '94,000.0'));
+    engine.setTrades([{ ...trade, stopMoves: [{ t: 1, from: 94_000, to: 94_800 }] }]);
+    expect(port.alertCalls.at(-1)!.lines[1]).toEqual(stop(94_800, '94,800.0'));
+    engine.setTrades([{ ...trade, exit: doneTrade(1, 0, 0).exit }]);
+    expect(port.alertCalls.at(-1)!.lines).toEqual([alert]);
+    engine.setTrades([trade]);
+    engine.showAlertsFor('1000PEPEUSDT_PERP');
+    expect(port.alertCalls.at(-1)!.lines).toEqual([]);
   });
 });

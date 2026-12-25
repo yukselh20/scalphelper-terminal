@@ -14,8 +14,10 @@ import {
   type IndicatorInstance,
   type Mark,
   type OiPoint,
+  type TradeView,
 } from '@scalphelper/shared';
 import { linesFor, type AlertLine } from './alertLines';
+import { stopLinesFor } from './stopLines';
 
 /** One point of a series. A point with only `time` is a gap. */
 export interface Point {
@@ -67,7 +69,7 @@ export interface ChartPort {
    * series removes its marks too.
    */
   setMarks(series: SeriesPort, owner: string, marks: MarkShape[]): void;
-  /** Replaces the price alert lines on `series` (dashed, with an axis label); [] clears them. */
+  /** Replaces the price alert and stop lines on `series` (with an axis label); [] clears them. */
   setAlertLines(series: SeriesPort, lines: AlertLine[]): void;
   /** The candle series' price at `y`, px from the top of the price pane. */
   priceAt(y: number): number | null;
@@ -129,6 +131,10 @@ export class PaneEngine {
   /** Lines being dragged, at their dragged price. */
   private alertPreviews = new Map<string, number>();
   private alertsDrawn: AlertLine[] = [];
+  /** Every journal trade; the open ones of the shown coin have their stop drawn. */
+  private trades: TradeView[] = [];
+  private stopPreviews = new Map<string, number>();
+  private stopsDrawn: AlertLine[] = [];
   private alertKey = '';
 
   constructor(private readonly port: ChartPort) {
@@ -153,6 +159,7 @@ export class PaneEngine {
   showAlertsFor(symbolId: string): void {
     this.alertSymbol = symbolId;
     this.alertPreviews.clear();
+    this.stopPreviews.clear();
     this.drawAlerts();
   }
 
@@ -166,6 +173,23 @@ export class PaneEngine {
   /** The alert lines as drawn now. */
   alertLines(): AlertLine[] {
     return this.alertsDrawn;
+  }
+
+  setTrades(trades: TradeView[]): void {
+    this.trades = trades;
+    this.drawAlerts();
+  }
+
+  /** Draws a trade's stop at a dragged price; null puts it back at its last stop. */
+  previewStop(tradeId: string, price: number | null): void {
+    if (price === null) this.stopPreviews.delete(tradeId);
+    else this.stopPreviews.set(tradeId, price);
+    this.drawAlerts();
+  }
+
+  /** The stop lines as drawn now. */
+  stopLines(): AlertLine[] {
+    return this.stopsDrawn;
   }
 
   priceFormat(): AxisFormat {
@@ -186,11 +210,17 @@ export class PaneEngine {
             }),
             format,
           );
-    const key = JSON.stringify(lines);
+    const trades = this.trades.map((trade) => {
+      const dragged = this.stopPreviews.get(trade.id);
+      return dragged === undefined ? trade : { ...trade, stop: dragged, stopMoves: [] };
+    });
+    const stops = this.alertSymbol === null ? [] : stopLinesFor(this.alertSymbol, trades, format);
+    const key = JSON.stringify([lines, stops]);
     if (key === this.alertKey) return;
     this.alertKey = key;
     this.alertsDrawn = lines;
-    this.port.setAlertLines(this.candleSeries, lines);
+    this.stopsDrawn = stops;
+    this.port.setAlertLines(this.candleSeries, [...lines, ...stops]);
   }
 
   /** The pane's indicator instances, in order. Series and sub-panes are rebuilt only when the structure changed. */

@@ -13,8 +13,9 @@ import {
   type TimeframeId,
 } from '@scalphelper/shared';
 import { useEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
 import { alertsActions } from '../alertsPage';
-import { openTradeForm } from '../journalPage';
+import { moveStop, openTradeForm } from '../journalPage';
 import { createAlertGestures, type AlertGestures, type AlertMenuItem } from '../lib/alertLines';
 import { apiTimed } from '../lib/api';
 import { candleCloseMs } from '../lib/chartData';
@@ -24,8 +25,10 @@ import { tradeItemAt, type TradeMenuItem } from '../lib/journalMenu';
 import { createLwcPort, type LwcPort } from '../lib/lwcPort';
 import { createPaneData, type PaneData, type PaneState } from '../lib/paneData';
 import { PaneEngine, type LegendRow } from '../lib/paneEngine';
+import { createStopDrag } from '../lib/stopLines';
 import { switchTiming } from '../lib/switchTiming';
 import { alertsStore, useAlertsStore } from '../stores/alertsStore';
+import { journalStore } from '../stores/journalStore';
 import { useStatusStore } from '../stores/statusStore';
 import { tabsStore } from '../stores/tabsStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
@@ -77,6 +80,7 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
   const [layout, setLayout] = useState<{ boxes: { top: number; height: number }[]; axisWidth: number }>({ boxes: [], axisWidth: 64 });
   const [alertMenu, setAlertMenu] = useState<{ x: number; y: number; item: AlertMenuItem | null; trade: (TradeMenuItem & { symbol: string }) | null } | null>(null);
   const alertRules = useAlertsStore((s) => s.rules);
+  const trades = useStore(journalStore, (s) => s.trades);
 
   const symbolsLoaded = useWatchlistStore((s) => Object.keys(s.symbols).length > 0);
   const symbol = useWatchlistStore((s) => s.symbols[symbolId]);
@@ -117,6 +121,7 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
     const engine = new PaneEngine(lwc.port);
     engine.setIndicators(indicators);
     engine.setAlertRules(alertsStore.getState().rules);
+    engine.setTrades(journalStore.getState().trades);
     let shownSymbol: string | null = null;
     const data = createPaneData(
       { fetch: apiTimed, feed: chartFeed, throttled: () => useStatusStore.getState().throttled, lane },
@@ -165,9 +170,20 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
       refresh: () => alertsStore.getState().refresh(),
       toast: (title) => void alertsStore.getState().pushToast({ title }),
     });
+    const stopDrag = createStopDrag({
+      symbol: () => shownSymbol,
+      format: () => engine.priceFormat(),
+      lines: () => engine.stopLines(),
+      yOf: (price) => lwc.port.yOf(price),
+      priceAt: (y) => lwc.port.priceAt(y),
+      preview: (id, price) => engine.previewStop(id, price),
+      moveStop,
+      toast: (title) => void alertsStore.getState().pushToast({ title }),
+    });
     chartRef.current = { lwc, engine, data, gestures };
 
-    // Right-click and drag on the price pane (the top one) for price alerts. Capture phase, so a
+    // Right-click and drag on the price pane (the top one) for price alerts, and drag for the stops
+    // of open trades, which come first where both lie close together. Capture phase, so a
     // press on a line never reaches the chart, which would otherwise pan.
     const container = containerRef.current!;
     const priceY = (event: MouseEvent, clamp = false): number | null => {
@@ -189,18 +205,18 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
     };
     const onDragMove = (event: MouseEvent) => {
       const y = priceY(event, true);
-      if (y !== null) gestures.move(y);
+      if (y !== null) (stopDrag.dragging() ? stopDrag : gestures).move(y);
     };
     const onDragEnd = () => {
       window.removeEventListener('mousemove', onDragMove, true);
       window.removeEventListener('mouseup', onDragEnd, true);
       container.classList.remove('alert-dragging');
-      void gestures.up();
+      void (stopDrag.dragging() ? stopDrag : gestures).up();
     };
     const onMouseDown = (event: MouseEvent) => {
       if (event.button !== 0) return;
       const y = priceY(event);
-      if (y === null || !gestures.down(y)) return;
+      if (y === null || !(stopDrag.down(y) || gestures.down(y))) return;
       event.preventDefault();
       event.stopPropagation();
       container.classList.add('alert-dragging');
@@ -208,9 +224,9 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
       window.addEventListener('mouseup', onDragEnd, true);
     };
     const onHover = (event: MouseEvent) => {
-      if (gestures.dragging()) return;
+      if (gestures.dragging() || stopDrag.dragging()) return;
       const y = priceY(event);
-      container.classList.toggle('alert-hover', y !== null && gestures.near(y));
+      container.classList.toggle('alert-hover', y !== null && (stopDrag.near(y) || gestures.near(y)));
     };
     container.addEventListener('contextmenu', onContextMenu);
     container.addEventListener('mousedown', onMouseDown, true);
@@ -269,6 +285,11 @@ export function ChartPane({ paneId, symbolId, tf, indicators, canRemove, epoch, 
   useEffect(() => {
     chartRef.current?.engine.setAlertRules(alertRules);
   }, [alertRules]);
+
+  // The stops of the coin's open trades, too.
+  useEffect(() => {
+    chartRef.current?.engine.setTrades(trades);
+  }, [trades]);
 
   // The alert menu closes on any press outside it, and on Escape.
   useEffect(() => {

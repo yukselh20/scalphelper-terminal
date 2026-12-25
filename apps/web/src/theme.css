@@ -1612,6 +1612,15 @@ input:focus-visible,
   color: var(--muted);
   text-decoration: underline;
 }
+.journal-stop {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.journal-stop input {
+  width: 84px;
+}
 .journal-mode {
   padding: 0 5px;
   border: 1px solid var(--border);

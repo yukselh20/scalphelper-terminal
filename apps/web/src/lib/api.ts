@@ -126,8 +126,9 @@ export const ackAlerts = (seq: number) => apiJson<unknown>('POST', '/api/v1/aler
 
 // ---- trade journal ----
 
-const tradePath = (id: string, what: 'close' | 'void') => `/api/v1/journal/${encodeURIComponent(id)}/${what}`;
+const tradePath = (id: string, what: 'close' | 'void' | 'stop') => `/api/v1/journal/${encodeURIComponent(id)}/${what}`;
 export const getJournal = () => apiJson<JournalReply>('GET', '/api/v1/journal');
 export const logTrade = (trade: TradeInput) => apiJson<TradeView>('POST', '/api/v1/journal', trade);
+export const moveTradeStop = (id: string, stop: number) => apiJson<TradeView>('POST', tradePath(id, 'stop'), { stop });
 export const closeTrade = (id: string) => apiJson<TradeView>('POST', tradePath(id, 'close'), {});
 export const voidTrade = (id: string, reason: string) => apiJson<TradeView>('POST', tradePath(id, 'void'), { reason });

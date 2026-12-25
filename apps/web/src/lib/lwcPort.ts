@@ -193,6 +193,7 @@ export function priceLineDiff(previous: AlertLine[], next: AlertLine[]): { add: 
 }
 
 const ALERT_LINE_COLOR = '#e0a82e';
+const STOP_LINE_COLOR = '#c678dd';
 
 const MARK_FONT = '11px system-ui, sans-serif';
 /** Height of a label line in MARK_FONT, px: how far a label is kept from the pane's top and bottom. */
@@ -462,7 +463,8 @@ export function createLwcPort(container: HTMLElement) {
         drawn.line = line;
       }
       for (const line of add) {
-        const api = s.api.createPriceLine({ price: line.price, color: ALERT_LINE_COLOR, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: line.label });
+        const look = line.kind === 'stop' ? { color: STOP_LINE_COLOR, lineStyle: LineStyle.Solid } : { color: ALERT_LINE_COLOR, lineStyle: LineStyle.Dashed };
+        const api = s.api.createPriceLine({ price: line.price, ...look, lineWidth: 1, axisLabelVisible: true, title: line.label });
         s.alertLines.set(line.id, { line, api });
       }
     },

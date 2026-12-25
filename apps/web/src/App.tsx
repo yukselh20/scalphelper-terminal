@@ -25,7 +25,7 @@ import { alertsStore } from './stores/alertsStore';
 import { journalStore } from './stores/journalStore';
 import { JournalPanel, type JournalActions } from './components/JournalPanel';
 import { TradeForm } from './components/TradeForm';
-import { closeTradeForm, openTradeForm, tradeFormStore } from './journalPage';
+import { closeTradeForm, moveStop, openTradeForm, tradeFormStore } from './journalPage';
 import { useStore } from 'zustand';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
@@ -183,6 +183,7 @@ function startWorkspaceSync(): void {
 const journalActions: JournalActions = {
   close: closeTrade,
   voidTrade,
+  moveStop,
   open: openAlertCoin,
   logTrade: () => openTradeForm({ symbol: activeTab(tabsStore.getState().workspace).symbolId }),
 };

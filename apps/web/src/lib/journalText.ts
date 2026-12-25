@@ -1,4 +1,4 @@
-import { formatCompact, isPending, STAGES, type ContextReading, type GroupStats, type JournalStats, type TradeContext, type TradeExit, type TradeView, type Verdict } from '@scalphelper/shared';
+import { formatCompact, isOpen, isPending, STAGES, type ContextReading, type GroupStats, type JournalStats, type TradeContext, type TradeExit, type TradeView, type Verdict } from '@scalphelper/shared';
 
 const DASH = '–';
 
@@ -27,8 +27,11 @@ export function statusText(trade: TradeView): string {
   return end ?? 'open';
 }
 
+/** Open, and neither a close nor a void was asked for: it can be closed and its stop moved. */
+export const isRunning = (trade: TradeView) => isOpen(trade) && trade.closeAskedAt === null && trade.voidAskedAt === null;
+
 /** Only for a trade that can still be voided. */
-export const canVoid = (trade: TradeView, now: number, windowMs: number) => trade.void === null && trade.exit === null && trade.closeAskedAt === null && trade.voidAskedAt === null && now - trade.t <= windowMs;
+export const canVoid = (trade: TradeView, now: number, windowMs: number) => isRunning(trade) && now - trade.t <= windowMs;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** '25 Dec 14:32', local time. */

@@ -4,6 +4,8 @@ import {
   isOpen,
   JOURNAL,
   journalStats,
+  lastStop,
+  movesInForce,
   toBinanceSymbol,
   TRADE_HORIZONS,
   type GroupStats,
@@ -13,7 +15,7 @@ import {
 } from '@scalphelper/shared';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useStore, type StoreApi } from 'zustand';
-import { canVoid, contextLines, dayClock, restText, signedPct, signedR, stageText, statusText, tone, verdictText } from '../lib/journalText';
+import { canVoid, contextLines, dayClock, isRunning, restText, signedPct, signedR, stageText, statusText, tone, verdictText } from '../lib/journalText';
 import { useNow } from '../lib/useNow';
 import type { JournalState } from '../stores/journalStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
@@ -22,6 +24,7 @@ import { ConfirmDialog, PromptDialog } from './Dialogs';
 export interface JournalActions {
   close(id: string): Promise<unknown>;
   voidTrade(id: string, reason: string): Promise<unknown>;
+  moveStop(id: string, stop: number): Promise<unknown>;
   /** Loads the coin in the active tab. */
   open(symbol: string): void;
   /** Opens the log form for the active tab's coin. */
@@ -97,6 +100,7 @@ function Trades({ trades, clockOffset, loaded, actions }: { trades: TradeView[];
             onClose={() => ask({ kind: 'close', trade })}
             onVoid={() => ask({ kind: 'void', trade })}
             onCoin={() => actions.open(trade.symbol)}
+            onStop={(stop) => void run(() => (stop > 0 ? actions.moveStop(trade.id, stop) : Promise.reject(new Error('The stop must be a price above zero'))))}
           />
         ))}
       </ul>
@@ -120,16 +124,17 @@ function Trades({ trades, clockOffset, loaded, actions }: { trades: TradeView[];
   );
 }
 
-function TradeRow({ trade, now, open, onToggle, onClose, onVoid, onCoin }: { trade: TradeView; now: number; open: boolean; onToggle(): void; onClose(): void; onVoid(): void; onCoin(): void }) {
+function TradeRow({ trade, now, open, onToggle, onClose, onVoid, onCoin, onStop }: { trade: TradeView; now: number; open: boolean; onToggle(): void; onClose(): void; onVoid(): void; onCoin(): void; onStop(stop: number): void }) {
   const decimals = useWatchlistStore((s) => s.symbols[trade.symbol]?.priceDecimals ?? 4);
   const running = trade.exit === null && trade.closeAskedAt === null && trade.voidAskedAt === null;
+  const moves = movesInForce(trade).length;
   const live = useWatchlistStore((s) => (running ? (s.rows[trade.symbol]?.price ?? null) : null));
   const coin = toBinanceSymbol(trade.symbol);
   // What closing now would make, before funding.
   const now0 = live === null ? null : dirOf(trade.side) * (live / trade.entry - 1) * 100 - JOURNAL.costPct;
   const net = trade.result?.netPct ?? now0;
   const r = trade.result?.r ?? (now0 === null ? null : now0 / trade.stopPct);
-  const active = isOpen(trade) && trade.closeAskedAt === null && trade.voidAskedAt === null;
+  const active = isRunning(trade);
   return (
     <li className={`journal-trade${trade.void ? ' void' : ''}`} data-trade={trade.id}>
       <div className="journal-line">
@@ -146,7 +151,9 @@ function TradeRow({ trade, now, open, onToggle, onClose, onVoid, onCoin }: { tra
           {signedPct(net)} · {signedR(r)}
         </span>
         <span className="muted">{statusText(trade)}</span>
+        {moves > 0 && <span className="muted">stop moved {moves}x</span>}
         <span className="spacer" />
+        {active && <StopField key={lastStop(trade)} coin={coin} stop={lastStop(trade).toFixed(decimals)} onStop={onStop} />}
         {active && canVoid(trade, now, JOURNAL.voidWindowMs) && (
           <button type="button" className="link-button" onClick={onVoid}>
             Void
@@ -166,9 +173,36 @@ function TradeRow({ trade, now, open, onToggle, onClose, onVoid, onCoin }: { tra
   );
 }
 
+/** The stop of an open trade. Enter moves it; the server takes only a tighter one. */
+function StopField({ coin, stop, onStop }: { coin: string; stop: string; onStop(stop: number): void }) {
+  const [value, setValue] = useState(stop);
+  const changed = value.trim() !== '' && Number(value) !== Number(stop);
+  return (
+    <form
+      className="journal-stop"
+      title="Only tighter. It holds from the next minute's candle. No order is placed: move a real stop at the exchange yourself."
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed) onStop(Number(value));
+      }}
+    >
+      <label>
+        Stop <input type="text" inputMode="decimal" aria-label={`Stop of ${coin}`} value={value} onChange={(e) => setValue(e.target.value)} />
+      </label>
+      <button type="submit" className="menu-button" disabled={!changed}>
+        Move
+      </button>
+    </form>
+  );
+}
+
 function TradeDetails({ trade, decimals }: { trade: TradeView; decimals: number }) {
+  const held = movesInForce(trade);
   const lines: [string, ReactNode][] = [
-    ['Stop', `${formatPrice(trade.stop, decimals)} (${trade.stopPct.toFixed(2)} % away)`],
+    ['Stop', `${formatPrice(trade.stop, decimals)} (${trade.stopPct.toFixed(2)} % away)${trade.stopMoves.length > 0 ? ' · the original one, which R is measured by' : ''}`],
+    ...trade.stopMoves.map(
+      (move) => ['Stop moved', `${dayClock(move.t)} · ${formatPrice(move.from, decimals)} → ${formatPrice(move.to, decimals)}${held.includes(move) ? '' : ' · never in force: the trade ended first'}`] as [string, string],
+    ),
     ['Target', trade.target === null ? 'none' : formatPrice(trade.target, decimals)],
     ['Reason', `${trade.tags.join(', ')}${trade.note ? ` · ${trade.note}` : ''}`],
     ['Confidence', `${trade.confidence} of 3`],
@@ -236,6 +270,7 @@ function ModeStats({ mode, stats }: { mode: TradeMode; stats: JournalStats }) {
     ...stats.bySide.map((g) => ({ key: `s${g.key}`, name: g.key === 'long' ? 'Long' : 'Short', stats: g.stats })),
     ...stats.byConfidence.map((g) => ({ key: `c${g.key}`, name: `Confidence ${g.key}`, stats: g.stats })),
     ...stats.byTag.map((g) => ({ key: `t${g.key}`, name: g.key, stats: g.stats })),
+    ...stats.byStopMove.map((g) => ({ key: `m${g.key}`, name: g.key === 'moved' ? 'Stop moved' : 'Stop not moved', stats: g.stats })),
   ].filter((g) => g.stats.n > 0);
   return (
     <section aria-label={mode === 'real' ? 'Real trades' : 'Paper trades'}>
@@ -247,7 +282,7 @@ function ModeStats({ mode, stats }: { mode: TradeMode; stats: JournalStats }) {
       {all.stage !== 'tooFew' && <StatsTable rows={[{ key: 'all', name: 'All', stats: all }]} />}
       {all.stage !== 'tooFew' && splits.length > 0 && (
         <>
-          <h4>By side, confidence and tag: information only</h4>
+          <h4>By side, confidence, tag and stop moved: information only</h4>
           <StatsTable rows={splits} />
         </>
       )}

@@ -24,7 +24,7 @@ const openTrade = (patch: Partial<TradeView> = {}) => doneTrade(1, 0, 0, { t: Da
 function setup(trades: TradeView[], patch: Partial<JournalActions> = {}) {
   const store = createJournalStore(async () => ({ rev: 1, now: null, trades, notices: [] }));
   store.setState({ trades, loaded: true });
-  const actions: JournalActions = { close: vi.fn(async () => {}), voidTrade: vi.fn(async () => {}), open: vi.fn(), logTrade: vi.fn(), ...patch };
+  const actions: JournalActions = { close: vi.fn(async () => {}), voidTrade: vi.fn(async () => {}), moveStop: vi.fn(async () => {}), open: vi.fn(), logTrade: vi.fn(), ...patch };
   render(<JournalPanel store={store} actions={actions} />);
   return { store, actions };
 }
@@ -51,6 +51,53 @@ describe('Trades', () => {
     setup([openTrade({ t: Date.now() - 5 * 60_000 - 1000 })]);
     expect(screen.queryByRole('button', { name: 'Void' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close AUSDT' })).toBeTruthy();
+  });
+
+  it('the stop of an open trade has a field; a refusal is shown', async () => {
+    const { actions } = setup([openTrade()]);
+    const field = screen.getByRole('textbox', { name: 'Stop of AUSDT' }) as HTMLInputElement;
+    expect(field.value).toBe('98.00');
+    await userEvent.clear(field);
+    await userEvent.type(field, '99.5{Enter}');
+    expect(actions.moveStop).toHaveBeenCalledWith('trade-1', 99.5);
+    cleanup();
+    setup([openTrade()], { moveStop: vi.fn(async () => Promise.reject(new Error('The stop of a long can only be moved up, from 98'))) });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Stop of AUSDT' }), '1{Enter}');
+    expect(screen.getByRole('alert').textContent).toBe('The stop of a long can only be moved up, from 98');
+  });
+
+  it('the stop field follows a move made elsewhere, sends nothing for the same or no price, and goes with the trade', async () => {
+    const trade = openTrade();
+    const { store, actions } = setup([trade]);
+    const field = () => screen.queryByRole('textbox', { name: 'Stop of AUSDT' }) as HTMLInputElement | null;
+    await userEvent.type(field()!, '{Enter}');
+    await userEvent.clear(field()!);
+    await userEvent.type(field()!, '{Enter}');
+    await userEvent.type(field()!, 'abc{Enter}');
+    expect(actions.moveStop).not.toHaveBeenCalled();
+    act(() => store.setState({ trades: [{ ...trade, stopMoves: [{ t: trade.t, from: 98, to: 99 }] }] }));
+    expect(field()!.value).toBe('99.00');
+    act(() => store.setState({ trades: [{ ...trade, closeAskedAt: 5 }] }));
+    expect(field()).toBeNull();
+  });
+
+  it('says how often the stop was moved, and lists the moves; one that never held is not counted', async () => {
+    const t = Date.now() - 600_000;
+    const stopMoves = [{ t: t + 60_000, from: 98, to: 99 }, { t: t + 120_000, from: 99, to: 101 }];
+    setup([openTrade({ t, stopMoves })]);
+    expect(screen.getByText('stop moved 2x')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Show details of AUSDT' }));
+    expect(screen.getByText(/98\.00 \(2\.00 % away\)/)).toBeTruthy();
+    expect(screen.getByText(/98\.00 → 99\.00$/)).toBeTruthy();
+    expect(screen.getByText(/99\.00 → 101\.00$/)).toBeTruthy();
+    cleanup();
+    setup([doneTrade(1, 1, 0, { t, stopMoves, exit: { ...doneTrade(1, 1, 0).exit!, t: t + 121_000 } })]);
+    expect(screen.getByText('stop moved 1x')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Show details of AUSDT' }));
+    expect(screen.getByText(/99\.00 → 101\.00 · never in force: the trade ended first/)).toBeTruthy();
+    cleanup();
+    setup([openTrade()]);
+    expect(screen.queryByText(/stop moved/)).toBeNull();
   });
 
   it('a trade waiting for data says pending and why, and Stats counts it', async () => {
@@ -140,6 +187,17 @@ describe('Stats', () => {
     expect(cells).toEqual(['30', '15', '100 %', '+0.50 R', '+1.00 %', '+0.75 %', '+1.00 % [+1.00 %, +1.00 %]', '–', '–', '–']);
     expect(real.getByText(/information only/)).toBeTruthy();
     expect(within(splits!).getAllByText('too few to judge')).toHaveLength(1 + 1);
+  });
+
+  it('splits by stop moved or not, as information only', async () => {
+    const at = (i: number) => doneTrade(i, 0, i % 15).t;
+    setup(many(30, 15, () => 1, (i) => (i < 2 ? { stopMoves: [{ t: at(i) - 60_000, from: 98, to: 99 }] } : {})));
+    await stats();
+    const paper = section('Paper trades');
+    expect(paper.getByText('By side, confidence, tag and stop moved: information only')).toBeTruthy();
+    const cells = (name: string) => within(paper.getByRole('rowheader', { name }).closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
+    expect(cells('Stop moved').slice(0, 1)).toEqual(['2']);
+    expect(cells('Stop not moved').slice(0, 1)).toEqual(['28']);
   });
 
   it.each([

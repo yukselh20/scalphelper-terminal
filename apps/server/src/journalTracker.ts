@@ -18,6 +18,7 @@ import {
   type FundingSample,
   type PriceRange,
   type TradeContext,
+  type TradeInput,
   type TradeView,
   type Walk,
 } from '@scalphelper/shared';
@@ -188,8 +189,8 @@ export class JournalTracker {
     const input = validateTradeInput(raw);
     if (!input.ok) return { status: 400, error: input.error };
     const { id, symbol, side, mode, stop, target } = input.value;
-    const again = this.deps.store.get(id);
-    if (again) return { status: 200, trade: again.view };
+    const again = this.savedAs(input.value);
+    if (again) return again;
     if (!this.deps.symbols.has(symbol)) return { status: 400, error: `Unknown symbol: ${symbol.slice(0, 40)}` };
 
     // The entry is this moment, whatever has to be waited for below.
@@ -205,8 +206,8 @@ export class JournalTracker {
     const held = holder();
     // It may have ended while the app was closed, or since the last look at the candles.
     if (held) await this.answerSoon(this.settle(held.view.id));
-    const same = this.deps.store.get(id);
-    if (same) return { status: 200, trade: same.view };
+    const same = this.savedAs(input.value);
+    if (same) return same;
     if (holder()) return { status: 409, error: `A ${mode} trade on this coin is still open. Close it first.` };
 
     const { price: entry, btc: btcEntry } = live;
@@ -229,6 +230,15 @@ export class JournalTracker {
       })
       .catch((err) => this.deps.log(`Journal: ${message(err)}`));
     return { status: 200, trade: record.view };
+  }
+
+  /** The answer when this form was saved before: that trade, or a refusal when the values are not the same any more. */
+  private savedAs(input: TradeInput): JournalAnswer | null {
+    const saved = this.deps.store.get(input.id)?.view;
+    if (!saved) return null;
+    const same = (Object.keys(input) as (keyof TradeInput)[]).every((key) => JSON.stringify(input[key]) === JSON.stringify(saved[key]));
+    if (same) return { status: 200, trade: saved };
+    return { status: 409, error: `This trade was already saved: ${saved.side}, stop ${saved.stop}, target ${saved.target ?? 'none'}. It cannot be changed; close the form.` };
   }
 
   /** Closes at the live price, unless the stop or target was touched before. */

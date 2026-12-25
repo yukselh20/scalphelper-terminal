@@ -183,6 +183,16 @@ describe('logging', () => {
     expect(app.store.trades()).toHaveLength(1);
   });
 
+  it('the same form saved again with other values is refused, never answered as saved', async () => {
+    const { open } = setup();
+    const app = open();
+    await logged(app);
+    expect(await app.tracker.log({ ...INPUT, stop: 97 })).toMatchObject({ status: 409, error: expect.stringContaining('stop 98') });
+    expect(await app.tracker.log({ ...INPUT, note: 'later' })).toMatchObject({ status: 409 });
+    expect(await app.tracker.log(INPUT)).toMatchObject({ status: 200 });
+    expect(app.store.trades()).toMatchObject([{ stop: 98, note: '' }]);
+  });
+
   it('one open trade per coin within real and within paper', async () => {
     const { open } = setup();
     const app = open();

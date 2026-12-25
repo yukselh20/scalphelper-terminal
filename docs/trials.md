@@ -6,7 +6,7 @@ its result and run once. A rerun with any rule changed is a new trial with its o
 | # | Date | Trial | Status |
 |---|---|---|---|
 | 1 | 2026-12-25 | Idea 3 check: short top gainers with long share > 50 %, 24h, in-sample | Dropped: day mean +0.25 %, bar +0.30 % |
-| 2 | 2026-12-25 | Daily time-series trend, top 30 perps (`trend-test`) | Not proven: alpha t 1.09, second half −1.12 % |
+| 2 | 2026-12-25 | Daily time-series trend, top 30 perps (`trend-test`) | Not proven, idea closed: alpha t 1.09, second half −1.12 % |
 
 ## Trial 1: idea 3 check
 

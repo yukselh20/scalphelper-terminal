@@ -8,6 +8,7 @@ import { unzipSingle } from './zip';
 /** Parsed files from the download cache; a key not downloaded (or missing from the bucket) reads as null. */
 export class DataStore implements HistoryLoaders {
   private readonly memo = new Map<string, unknown>();
+  private lastM1: { key: string; bars: KlineCols; loaded: number } | null = null;
 
   constructor(
     private readonly cache: Cache,
@@ -27,6 +28,26 @@ export class DataStore implements HistoryLoaders {
   klines = (s: string, tf: '1h' | '4h', month: string): KlineCols | null => this.read(klineKey(s, tf, month), parseKlines);
   metrics = (s: string, day: string): MetricsCols | null => this.read(metricsKey(s, day), parseMetrics);
   funding = (s: string, month: string): FundingRow[] => this.read(fundingKey(s, month), parseFunding) ?? [];
+
+  /**
+   * The 1m bars of `months` as one series, up to the first month missing; `loaded` = how many that
+   * is. The last answer is kept, so signals taken coin by coin in time order share one set of
+   * arrays: a copy per signal (2.5 MB a month) kept the garbage collector busy for hours. Read only.
+   */
+  m1Months(s: string, months: string[]): { bars: KlineCols; loaded: number } {
+    const key = `${s} ${months.join(' ')}`;
+    if (this.lastM1?.key !== key) {
+      const parts: KlineCols[] = [];
+      for (const m of months) {
+        const k = this.m1(s, m);
+        if (!k) break;
+        parts.push(k);
+      }
+      this.lastM1 = { key, bars: concatCols(parts), loaded: parts.length };
+    }
+    const { bars, loaded } = this.lastM1;
+    return { bars, loaded };
+  }
 }
 
 /** Several months of bars as one series. */

@@ -14,7 +14,7 @@ import { outcomes, type Costs, type Outcome } from './outcomes';
 import type { KlineCols } from './parse';
 import { replay, type SignalRow } from './replay';
 import { renderReport, signalsCsvLines, type Coverage, type ReportInput } from './report';
-import { concatCols, DataStore } from './store';
+import { DataStore } from './store';
 import { buildUniverse, type UniverseSymbol } from './universe';
 import { DEFAULT_GRID, variantsFor, type GridSpec } from './variants';
 
@@ -361,14 +361,8 @@ class Pipeline {
       if (!s) continue;
       const months = this.outcomeMonths(s, row.checkMs);
       // 1m months up to the first one missing: a window reaching past them is incomplete.
-      const loaded: KlineCols[] = [];
-      for (const m of months) {
-        const k = this.store.m1(s.binance, m);
-        if (!k) break;
-        loaded.push(k);
-      }
-      const m1 = concatCols(loaded);
-      const m1EndMs = loaded.length ? monthEndMs(months[loaded.length - 1]!) : monthStartMs(months[0] ?? meta.to);
+      const { bars: m1, loaded } = this.store.m1Months(s.binance, months);
+      const m1EndMs = loaded ? monthEndMs(months[loaded - 1]!) : monthStartMs(months[0] ?? meta.to);
       const funding = months.flatMap((m) => this.store.funding(s.binance, m));
       const out = outcomes(row.side, row.checkMs, m1, funding, meta.costs, { symbolLastMs: symbolLastMs(s), dataEndMs, m1EndMs });
       if (!out) noEntry++;

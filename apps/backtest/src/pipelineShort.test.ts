@@ -2,7 +2,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Cache } from './cache';
+import { monthOf } from './keys';
+import { outcomes } from './outcomes';
 import { runCommand } from './pipeline';
+import { concatCols, DataStore } from './store';
 import { fakeBinance } from './testBucket';
 
 // The Short side end to end. Its own file, so it runs beside the (equally slow) Long one.
@@ -44,6 +48,22 @@ describe('runCommand, short', () => {
       paid += settled;
     }
     expect(paid).toBeGreaterThan(0);
+
+    // Every row's prices are those of 1m arrays built for that signal alone (the report reuses them
+    // between signals), windows running from January into February included.
+    const store = new DataStore(new Cache(deps.root));
+    const far = Date.UTC(2100, 0, 1);
+    const crossing = new Set<string>();
+    const utc = (s: string) => Date.parse(`${s.replace(' ', 'T')}Z`);
+    for (const r of rows) {
+      const t = utc(r.check_time!);
+      const symbol = r.symbol!.replace('_PERP', '');
+      const months = [...new Set([monthOf(t), monthOf(t + 25 * 3_600_000)])];
+      if (months.length === 2) crossing.add(r.horizon!);
+      const alone = outcomes('short', t, concatCols(months.map((m) => store.m1(symbol, m))), [], { feePct: 0.05, slipPct: 0.02 }, { symbolLastMs: far, dataEndMs: far })!.find((o) => o.horizon === r.horizon)!;
+      expect([r.entry, r.exit, r.held_min, r.gross_pct, r.mfe_pct, r.mae_pct]).toEqual([alone.entry, alone.exit, alone.heldMin, alone.grossPct, alone.mfePct, alone.maePct].map(String));
+    }
+    expect(crossing).toEqual(new Set(['1h', '4h', '24h']));
     const signals = readFileSync(join(dir, 'signals.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { row: { conditions: { label: string }[] } });
     expect(signals[0]!.row.conditions.map((c) => c.label)).toEqual(['Top loser', 'Volume', 'Daily red', 'Longs majority', 'Divergence 4h']);
   }, 180_000);

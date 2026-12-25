@@ -690,6 +690,24 @@ describe('void', () => {
     expect(await app2.tracker.voidTrade(second.id, 'x')).toMatchObject({ status: 409, error: expect.stringContaining('stop was already touched') });
   });
 
+  it('two clicks at once save one void', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    await seconds(m, app, 5);
+    const saved: string[] = [];
+    const append = app.store.append.bind(app.store);
+    app.store.append = (event) => {
+      saved.push(event.type);
+      append(event);
+    };
+    const answers = await Promise.all([app.tracker.voidTrade(trade.id, 'a'), app.tracker.voidTrade(trade.id, 'b')]);
+    expect(answers.map((a) => a.status)).toEqual([200, 200]);
+    await minutes(m, app, 2);
+    expect(saved.filter((type) => type === 'void')).toHaveLength(1);
+    expect(app.store.trades()[0]!.void).toMatchObject({ reason: 'a' });
+  });
+
   it('refused while the candles cannot be read', async () => {
     const { m, open } = setup();
     const app = open();

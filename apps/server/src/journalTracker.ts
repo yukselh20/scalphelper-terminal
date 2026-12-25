@@ -280,6 +280,8 @@ export class JournalTracker {
     if (ended()) return ended()!;
     this.tick();
     const checked = await this.answerSoon(this.settle(id));
+    // A second click while the first one was checked.
+    if (record.view.void) return { status: 200, trade: record.view };
     if (ended()) return ended()!;
     const track = this.tracks.get(id);
     if (!checked || !track || track.walk.nextMs < minuteOf(t)) return { status: 503, error: 'The stop could not be checked against the candles. Try again.' };

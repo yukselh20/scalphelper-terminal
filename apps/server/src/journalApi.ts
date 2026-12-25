@@ -6,6 +6,8 @@ import type { JournalAnswer, JournalTracker } from './journalTracker';
 export interface JournalDeps {
   store: Pick<JournalStore, 'trades' | 'rev' | 'notices' | 'onChange'>;
   tracker: Pick<JournalTracker, 'log' | 'close' | 'voidTrade'>;
+  /** Binance's time, which stamps every trade. */
+  now(): number | null;
 }
 
 /** Largest body: a trade with its note and tags is far below. */
@@ -25,7 +27,7 @@ export function journalRoutes(app: FastifyInstance, journal: JournalDeps, isJson
   const answer = (reply: FastifyReply, result: JournalAnswer) => (result.status === 200 ? result.trade : reply.code(result.status).send({ error: result.error }));
   const idOf = (request: FastifyRequest) => (request.params as { id: string }).id;
 
-  app.get('/api/v1/journal', async (): Promise<JournalReply> => ({ rev: journal.store.rev(), trades: journal.store.trades(), notices: journal.store.notices() }));
+  app.get('/api/v1/journal', async (): Promise<JournalReply> => ({ rev: journal.store.rev(), now: journal.now(), trades: journal.store.trades(), notices: journal.store.notices() }));
   app.post('/api/v1/journal', route, async (request, reply) => answer(reply, await journal.tracker.log(request.body)));
   app.post('/api/v1/journal/:id/close', route, async (request, reply) => answer(reply, await journal.tracker.close(idOf(request))));
   app.post('/api/v1/journal/:id/void', route, async (request, reply) =>

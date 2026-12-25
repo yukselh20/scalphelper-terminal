@@ -62,11 +62,10 @@ function setup() {
     const tracker = new JournalTracker({
       store,
       context: {
-        moment: () => ({ fast: FAST, row: null, symbol: null, rank: null, depth: null }),
+        moment: () => ({ fast: FAST, row: null, symbol: null, rank: null, depth: null, fundingHist: [] }),
         capture: async (_id, at) => contextWithout(FAST, 'test', at),
       },
       price: (id) => (id === BTC ? m.btc : m.price),
-      tickerAgeMs: () => m.age,
       symbols: { has: (id) => id === COIN || id === 'BUSDT_PERP' ? m.listed : id === BTC },
       klines: async (id, query) => {
         m.klineCalls.push({ id, query });
@@ -82,7 +81,8 @@ function setup() {
         return m.rates.filter((r) => r.t >= from && r.t <= to && r.t <= m.now);
       },
       log: (x) => logs.push(x),
-      now: () => m.now,
+      // Binance's time; none without a fresh price frame.
+      now: () => (m.age > 10_000 ? null : m.now),
     });
     return { store, tracker };
   };
@@ -136,6 +136,18 @@ describe('logging', () => {
     expect(await app.tracker.log({ ...INPUT, stop: 99.8 })).toMatchObject({ status: 400, error: expect.stringContaining('0.3 %') });
     expect(await app.tracker.log({ ...INPUT, symbol: 'NOPE' })).toMatchObject({ status: 400 });
     expect(app.store.trades()).toEqual([]);
+  });
+
+  it('without the time from Binance nothing is stamped: no log, no close, no void', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    m.age = 11_000;
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0002', symbol: 'BUSDT_PERP' })).toMatchObject({ status: 503 });
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 503 });
+    expect(await app.tracker.voidTrade(trade.id, 'x')).toMatchObject({ status: 503 });
+    expect(app.store.trades()).toHaveLength(1);
+    expect(trade).toMatchObject({ closeAskedAt: null, void: null });
   });
 
   it('a repeated save is one trade', async () => {

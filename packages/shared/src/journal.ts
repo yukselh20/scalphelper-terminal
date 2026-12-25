@@ -52,7 +52,7 @@ export interface TradeInput {
   alertSeq?: number;
 }
 
-/** Locked on save. `t` unix ms. */
+/** Locked on save. `t` unix ms, Binance's time as every stamp here. */
 export interface Trade extends TradeInput {
   t: number;
   entry: number;
@@ -132,6 +132,8 @@ export interface TradeView extends Trade {
 
 export interface JournalReply {
   rev: number;
+  /** Binance's time at the answer; null when not known. */
+  now: number | null;
   trades: TradeView[];
   notices: string[];
 }

@@ -21,7 +21,7 @@ afterEach(() => {
 const openTrade = (patch: Partial<TradeView> = {}) => doneTrade(1, 0, 0, { t: Date.now() - 60_000, exit: null, result: null, ...patch });
 
 function setup(trades: TradeView[], patch: Partial<JournalActions> = {}) {
-  const store = createJournalStore(async () => ({ rev: 1, trades, notices: [] }));
+  const store = createJournalStore(async () => ({ rev: 1, now: null, trades, notices: [] }));
   store.setState({ trades, loaded: true });
   const actions: JournalActions = { close: vi.fn(async () => {}), voidTrade: vi.fn(async () => {}), open: vi.fn(), logTrade: vi.fn(), ...patch };
   render(<JournalPanel store={store} actions={actions} />);
@@ -50,6 +50,15 @@ describe('Trades', () => {
     setup([openTrade({ t: Date.now() - 5 * 60_000 - 1000 })]);
     expect(screen.queryByRole('button', { name: 'Void' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close AUSDT' })).toBeTruthy();
+  });
+
+  it("the 5 minutes run on Binance's time, not the PC's", () => {
+    const hour = 3_600_000;
+    // The PC is an hour ahead: the trade is one minute old, not 61.
+    const { store } = setup([openTrade({ t: Date.now() - hour - 60_000 })]);
+    expect(screen.queryByRole('button', { name: 'Void' })).toBeNull();
+    act(() => store.setState({ clockOffset: -hour }));
+    expect(screen.getByRole('button', { name: 'Void' })).toBeTruthy();
   });
 
   it('a closed or void trade offers neither; void trades stay in the list', () => {

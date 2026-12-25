@@ -192,13 +192,14 @@ const journalContext = new JournalContext({
   depthSnapshot: (id, wanted) => budgetedGet<DepthSnapshot>(rest, budget, 'alerts', '/fapi/v1/depth', { symbol: toBinanceSymbol(id), limit: 1000 }, { wanted }),
   bandPct: config.depthBandPct,
   oiWindowMin: config.oiWindowMs / 60_000,
+  now: () => stream.binanceNow(),
 });
 depth.onReading((id, reading) => journalContext.noteDepth(id, reading));
 const journalTracker = new JournalTracker({
   store: journal,
   context: journalContext,
   price: (id) => store.price(id),
-  tickerAgeMs: () => stream.tickerAgeMs(),
+  now: () => stream.binanceNow(),
   symbols,
   klines: (id, query) => candles.klines(id, query),
   fundingRates: (id, from, to) => candles.fundingRates(id, from, to),
@@ -223,7 +224,7 @@ const app = buildApp({
   spot,
   fundamentals,
   alerts: { store: alertStore, history: alertHistory, status: () => alertStatus(), ctx: alertCtx },
-  journal: { store: journal, tracker: journalTracker },
+  journal: { store: journal, tracker: journalTracker, now: () => stream.binanceNow() },
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,

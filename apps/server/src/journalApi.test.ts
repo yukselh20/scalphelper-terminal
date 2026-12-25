@@ -29,6 +29,7 @@ function setup() {
     alerts: { store: { onChange() {}, ackSeq: () => 0 }, history: { missed: () => [] } },
     journal: {
       store: { trades: () => [{ id: 'trade-0001' }], rev: () => 3, notices: () => ['note'], onChange: (cb: (rev: number) => void) => (state.changed = cb) },
+      now: () => 1234,
       tracker: { log: call('log'), close: call('close'), voidTrade: call('void') },
     },
     flushMs: 0,
@@ -45,7 +46,7 @@ function setup() {
 describe('journal API', () => {
   it('reads the trades with the revision and notices', async () => {
     const { send } = setup();
-    expect((await send('GET', '/api/v1/journal')).json()).toEqual({ rev: 3, trades: [{ id: 'trade-0001' }], notices: ['note'] });
+    expect((await send('GET', '/api/v1/journal')).json()).toEqual({ rev: 3, now: 1234, trades: [{ id: 'trade-0001' }], notices: ['note'] });
   });
 
   it('logs, closes and voids', async () => {

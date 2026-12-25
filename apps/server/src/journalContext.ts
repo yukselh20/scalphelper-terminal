@@ -9,6 +9,7 @@ import {
   type ContextReading,
   type DepthReading,
   type FastContext,
+  type FundingSample,
   type MarketFilter,
   type Need,
   type SymbolInfo,
@@ -46,7 +47,10 @@ interface Deps extends CheckSources {
   depthSnapshot(id: string, wanted: () => boolean): Promise<DepthSnapshot>;
   bandPct: number;
   oiWindowMin: number;
-  now?(): number;
+  /** Binance's time; null when it is not known. */
+  now(): number | null;
+  /** A clock that only runs forward, for ages. */
+  monotonic?(): number;
   setTimer?(fn: () => void, ms: number): unknown;
   clearTimer?(timer: unknown): void;
 }
@@ -58,6 +62,8 @@ export interface EntryMoment {
   symbol: SymbolInfo | null;
   rank: CheckData['rank'];
   depth: DepthReading | null;
+  /** A copy: what is sampled later is not part of the entry. */
+  fundingHist: FundingSample[];
 }
 
 const NA = (reason: string): ContextReading => ({ lean: 'na', text: `n/a · ${reason}` });
@@ -82,20 +88,20 @@ export function longShortReading(data: Pick<CheckData, 'ratios' | 'reasons'>): {
 
 /** What the market looked like when a trade was logged. */
 export class JournalContext {
-  private readonly now: () => number;
+  private readonly monotonic: () => number;
   private readonly setTimer: NonNullable<Deps['setTimer']>;
   private readonly clearTimer: NonNullable<Deps['clearTimer']>;
-  private readonly depth = new Map<string, DepthReading>();
+  private readonly depth = new Map<string, { reading: DepthReading; at: number }>();
 
   constructor(private readonly deps: Deps) {
-    this.now = deps.now ?? Date.now;
+    this.monotonic = deps.monotonic ?? (() => performance.now());
     this.setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = deps.clearTimer ?? ((timer) => clearTimeout(timer as NodeJS.Timeout));
   }
 
   /** Every order book reading of the Market Overview's coins. */
   noteDepth(id: string, reading: DepthReading): void {
-    this.depth.set(id, reading);
+    this.depth.set(id, { reading, at: this.monotonic() });
   }
 
   /** The readings in memory now. No request. */
@@ -109,12 +115,13 @@ export class JournalContext {
     const filter = this.deps.workspace.get().settings.marketFilter;
     const shown = this.rank(id, rows, symbols, filter);
     const held = this.depth.get(id);
-    const depth = held && this.now() - held.t <= DEPTH_FRESH_MS ? held : null;
+    const depth = held && this.monotonic() - held.at <= DEPTH_FRESH_MS ? held.reading : null;
     return {
       row,
       symbol,
       rank: shown ? { ...shown, market: filter } : null,
       depth,
+      fundingHist: [...this.deps.funding.samples(id)],
       fast: {
         fundingPct: row?.fundingRate ?? null,
         fundingHours: symbol?.fundingIntervalHours ?? null,
@@ -154,7 +161,7 @@ export class JournalContext {
         if (!reading) bookWhy = 'no reading';
         else {
           book = { bidPct: reading.bidPct, bandPct: reading.bandPct, source: 'single snapshot' };
-          data.depth = { t: this.now(), bidPct: reading.bidPct, avgBidPct: reading.bidPct, bandPct: reading.bandPct };
+          data.depth = { t: atMs, bidPct: reading.bidPct, avgBidPct: reading.bidPct, bandPct: reading.bandPct };
         }
       } catch {
         bookWhy = 'no data';
@@ -162,7 +169,7 @@ export class JournalContext {
     };
     let timer: unknown;
     const limit = new Promise<void>((resolve) => {
-      timer = this.setTimer(resolve, Math.max(0, atMs + SEAL_AFTER_MS - this.now()));
+      timer = this.setTimer(resolve, Math.max(0, atMs + SEAL_AFTER_MS - (this.deps.now() ?? atMs)));
     });
     await Promise.race([Promise.all([loadCheckData(this.deps, id, [...needs.values()], data, wanted), loadCheckData(this.deps, BTC_ID, BARS, btc, wanted), readBook()]), limit]);
     this.clearTimer(timer);
@@ -173,12 +180,12 @@ export class JournalContext {
       for (const tf of Object.keys(held.candles) as TimeframeId[]) held.candles[tf] = held.candles[tf]!.filter((c) => c.t * 1000 <= atMs);
       for (const tf of Object.keys(held.oi) as TimeframeId[]) held.oi[tf] = held.oi[tf]!.filter((p) => p.t * 1000 <= atMs);
       for (const key of Object.keys(held.ratios)) held.ratios[key] = held.ratios[key]!.filter((p) => p.t <= atMs);
-      held.fundingHist = held.fundingHist?.filter((p) => p.t <= atMs) ?? null;
       for (const need of list) {
         const absent = need.kind === 'candles' ? !held.candles[need.tf] : need.kind === 'oi' ? !held.oi[need.tf] : need.kind === 'ratio' ? !held.ratios[`${need.ratio}:${need.period}`] : false;
         if (absent) held.reasons[needKey(need)] ??= late;
       }
     };
+    if (data.fundingHist) data.fundingHist = moment.fundingHist;
     seal(data, needs.values());
     seal(btc, BARS);
 
@@ -202,7 +209,7 @@ export class JournalContext {
       btcTrend1d: read(btc, 'trend', '1d'),
       checklist: { lean: evaluated.lean, rows: evaluated.rows.map((r) => ({ label: r.label, lean: r.result.lean, text: r.result.text })) },
       missing: { ...('na' in longShort ? { 'long/short': longShort.na } : {}), ...(book ? {} : { 'order book': bookWhy || late }) },
-      sealedAt: this.now(),
+      sealedAt: this.deps.now() ?? atMs + SEAL_AFTER_MS,
     };
   }
 

@@ -2,7 +2,7 @@ import type { JournalReply } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
 import { createJournalStore } from './journalStore';
 
-const reply = (rev: number): JournalReply => ({ rev, trades: [], notices: [`rev ${rev}`] });
+const reply = (rev: number): JournalReply => ({ rev, now: null, trades: [], notices: [`rev ${rev}`] });
 
 describe('journal store', () => {
   it('several changes during a read lead to one more read', async () => {

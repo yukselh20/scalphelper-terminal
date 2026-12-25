@@ -32,7 +32,7 @@ type Asking = { kind: 'close' | 'void'; trade: TradeView };
 
 /** The trade journal: what was logged and what it made. It never places an order. */
 export function JournalPanel({ store, actions }: { store: StoreApi<JournalState>; actions: JournalActions }) {
-  const { trades, notices, loaded, problem } = useStore(store);
+  const { trades, notices, loaded, problem, clockOffset } = useStore(store);
   const [tab, setTab] = useState<'trades' | 'stats'>('trades');
   return (
     <div className="journal-panel">
@@ -52,13 +52,13 @@ export function JournalPanel({ store, actions }: { store: StoreApi<JournalState>
           {text}
         </p>
       ))}
-      {tab === 'trades' ? <Trades trades={trades} loaded={loaded} actions={actions} /> : <Stats trades={trades} />}
+      {tab === 'trades' ? <Trades trades={trades} clockOffset={clockOffset} loaded={loaded} actions={actions} /> : <Stats trades={trades} />}
     </div>
   );
 }
 
-function Trades({ trades, loaded, actions }: { trades: TradeView[]; loaded: boolean; actions: JournalActions }) {
-  const now = useNow(1000);
+function Trades({ trades, clockOffset, loaded, actions }: { trades: TradeView[]; clockOffset: number; loaded: boolean; actions: JournalActions }) {
+  const now = useNow(1000) + clockOffset;
   const [shown, setShown] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -22,7 +22,6 @@ import {
   type TradeView,
   type Walk,
 } from '@scalphelper/shared';
-import { STALE_MS } from './alertEngine';
 import { BTC_ID, contextWithout, type JournalContext } from './journalContext';
 import type { CloseAsk, JournalEvent, JournalRecord, JournalStore } from './journalStore';
 
@@ -52,14 +51,14 @@ interface Deps {
   context: Pick<JournalContext, 'moment' | 'capture'>;
   /** The live last price. */
   price(id: string): number | null;
-  tickerAgeMs(): number;
   symbols: { has(id: string): boolean };
   /** 1m candles, alerts lane. */
   klines(id: string, query: KlineQuery): Promise<Candle[]>;
   /** Settled funding in [startTime, endTime], percent, alerts lane. */
   fundingRates(id: string, startTime: number, endTime: number): Promise<FundingSample[]>;
   log(message: string): void;
-  now?(): number;
+  /** Binance's time, never the PC's; null when no price came in lately. */
+  now(): number | null;
 }
 
 export type JournalAnswer = { status: 200; trade: TradeView } | { status: 400 | 404 | 409 | 500 | 503; error: string };
@@ -84,6 +83,7 @@ interface Track {
   problem: string | null;
 }
 
+const NO_TIME = { status: 503, error: "Binance's time is not known right now. Try again in a moment." } as const;
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -93,13 +93,17 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  * from outside the trade. It never sends an order.
  */
 export class JournalTracker {
-  private readonly now: () => number;
   private readonly tracks = new Map<string, Track>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private checkedMinute = 0;
 
-  constructor(private readonly deps: Deps) {
-    this.now = deps.now ?? Date.now;
+  constructor(private readonly deps: Deps) {}
+
+  /** Binance's time. Work that needs it stops here while it is unknown, and is retried. */
+  private now(): number {
+    const now = this.deps.now();
+    if (now === null) throw new Error("Binance's time is not known right now");
+    return now;
   }
 
   /** Takes up the unfinished trades of the last run, then watches once a second. */
@@ -108,8 +112,8 @@ export class JournalTracker {
     void this.check();
     this.timer = setInterval(() => {
       this.tick();
-      const now = this.now();
-      if (minuteOf(now) !== this.checkedMinute && now - minuteOf(now) >= CHECK_AT_MS) void this.check();
+      const now = this.deps.now();
+      if (now !== null && minuteOf(now) !== this.checkedMinute && now - minuteOf(now) >= CHECK_AT_MS) void this.check();
     }, TICK_MS);
   }
 
@@ -131,12 +135,13 @@ export class JournalTracker {
 
   /** One look at the live prices of the trades still running. */
   tick(): void {
-    const now = this.now();
-    const fresh = this.deps.tickerAgeMs() <= STALE_MS;
+    const now = this.deps.now();
+    // No fresh price either.
+    if (now === null) return;
     for (const [id, track] of this.tracks) {
       const record = this.deps.store.get(id)!;
       if (record.view.exit || record.closeAsk) continue;
-      const price = fresh ? this.deps.price(record.view.symbol) : null;
+      const price = this.deps.price(record.view.symbol);
       const minute = minuteOf(now);
       const held = track.ticks;
       if (held && held.minute !== minute) {
@@ -157,7 +162,9 @@ export class JournalTracker {
 
   /** Everything that is due for every unfinished trade. A failure is retried a minute later. */
   async check(): Promise<void> {
-    this.checkedMinute = minuteOf(this.now());
+    const started = this.deps.now();
+    if (started === null) return;
+    this.checkedMinute = minuteOf(started);
     await Promise.all(
       [...this.tracks.keys()].map(async (id) => {
         const track = this.tracks.get(id)!;
@@ -182,9 +189,9 @@ export class JournalTracker {
     if (!this.deps.symbols.has(symbol)) return { status: 400, error: `Unknown symbol: ${symbol.slice(0, 40)}` };
 
     // The entry is this moment, whatever has to be waited for below.
-    const t = this.now();
     const live = this.live(symbol);
     if ('error' in live) return live;
+    const { t } = live;
     const refused = checkStop(side, live.price, stop, target);
     if (refused) return { status: 400, error: refused };
     const moment = this.deps.context.moment(symbol);
@@ -209,7 +216,7 @@ export class JournalTracker {
     track.capturing = true;
     void this.deps.context
       .capture(symbol, t, moment)
-      .catch((err) => contextWithout(moment.fast, message(err), this.now()))
+      .catch((err) => contextWithout(moment.fast, message(err), this.deps.now() ?? t))
       .then((context) => {
         track.context = context;
         track.capturing = false;
@@ -226,11 +233,11 @@ export class JournalTracker {
     const { view } = record;
     if (view.void) return { status: 409, error: 'This trade is void' };
     if (view.exit) return { status: 409, error: `This trade is already closed (${view.exit.kind})` };
-    if (!record.closeAsk && this.now() < view.t + JOURNAL.holdMs) {
-      const live = this.live(view.symbol);
-      if ('error' in live) return live;
+    const live = this.live(view.symbol);
+    if (!record.closeAsk && 'error' in live) return live;
+    if (!record.closeAsk && !('error' in live) && live.t < view.t + JOURNAL.holdMs) {
       this.tick();
-      const t = this.now();
+      const { t } = live;
       const ticks = this.tracks.get(id)?.ticks;
       const seen = ticks && ticks.minute === minuteOf(t) ? ticks : { hi: live.price, lo: live.price, complete: false };
       const ask: CloseAsk = { t, price: live.price, btc: live.btc, range: { hi: Math.max(seen.hi, live.price), lo: Math.min(seen.lo, live.price), complete: seen.complete } };
@@ -249,7 +256,8 @@ export class JournalTracker {
     if (!record) return { status: 404, error: 'No such trade' };
     const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
     if (reason === '' || reason.length > JOURNAL.noteLength) return { status: 400, error: `Say why it is void, in at most ${JOURNAL.noteLength} characters` };
-    const t = this.now();
+    const t = this.deps.now();
+    if (t === null) return NO_TIME;
     if (record.view.void) return { status: 409, error: 'This trade is already void' };
     if (t - record.view.t > JOURNAL.voidWindowMs) return { status: 409, error: 'A trade can be voided only in the first 5 minutes. Close it instead.' };
     const ended = (): JournalAnswer | null =>
@@ -275,12 +283,13 @@ export class JournalTracker {
     return { status: 200, trade: record.view };
   }
 
-  /** The live price of the coin and of BTC, or why there is none. */
-  private live(symbol: string): { price: number; btc: number } | { status: 503; error: string } {
+  /** The live price of the coin and of BTC with Binance's time, or why there is none. */
+  private live(symbol: string): { t: number; price: number; btc: number } | { status: 503; error: string } {
     const price = this.deps.price(symbol);
     const btc = this.deps.price(BTC_ID);
-    if (this.deps.tickerAgeMs() > STALE_MS || price === null || btc === null || !(price > 0) || !(btc > 0)) return { status: 503, error: 'No live price from Binance right now. Try again in a moment.' };
-    return { price, btc };
+    const t = this.deps.now();
+    if (t === null || price === null || btc === null || !(price > 0) || !(btc > 0)) return { status: 503, error: 'No live price from Binance right now. Try again in a moment.' };
+    return { t, price, btc };
   }
 
   private finished({ view }: JournalRecord): boolean {

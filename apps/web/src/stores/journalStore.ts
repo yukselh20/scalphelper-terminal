@@ -6,6 +6,8 @@ export interface JournalState {
   /** Newest first. */
   trades: TradeView[];
   notices: string[];
+  /** Binance's time minus this PC's clock, ms. */
+  clockOffset: number;
   loaded: boolean;
   /** Why the last read failed; null after a good one. */
   problem: string | null;
@@ -21,8 +23,8 @@ export function createJournalStore(read: () => Promise<JournalReply>): StoreApi<
       do {
         again = false;
         try {
-          const { trades, notices } = await read();
-          set({ trades, notices, loaded: true, problem: null });
+          const { trades, notices, now } = await read();
+          set({ trades, notices, loaded: true, problem: null, ...(now === null ? {} : { clockOffset: now - Date.now() }) });
         } catch (err) {
           set({ problem: err instanceof Error ? err.message : String(err) });
         }
@@ -32,6 +34,7 @@ export function createJournalStore(read: () => Promise<JournalReply>): StoreApi<
     return {
       trades: [],
       notices: [],
+      clockOffset: 0,
       loaded: false,
       problem: null,
       refresh: () => {

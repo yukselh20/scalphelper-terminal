@@ -1,4 +1,4 @@
-import { defaultWorkspaceFile, type Candle, type RatioPoint, type SymbolInfo, type TimeframeId, type WatchRow } from '@scalphelper/shared';
+import { defaultWorkspaceFile, type Candle, type FundingSample, type RatioPoint, type SymbolInfo, type TimeframeId, type WatchRow } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
 import type { Lane } from './budget';
 import { contextWithout, JournalContext, longShortReading } from './journalContext';
@@ -34,6 +34,7 @@ function setup() {
     r1: hourly(Array.from({ length: 100 }, (_, i) => 0.5 + i / 500)),
     extra: [] as Candle[],
     btcUp: true,
+    samples: [] as FundingSample[],
   };
   const file = defaultWorkspaceFile(() => 'x');
   const timed = <T,>(data: T) => ({ data, cache: 'miss' as const, upstreamMs: 0 });
@@ -41,7 +42,7 @@ function setup() {
     store: { snapshot: () => [row(BTC, 9e9), row(COIN, 5e7), row('BUSDT_PERP', 6e7), row('GOLD_PERP', 8e9)] },
     symbols: { all: () => [sym(BTC), sym(COIN), sym('BUSDT_PERP'), sym('GOLD_PERP', 'tradfi')] },
     workspace: { get: () => file },
-    funding: { samples: () => [] },
+    funding: { samples: () => state.samples },
     ratios: {
       series: async (_id, kind, period, lane) => {
         lanes.push(lane);
@@ -69,6 +70,7 @@ function setup() {
     bandPct: 1,
     oiWindowMin: 15,
     now: () => state.now,
+    monotonic: () => state.now,
     setTimer: (fn) => {
       timer = fn;
       return 1;
@@ -90,8 +92,10 @@ describe('JournalContext', () => {
   });
 
   it('an order book reading older than 5 s is not used', () => {
-    const { context } = setup();
-    context.noteDepth(COIN, { t: AT - 6000, bidPct: 50, avgBidPct: 62, bandPct: 1 });
+    const { context, state } = setup();
+    // Its own time stamp is the PC's and says nothing; what counts is when it came in.
+    context.noteDepth(COIN, { t: AT + 9e6, bidPct: 50, avgBidPct: 62, bandPct: 1 });
+    state.now += 6000;
     expect(context.moment(COIN).fast.book).toBeNull();
   });
 
@@ -128,6 +132,14 @@ describe('JournalContext', () => {
     const got = await context.capture(COIN, AT, context.moment(COIN));
     expect(got.longShort!.longPct).toBeCloseTo(60);
     expect(got.checklist!.rows.find((r) => r.label === 'Trend 4h')!.lean).toBe('long');
+  });
+
+  it('funding samples are the ones in memory at the entry, whatever clock stamped them', () => {
+    const { context, state } = setup();
+    state.samples = [{ t: AT + 7_200_000, rate: 0.01 }];
+    const moment = context.moment(COIN);
+    state.samples = [...state.samples, { t: AT + 7_260_000, rate: 0.5 }];
+    expect(moment.fundingHist).toEqual([{ t: AT + 7_200_000, rate: 0.01 }]);
   });
 
   it('is sealed after 60 s with what there is', async () => {

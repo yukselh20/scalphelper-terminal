@@ -130,8 +130,46 @@ describe('JournalStore', () => {
     expect(store.rev()).toBe(1);
     fail = false;
     store.append(open('trade-3'));
-    expect(readFileSync(main, 'utf8').split('\n')).toHaveLength(4);
+    // The half line is gone too.
+    expect(readFileSync(main, 'utf8').split('\n')).toHaveLength(3);
     expect(make().trades().map((t) => t.id).sort()).toEqual(['trade-1', 'trade-3']);
+  });
+
+  it('a save refused because the flush failed is gone from the file, also after a restart', () => {
+    const { make, main } = setup();
+    let fail = false;
+    const fs: JournalFs = {
+      ...realFs,
+      fsyncSync: (fd: number) => {
+        if (!fail) return realFs.fsyncSync(fd);
+        fail = false;
+        throw new Error('EIO');
+      },
+    };
+    const store = make(fs);
+    store.append(open('trade-1'));
+    const before = readFileSync(main, 'utf8');
+    fail = true;
+    expect(() => store.append(open('trade-2'))).toThrow(/could not be saved: EIO/);
+    expect(readFileSync(main, 'utf8')).toBe(before);
+    expect(make().trades().map((t) => t.id)).toEqual(['trade-1']);
+  });
+
+  it('a refused line that cannot be taken back stops the journal and says so', () => {
+    const { make } = setup();
+    const fs: JournalFs = {
+      ...realFs,
+      fsyncSync: () => {
+        throw new Error('EIO');
+      },
+      truncateSync: () => {
+        throw new Error('EBUSY');
+      },
+    };
+    const store = make(fs);
+    expect(() => store.append(open('trade-1'))).toThrow();
+    expect(store.notices()).toEqual([expect.stringContaining('may still be in journal.jsonl')]);
+    expect(() => store.append(open('trade-2'))).toThrow(/may still be/);
   });
 
   it('a failed backup write keeps the trade and gives a notice; the next start fills the gap', () => {

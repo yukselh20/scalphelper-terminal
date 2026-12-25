@@ -7,7 +7,7 @@ const FILE = 'journal.jsonl';
 const BACKUP = 'journal.bak.jsonl';
 const BAD = 'journal.bad.jsonl';
 
-export type JournalFs = SafeFs & Pick<typeof nodeFs, 'appendFileSync'>;
+export type JournalFs = SafeFs & Pick<typeof nodeFs, 'appendFileSync' | 'truncateSync' | 'statSync'>;
 
 /** A manual close as asked: price, BTC and the prices seen in its minute, before it is checked. */
 export interface CloseAsk {
@@ -217,16 +217,32 @@ export class JournalStore {
 
   private write(name: typeof FILE | typeof BACKUP, text: string): void {
     this.fs.mkdirSync(this.opts.dir, { recursive: true });
-    const fd = this.fs.openSync(join(this.opts.dir, name), 'a');
-    const start = this.torn[name] ? '\n' : '';
-    this.torn[name] = true;
+    const path = join(this.opts.dir, name);
+    const size = this.fs.existsSync(path) ? this.fs.statSync(path).size : 0;
+    const fd = this.fs.openSync(path, 'a');
     try {
-      this.fs.writeFileSync(fd, `${start}${text}\n`);
-      this.fs.fsyncSync(fd);
-    } finally {
-      this.fs.closeSync(fd);
+      try {
+        this.fs.writeFileSync(fd, `${this.torn[name] ? '\n' : ''}${text}\n`);
+        this.fs.fsyncSync(fd);
+      } finally {
+        this.fs.closeSync(fd);
+      }
+    } catch (err) {
+      this.takeBack(name, path, size);
+      throw err;
     }
     this.torn[name] = false;
+  }
+
+  /** What was refused must not be there after a restart: the file is cut back to what it was. */
+  private takeBack(name: typeof FILE | typeof BACKUP, path: string, size: number): void {
+    try {
+      this.fs.truncateSync(path, size);
+    } catch (err) {
+      this.torn[name] = true;
+      if (name === BACKUP) return;
+      this.blocked = `A trade or change that was refused may still be in ${FILE} (${(err as Error).message}). Nothing more can be saved until the app is restarted.`;
+    }
   }
 
   private apply(event: JournalEvent): void {

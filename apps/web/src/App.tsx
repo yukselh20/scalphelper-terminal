@@ -22,6 +22,8 @@ import { buildView, hasOverviewPanel, listWindow } from './lib/view';
 import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
 import { alertsStore } from './stores/alertsStore';
+import { journalStore } from './stores/journalStore';
+import { JournalPanel } from './components/JournalPanel';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
 import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
@@ -93,6 +95,9 @@ function handleMessage(message: ServerMsg): void {
       break;
     case 'alertRules':
       alertsStore.getState().onRules(message.rev).catch(() => {});
+      break;
+    case 'journal':
+      void journalStore.getState().refresh();
       break;
     case 'error':
       console.warn('Backend rejected a message:', message.message);
@@ -224,6 +229,7 @@ function Trading() {
           workspaceSync.online();
           void loadReferenceData(() => backend.resend());
           alertsStore.getState().refresh().catch(() => {});
+          void journalStore.getState().refresh();
         }
       },
     });
@@ -311,6 +317,8 @@ function Trading() {
           return <PlaceholderPanel text="News arrives in a later milestone" />;
         case 'alerts':
           return <AlertsPanel store={alertsStore} tabs={tabsStore} actions={alertsActions} />;
+        case 'journal':
+          return <JournalPanel store={journalStore} />;
       }
     },
     [epoch, crosshair, coin, stepping, workspace.settings.marketFilter],

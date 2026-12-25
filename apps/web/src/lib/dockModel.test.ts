@@ -1,6 +1,6 @@
 import type { PanelRecord } from '@scalphelper/shared';
 import { describe, expect, it } from 'vitest';
-import { arrangementMatches, defaultPlacements, onlyAlertsMissing, panelTitle } from './dockModel';
+import { arrangementMatches, defaultPlacements, onlyNewPanelsMissing, panelTitle } from './dockModel';
 
 const panel = (id: string, kind: PanelRecord['kind']): PanelRecord => ({ id, kind, linkGroup: kind === 'coinTabs' || kind === 'lists' ? 'main' : null });
 const DEFAULT: PanelRecord[] = [panel('coinTabs', 'coinTabs'), panel('lists', 'lists'), panel('marketOverview', 'marketOverview'), panel('news', 'news'), panel('ref-a', 'reference')];
@@ -70,11 +70,16 @@ describe('the Alerts panel', () => {
     expect(defaultPlacements(panels).find((p) => p.id === 'alerts')).toEqual({ id: 'alerts', beside: { panel: 'lists', direction: 'below' } });
   });
 
-  it('onlyAlertsMissing: a saved arrangement that lacks just the Alerts panel', () => {
+  it('onlyNewPanelsMissing: a saved arrangement that lacks just the panels of later milestones', () => {
     const saved = DEFAULT.map((p) => p.id);
-    expect(onlyAlertsMissing(WITH_ALERTS, saved)).toBe('alerts');
-    expect(onlyAlertsMissing(WITH_ALERTS, [...saved, 'alerts'])).toBeNull();
-    expect(onlyAlertsMissing(WITH_ALERTS, saved.filter((id) => id !== 'news'))).toBeNull();
-    expect(onlyAlertsMissing(WITH_ALERTS, [...saved, 'ref-x'])).toBeNull();
+    expect(onlyNewPanelsMissing(WITH_ALERTS, saved)).toEqual(['alerts']);
+    const all = [...WITH_ALERTS, panel('journal', 'journal')];
+    expect(onlyNewPanelsMissing(all, saved)).toEqual(['alerts', 'journal']);
+    expect(onlyNewPanelsMissing(all, [...saved, 'alerts'])).toEqual(['journal']);
+    expect(defaultPlacements(all).at(-1)).toEqual({ id: 'journal', beside: { panel: 'marketOverview', direction: 'within' } });
+    expect(panelTitle(panel('journal', 'journal'))).toBe('Journal');
+    expect(onlyNewPanelsMissing(WITH_ALERTS, [...saved, 'alerts'])).toBeNull();
+    expect(onlyNewPanelsMissing(WITH_ALERTS, saved.filter((id) => id !== 'news'))).toBeNull();
+    expect(onlyNewPanelsMissing(WITH_ALERTS, [...saved, 'ref-x'])).toBeNull();
   });
 });

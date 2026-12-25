@@ -181,7 +181,7 @@ describe('DockFrame', () => {
       ['Market Overview', true],
       ['News', true],
       ['Reference', true],
-      ['Alerts', true],
+      ['Alerts', true], ['Journal', true],
     ]);
     expect(screen.getByText('coinTabs content')).toBeTruthy();
   });

@@ -12,6 +12,7 @@ import {
   deleteLayout,
   CHECKLIST_MAX_ROWS,
   fillAlertsPanel,
+  fillJournalPanel,
   fillDivergenceDefaults,
   fromV1,
   mapReferencePane,
@@ -60,8 +61,8 @@ describe('default file', () => {
     expect(file.activeLayoutId).toBe(layout.id);
     expect(layout.state.dock).toBeNull();
     const kinds = layout.state.panels.map((p) => [p.kind, p.linkGroup]);
-    expect(kinds).toEqual(expect.arrayContaining([['coinTabs', 'main'], ['lists', 'main'], ['marketOverview', null], ['news', null], ['reference', null], ['alerts', null]]));
-    expect(kinds).toHaveLength(6);
+    expect(kinds).toEqual(expect.arrayContaining([['coinTabs', 'main'], ['lists', 'main'], ['marketOverview', null], ['news', null], ['reference', null], ['alerts', null], ['journal', null]]));
+    expect(kinds).toHaveLength(7);
     expect(layout.state.panels.map((p) => p.id)).toEqual(expect.arrayContaining([PANEL_IDS.coinTabs, PANEL_IDS.lists, PANEL_IDS.marketOverview, PANEL_IDS.news]));
     const refPanel = layout.state.panels.find((p) => p.kind === 'reference')!;
     expect(refPanel.id).toMatch(/^ref-/);
@@ -73,7 +74,7 @@ describe('default file', () => {
     expect(layout.state.tabs[0]!.symbolId).toBe('BTCUSDT_PERP');
     expect(file.lists).toEqual([{ id: SIGNALS_LIST_ID, name: 'Signals', symbols: [] }]);
     expect(file.activeListId).toBe(FUTURES_LIST_ID);
-    expect(file.settings).toEqual({ marketFilter: 'crypto', template: null, alertsPanelAdded: true });
+    expect(file.settings).toEqual({ marketFilter: 'crypto', template: null, alertsPanelAdded: true, journalPanelAdded: true });
   });
 
   it('validates', () => {
@@ -134,7 +135,7 @@ describe('fromV1', () => {
     const layout = activeLayout(file);
     expect(layout.state.tabs).toEqual(ws.tabs);
     expect(layout.state.activeTabId).toBe(ws.activeTabId);
-    expect(file.settings).toEqual({ ...ws.settings, alertsPanelAdded: true });
+    expect(file.settings).toEqual({ ...ws.settings, alertsPanelAdded: true, journalPanelAdded: true });
     expect(layout.state.panels.some((p) => p.kind === 'reference')).toBe(true);
     expect(validateWorkspaceFile(clone(file)).ok).toBe(true);
   });
@@ -195,7 +196,7 @@ describe('validateWorkspaceFile', () => {
   it('rejects an unknown panel kind', () => {
     const raw = base();
     layout0(raw).panels.push({ id: 'x', kind: 'chat', linkGroup: null });
-    expect(errorOf(raw)).toMatch(/^layouts\[0\]\.state\.panels\[6\]\.kind/);
+    expect(errorOf(raw)).toMatch(/^layouts\[0\]\.state\.panels\[7\]\.kind/);
   });
   it('rejects more than 3 reference panels', () => {
     const raw = base();
@@ -343,7 +344,7 @@ describe('validateWorkspaceFile', () => {
     expect(result.file.layouts[0]!.state.tabs[0]).not.toHaveProperty('pinned');
     expect(result.file.layouts[0]!.state.tabs[0]!.panes[0]).not.toHaveProperty('zoom');
     expect(result.file.lists[0]).not.toHaveProperty('owner');
-    expect(result.file.settings).toEqual({ marketFilter: 'crypto', template: null, alertsPanelAdded: true });
+    expect(result.file.settings).toEqual({ marketFilter: 'crypto', template: null, alertsPanelAdded: true, journalPanelAdded: true });
     expect(result.file.layouts[0]!.state.dock).toEqual({ grid: { root: { type: 'branch', data: [] } }, panels: {} });
   });
 });
@@ -503,6 +504,29 @@ describe('the Alerts panel', () => {
     const raw = clone(file);
     (raw as any).layouts[0].state.panels.push({ id: 'alerts2', kind: 'alerts', linkGroup: null });
     expect(validateWorkspaceFile(raw)).toMatchObject({ ok: false, error: expect.stringContaining('more than one alerts panel') });
+  });
+});
+
+describe('the Journal panel', () => {
+  it('a file saved before milestone 6 gains it once in every layout; closed, it stays closed', () => {
+    const { file } = fresh();
+    const { journalPanelAdded: _flag, ...settings } = file.settings;
+    const older = { ...file, settings, layouts: file.layouts.map((l) => ({ ...l, state: { ...l.state, panels: l.state.panels.filter((p) => p.kind !== 'journal') } })) };
+    const result = validateWorkspaceFile(clone(older));
+    if (!result.ok) throw new Error(result.error);
+    expect(activeLayout(result.file).state.panels.filter((p) => p.kind === 'journal')).toEqual([{ id: PANEL_IDS.journal, kind: 'journal', linkGroup: null }]);
+    const closed = validateWorkspaceFile(clone(closePanel(result.file, PANEL_IDS.journal)));
+    if (!closed.ok) throw new Error(closed.error);
+    expect(activeLayout(closed.file).state.panels.some((p) => p.kind === 'journal')).toBe(false);
+    expect(fillJournalPanel(closed.file)).toBe(closed.file);
+    expect(activeLayout(restorePanel(closed.file, 'journal')).state.panels.some((p) => p.kind === 'journal')).toBe(true);
+  });
+
+  it('a file with two is refused', () => {
+    const { file } = fresh();
+    const raw = clone(file);
+    (raw as any).layouts[0].state.panels.push({ id: 'journal2', kind: 'journal', linkGroup: null });
+    expect(validateWorkspaceFile(raw)).toMatchObject({ ok: false, error: expect.stringContaining('more than one journal panel') });
   });
 });
 

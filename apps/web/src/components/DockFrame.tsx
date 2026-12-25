@@ -1,7 +1,7 @@
 import { activeLayout, type PanelRecord } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useStore, type StoreApi } from 'zustand';
-import { arrangementMatches, defaultPlacements, onlyAlertsMissing, panelTitle } from '../lib/dockModel';
+import { arrangementMatches, defaultPlacements, onlyNewPanelsMissing, panelTitle } from '../lib/dockModel';
 import { DockView, type DockHandle, type DockPanelSpec } from '../lib/dockPort';
 import type { TabsState } from '../stores/tabsStore';
 
@@ -37,12 +37,14 @@ export function DockFrame({ store, renderPanel, reveal }: Props) {
     if (!handle) return;
     const { dock, panels: current } = state();
     const loaded = dock !== null && handle.fromJSON(dock);
-    const missing = loaded ? onlyAlertsMissing(current, handle.panelIds()) : null;
+    const missing = loaded ? onlyNewPanelsMissing(current, handle.panelIds()) : null;
     const restored = loaded && (missing !== null || arrangementMatches(current, handle.panelIds()));
     if (!restored) handle.apply(defaultPlacements(current));
     else if (missing !== null) {
-      const placement = placementFor(missing, current);
-      if (placement) handle.addPanel(placement);
+      for (const id of missing) {
+        const placement = placementFor(id, current);
+        if (placement) handle.addPanel(placement);
+      }
     }
     syncedRef.current = current;
     syncedLayoutRef.current = store.getState().file.activeLayoutId;

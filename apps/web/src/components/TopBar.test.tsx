@@ -22,7 +22,7 @@ describe('TopBar', () => {
     setup();
     expect(screen.getByText('ScalpHelper')).toBeTruthy();
     await openMenu();
-    expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Reference chart', 'Market Overview', 'News', 'Alerts']);
+    expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Reference chart', 'Market Overview', 'News', 'Alerts', 'Journal']);
   });
 
   it('disables Market Overview and News while they are open, and offers them again once closed', async () => {

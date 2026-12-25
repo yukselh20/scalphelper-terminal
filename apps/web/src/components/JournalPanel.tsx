@@ -176,7 +176,7 @@ function TradeDetails({ trade, decimals }: { trade: TradeView; decimals: number 
     ...(trade.void ? [['Void', trade.void.reason] as [string, string]] : []),
     ...(trade.exit
       ? ([
-          ['Closed', `${dayClock(trade.exit.t)}${trade.exit.partial ? ' · part of the entry or closing minute was not watched' : ''}`],
+          ['Closed', `${dayClock(trade.exit.t)}${trade.exit.partial ? ' · a minute could not be checked any more: a touched stop is assumed' : ''}`],
           ['Best / worst', `${signedPct(trade.exit.bestPct)} / ${signedPct(trade.exit.worstPct)}`],
         ] as [string, string][])
       : []),

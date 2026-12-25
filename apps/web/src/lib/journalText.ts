@@ -82,10 +82,11 @@ const VERDICTS: Record<Verdict, string> = {
 export const verdictText = (verdict: Verdict | null) => (verdict ? VERDICTS[verdict] : null);
 
 /** '2 open · 1 pending: not in these numbers yet · 3 void, mean −1.20 R'. Voids always show, with what they made. */
-export function restText({ open, pending, void: v }: Pick<JournalStats, 'open' | 'pending' | 'void'>): string {
+export function restText({ open, pending, flagged, void: v }: Pick<JournalStats, 'open' | 'pending' | 'flagged' | 'void'>): string {
   return [
     open > 0 ? `${open} open` : '',
     pending > 0 ? `${pending} pending: not in these numbers yet` : '',
+    flagged > 0 ? `${flagged} with a minute that could not be checked` : '',
     v.n > 0 ? `${v.n} void${v.measured > 0 ? `, mean ${signedR(v.meanR)}` : ''}` : '',
   ].filter(Boolean).join(' · ');
 }

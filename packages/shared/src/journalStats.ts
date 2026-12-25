@@ -31,6 +31,8 @@ export interface JournalStats {
   open: number;
   /** Waiting for candles, funding or BTC's price; in none of the numbers. */
   pending: number;
+  /** In the numbers, but with a minute that could not be checked. */
+  flagged: number;
   void: { n: number; measured: number; meanR: number };
   bySide: { key: TradeSide; stats: GroupStats }[];
   byConfidence: { key: Confidence; stats: GroupStats }[];
@@ -84,6 +86,7 @@ export function journalStats(trades: TradeView[], mode: TradeMode): JournalStats
     verdict: all.stage !== 'judged' ? null : all.ci95[0] > 0 ? 'winning' : all.ci95[1] < 0 ? 'losing' : 'notProven',
     open: valid.filter((t) => isOpen(t) && !isPending(t)).length,
     pending: valid.filter(isPending).length,
+    flagged: done.filter((t) => t.exit?.partial).length,
     void: { n: voided.length, measured: voidR.length, meanR: mean(voidR) },
     bySide: (['long', 'short'] as const).map((key) => ({ key, stats: group(done.filter((t) => t.side === key)) })),
     byConfidence: ([1, 2, 3] as const).map((key) => ({ key, stats: group(done.filter((t) => t.confidence === key)) })),

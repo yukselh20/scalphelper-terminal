@@ -104,6 +104,14 @@ describe('Stats', () => {
     expect(section('Real trades').getByText(/0 of 30 trades/)).toBeTruthy();
   });
 
+  it('says how many trades have a minute that could not be checked', async () => {
+    setup([doneTrade(1, 1, 0, { exit: { ...doneTrade(1, 1, 0).exit!, partial: true } })]);
+    await userEvent.click(screen.getByRole('button', { name: 'Show details of AUSDT' }));
+    expect(screen.getByText(/a minute could not be checked any more/)).toBeTruthy();
+    await stats();
+    expect(section('Paper trades').getByText('1 with a minute that could not be checked')).toBeTruthy();
+  });
+
   it('30 trades: numbers, labelled early, with net and net − BTC side by side; splits are information only', async () => {
     setup(many(30, 15, () => 1, (i) => ({ mode: 'real', side: i === 0 ? 'short' : 'long' })));
     await stats();

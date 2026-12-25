@@ -63,6 +63,10 @@ describe('journalStats', () => {
     ];
     expect(journalStats(trades, 'paper')).toMatchObject({ all: { n: 1 }, open: 1, pending: 3 });
   });
+  it('trades with a minute that could not be checked are counted', () => {
+    const exit = { ...doneTrade(1, 1, 0).exit!, partial: true };
+    expect(journalStats([doneTrade(0, 1, 0), doneTrade(1, 1, 0, { exit })], 'paper')).toMatchObject({ all: { n: 2 }, flagged: 1 });
+  });
   it('splits: a trade counts in each tag, whatever its case, and groups have a stage of their own', () => {
     const s = journalStats([...many(30, () => 1, 15), doneTrade(90, 1, 0, { tags: ['oi', 'level'], side: 'short', confidence: 3 })], 'paper');
     expect(s.byTag.map((g) => [g.key, g.stats.n, g.stats.stage])).toEqual([['OI', 31, 'early'], ['level', 1, 'tooFew']]);

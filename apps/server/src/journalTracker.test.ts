@@ -54,6 +54,11 @@ function setup() {
     settlesEvery: 8,
     /** Settlements from this time on are not published yet. */
     ratesEnd: Infinity,
+    /** Trades seen in a minute besides its candle's: [ms, price]. The candle holds them too. */
+    tape: new Map<number, [number, number][]>(),
+    /** aggTrades: null = older than Binance keeps, 'down', 'empty'. */
+    trades: 'ok' as 'ok' | null | 'down' | 'empty',
+    tradeCalls: [] as number[],
     klineCalls: [] as { id: string; query: KlineQuery }[],
     fundingCalls: 0,
   };
@@ -64,7 +69,8 @@ function setup() {
       return { t: openMs / 1000, o: c, h: c, l: c, c, v: 1 };
     }
     const [o, h, l, c] = m.shape.get(n) ?? [100, 100.1, 99.9, 100];
-    return { t: openMs / 1000, o, h, l, c, v: 1 };
+    const tape = (m.tape.get(n) ?? []).map(([, price]) => price);
+    return { t: openMs / 1000, o, h: Math.max(h, ...tape), l: Math.min(l, ...tape), c, v: 1 };
   };
   const logs: string[] = [];
   const open = () => {
@@ -89,6 +95,15 @@ function setup() {
         }
         else for (let t = Math.floor(Math.min(query.endTime!, upTo) / MIN) * MIN; out.length < query.limit; t -= MIN) out.unshift(candle(id, t));
         return out;
+      },
+      // The candle's open, high, low and close at 0, 15, 30 and 59.9 s, and the tape.
+      minuteTrades: async (_id, minute) => {
+        const n = Math.round((minute - M0) / MIN);
+        m.tradeCalls.push(n);
+        if (m.trades === 'down') throw new Error('Binance is not reachable');
+        if (m.trades !== 'ok') return m.trades === null ? null : [];
+        const [o, h, l, c] = m.shape.get(n) ?? [100, 100.1, 99.9, 100];
+        return ([[minute, o], [minute + 15 * SEC, h], [minute + 30 * SEC, l], [minute + 59_900, c], ...(m.tape.get(n) ?? [])] as [number, number][]).sort((a, b) => a[0] - b[0]).map(([t, price]) => ({ t, price }));
       },
       fundingRates: async (_id, from) => {
         m.fundingCalls++;
@@ -126,6 +141,8 @@ async function logged(app: Harness, patch: object = {}): Promise<TradeView> {
 async function seconds(m: ReturnType<typeof setup>['m'], app: Harness, n: number) {
   for (let i = 0; i < n; i++) {
     m.now += SEC;
+    const n = Math.floor((m.now - M0) / MIN);
+    if (m.price !== null && m.price !== 100) m.tape.set(n, [...(m.tape.get(n) ?? []), [m.now, m.price]]);
     app.tracker.tick();
   }
 }
@@ -246,9 +263,8 @@ describe('exits', () => {
     expect(live.exit).toMatchObject({ ...exit, partial: false });
     expect(live.result!.btcPct).toBeCloseTo(1);
     expect(live.horizons).toMatchObject({ '1h': {}, '4h': {}, '24h': {} });
-    // Closed inside the entry's minute, the rest of that minute is unknown and says so.
-    expect({ ...later.exit, partial: false }).toEqual(live.exit);
-    expect(later.exit!.partial).toBe(true);
+    // Closed inside the entry's minute, too.
+    expect(later.exit).toEqual(live.exit);
     expect(later.result).toEqual(live.result);
     expect(later.horizons).toEqual(live.horizons);
   });
@@ -314,6 +330,122 @@ describe('exits', () => {
       await app.tracker.check();
       expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'delisted', price: 99.2, t: M0 + 10 * MIN - 1 }, horizons: { '1h': { price: 99.2 }, '24h': { price: 99.2 } } });
     }
+  });
+});
+
+describe('the minutes only partly inside the trade', () => {
+  it('a stop touched in the entry minute is saved at once and survives a hard kill', async () => {
+    const { m, open } = setup();
+    let app = open();
+    const trade = await logged(app);
+    m.price = 97;
+    await seconds(m, app, 1);
+    // Nothing else ran yet: it is in the file.
+    app = open();
+    expect(app.store.get(trade.id)!.touch).toMatchObject({ kind: 'stop', t: T0 + SEC });
+    m.price = 100;
+    app.tracker.start();
+    await minutes(m, app, 3);
+    app.tracker.stop();
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', price: 98, t: M0 + MIN - 1, partial: false });
+  });
+
+  it('a wick nobody saw in the entry minute counts, from the trades; so does which came first', async () => {
+    for (const [tape, kind] of [[[[40, 97]], 'stop'], [[[40, 105], [50, 97]], 'target'], [[[40, 97], [50, 105]], 'stop'], [[[20, 97], [30, 105]], null]] as [[number, number][], string | null][]) {
+      const { m, open } = setup();
+      m.tape.set(0, tape.map(([s, price]) => [M0 + s * SEC, price]));
+      const app = open();
+      await logged(app, { target: 104 });
+      await minutes(m, app, 2);
+      expect(app.store.trades()[0]!.exit?.kind ?? null).toBe(kind);
+    }
+  });
+
+  it('the trades are read once and kept, also over a restart', async () => {
+    const { m, open } = setup();
+    let app = open();
+    await logged(app);
+    await minutes(m, app, 5);
+    app = open();
+    app.tracker.start();
+    await minutes(m, app, 5);
+    app.tracker.stop();
+    expect(m.tradeCalls).toEqual([0]);
+  });
+
+  it('trades that cannot be read are waited for: an error, or none for a candle with volume', async () => {
+    for (const state of ['down', 'empty'] as const) {
+      const { m, open } = setup();
+      const app = open();
+      await logged(app);
+      m.tape.set(0, [[M0 + 40 * SEC, 97]]);
+      m.trades = state;
+      await minutes(m, app, 30);
+      expect(app.store.trades()[0]).toMatchObject({ exit: null, waiting: expect.any(String) });
+      m.trades = 'ok';
+      await minutes(m, app, 12);
+      expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', partial: false });
+    }
+  });
+
+  it('too old for the trades: the stop is assumed when the candle touched it, and the trade is flagged', async () => {
+    const run = async (tape: [number, number][], seen?: number) => {
+      const { m, open } = setup();
+      let app = open();
+      await logged(app, { target: 104 });
+      if (seen) {
+        m.price = seen;
+        await seconds(m, app, 1);
+      }
+      m.tape.set(0, [...(m.tape.get(0) ?? []), ...tape]);
+      m.trades = null;
+      m.now = T0 + 50 * HOUR;
+      app = open();
+      app.tracker.start();
+      for (let i = 0; i < 20; i++) await flush();
+      app.tracker.stop();
+      return app.store.trades()[0]!.exit!;
+    };
+    // Even though this one was before the entry: it cannot be told any more.
+    expect(await run([[M0 + 10 * SEC, 97]])).toMatchObject({ kind: 'stop', price: 98, partial: true });
+    // A target is never assumed in the trade's favour.
+    expect(await run([[M0 + 50 * SEC, 105]])).toMatchObject({ kind: 'time', partial: true });
+    // The touch that was seen and saved counts.
+    expect(await run([[M0 + 10 * SEC, 97]], 105)).toMatchObject({ kind: 'target', price: 104, partial: true });
+    expect(await run([])).toMatchObject({ kind: 'time', partial: false });
+  });
+
+  it('a stop touched earlier in the closing minute stands, also after a restart in it', async () => {
+    const { m, open } = setup();
+    let app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 2);
+    m.price = 97;
+    await seconds(m, app, 1);
+    m.price = 103;
+    app = open();
+    app.tracker.start();
+    await seconds(m, app, 5);
+    await app.tracker.close(trade.id);
+    expect(app.store.trades()[0]!.exit).toBeNull();
+    await minutes(m, app, 1);
+    app.tracker.stop();
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', price: 98 });
+  });
+
+  it('a touch after the close by hand changes nothing', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 2);
+    m.price = 101;
+    await seconds(m, app, 5);
+    const asked = m.now;
+    await app.tracker.close(trade.id);
+    m.price = 97;
+    await seconds(m, app, 5);
+    await minutes(m, app, 1);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'manual', price: 101, t: asked, bestPct: expect.closeTo(1), partial: false });
   });
 });
 
@@ -462,8 +594,9 @@ describe('missing candles never end anything', () => {
     await minutes(m, app, 40);
     expect(m.klineCalls).toHaveLength(14);
     m.down = false;
+    const before = m.klineCalls.length;
     await app.tracker.close(trade.id);
-    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'manual' });
+    expect(m.klineCalls.length).toBe(before + 1);
   });
 
   it('a trade whose end is only not worked out yet does not hold the place of the coin', async () => {
@@ -561,8 +694,15 @@ describe('closing by hand', () => {
     await minutes(m, app, 5);
     m.price = 99;
     m.btc = 50_500;
-    const answer = await app.tracker.close(trade.id);
-    expect(answer).toMatchObject({ status: 200, trade: { exit: { kind: 'manual', price: 99, t: m.now }, result: { fundingPct: 0 } } });
+    const asked = m.now;
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 200, trade: { exit: null, closeAskedAt: asked } });
+    // Neither a later price nor a second click moves it.
+    m.price = 90;
+    m.btc = 40_000;
+    m.now += SEC;
+    await app.tracker.close(trade.id);
+    await minutes(m, app, 1);
+    expect(app.store.get(trade.id)!.view).toMatchObject({ exit: { kind: 'manual', price: 99, t: asked }, result: { fundingPct: 0 } });
     const { result } = app.store.get(trade.id)!.view;
     expect(result!.netPct).toBeCloseTo(0.86);
     expect(result!.r).toBeCloseTo(0.43);
@@ -577,7 +717,9 @@ describe('closing by hand', () => {
     const trade = await logged(app);
     m.price = 101;
     await seconds(m, app, 10);
-    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 200, trade: { exit: { kind: 'manual', price: 101, partial: false } } });
+    await app.tracker.close(trade.id);
+    await minutes(m, app, 1);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'manual', price: 101, partial: false });
   });
 
   it("a stop found while closing takes BTC's close of its own minute, not of the one before", async () => {
@@ -609,7 +751,9 @@ describe('closing by hand', () => {
     await seconds(b.m, app2, 1);
     b.m.price = 103;
     await seconds(b.m, app2, 1);
-    expect(await app2.tracker.close(second.id)).toMatchObject({ trade: { exit: { kind: 'stop', price: 98 } } });
+    await app2.tracker.close(second.id);
+    await minutes(b.m, app2, 1);
+    expect(app2.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', price: 98 });
   });
 
   it('asked while Binance is unreachable, it keeps its price and is worked out later, also after a restart', async () => {

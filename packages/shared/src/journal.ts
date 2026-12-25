@@ -99,7 +99,7 @@ export interface TradeExit {
   /** Best and worst move for the side until the exit, percent of the entry. */
   bestPct: number;
   worstPct: number;
-  /** Part of the entry's or the closing minute was not watched, so a touch in it could be missed. */
+  /** Part of a minute could not be checked any more, so the stop was assumed or a target may be missed. */
   partial: boolean;
 }
 
@@ -201,11 +201,25 @@ export function checkStop(side: TradeSide, entry: number, stop: number, target: 
   return null;
 }
 
-/** Prices seen live inside one minute. `complete`: all of the part that matters was watched. */
-export interface PriceRange {
-  hi: number;
-  lo: number;
-  complete: boolean;
+export interface MinuteTrade {
+  t: number;
+  price: number;
+}
+
+/** The stop or target seen touched by the live price. */
+export interface Touch {
+  kind: 'stop' | 'target';
+  t: number;
+}
+
+/** What happened in the part of a minute that lies inside a trade. */
+export interface PartCheck {
+  /** The prices up to a touch; null when not known. */
+  hi: number | null;
+  lo: number | null;
+  touch: Touch['kind'] | null;
+  /** The trades of the minute were not to be had any more, and its candle leaves it open. */
+  partial: boolean;
 }
 
 /** How far a trade has been followed. */
@@ -229,8 +243,8 @@ export function startWalk(trade: Walk['trade']): Walk {
 }
 
 const movePct = (walk: Walk, price: number) => dirOf(walk.trade.side) * (price / walk.trade.entry - 1) * 100;
-const beyondStop = (walk: Walk, price: number) => (walk.trade.side === 'long' ? price <= walk.trade.stop : price >= walk.trade.stop);
-const beyondTarget = (walk: Walk, price: number) => walk.trade.target !== null && (walk.trade.side === 'long' ? price >= walk.trade.target : price <= walk.trade.target);
+export const beyondStop = (trade: Walk['trade'], price: number) => (trade.side === 'long' ? price <= trade.stop : price >= trade.stop);
+export const beyondTarget = (trade: Walk['trade'], price: number) => trade.target !== null && (trade.side === 'long' ? price >= trade.target : price <= trade.target);
 
 function end(walk: Walk, kind: TradeExit['kind'], t: number, price: number): void {
   const move = movePct(walk, price);
@@ -240,13 +254,13 @@ function end(walk: Walk, kind: TradeExit['kind'], t: number, price: number): voi
 /** One span of prices, stop first. `open`: the first price, for a gap through the stop. */
 function step(walk: Walk, hi: number, lo: number, t: number, open?: number): boolean {
   const [good, bad] = walk.trade.side === 'long' ? [hi, lo] : [lo, hi];
-  if (beyondStop(walk, bad)) {
+  if (beyondStop(walk.trade, bad)) {
     // The order inside the span is unknown: its favourable extreme is not counted.
-    end(walk, 'stop', t, open !== undefined && beyondStop(walk, open) ? open : walk.trade.stop);
+    end(walk, 'stop', t, open !== undefined && beyondStop(walk.trade, open) ? open : walk.trade.stop);
     return true;
   }
   walk.worstPct = Math.min(walk.worstPct, movePct(walk, bad));
-  if (beyondTarget(walk, good)) {
+  if (beyondTarget(walk.trade, good)) {
     end(walk, 'target', t, walk.trade.target!);
     return true;
   }
@@ -254,11 +268,41 @@ function step(walk: Walk, hi: number, lo: number, t: number, open?: number): boo
   return false;
 }
 
-/** The minute of the entry (or the last one before a manual close), from prices seen live. `t`: when a touch counts as exit. */
-export function walkRange(walk: Walk, range: PriceRange, t: number): void {
+/**
+ * The entry's minute from the entry on, or the closing minute up to the close: its candle also holds
+ * prices from outside the trade, so the single trades decide, the first touch counts. Without them
+ * (`trades` null) a touch that was seen counts, else a stop the candle reached is assumed.
+ */
+export function checkPart(trade: Walk['trade'], part: { from: number; to: number }, candle: Candle, trades: MinuteTrade[] | null, seen: Touch | null): PartCheck {
+  const inside = (t: number) => t >= part.from && t <= part.to;
+  if (trades === null) {
+    const [good, bad] = trade.side === 'long' ? [candle.h, candle.l] : [candle.l, candle.h];
+    const stop = beyondStop(trade, bad);
+    const touch = seen && inside(seen.t) ? seen.kind : stop ? 'stop' : null;
+    return { hi: null, lo: null, touch, partial: stop || beyondTarget(trade, good) };
+  }
+  let hi: number | null = null;
+  let lo: number | null = null;
+  for (const { t, price } of trades) {
+    if (!inside(t)) continue;
+    const touch = beyondStop(trade, price) ? 'stop' : beyondTarget(trade, price) ? 'target' : null;
+    if (touch) return { hi, lo, touch, partial: false };
+    hi = Math.max(hi ?? price, price);
+    lo = Math.min(lo ?? price, price);
+  }
+  return { hi, lo, touch: null, partial: false };
+}
+
+/** Takes a checked part of a minute into the walk. `t`: when a touch counts as the exit. */
+export function walkPart(walk: Walk, part: PartCheck, t: number): void {
   if (walk.exit) return;
-  if (!range.complete) walk.partial = true;
-  step(walk, range.hi, range.lo, t);
+  if (part.partial) walk.partial = true;
+  for (const price of [part.hi, part.lo]) {
+    if (price === null) continue;
+    walk.bestPct = Math.max(walk.bestPct, movePct(walk, price));
+    walk.worstPct = Math.min(walk.worstPct, movePct(walk, price));
+  }
+  if (part.touch) end(walk, part.touch, t, part.touch === 'stop' ? walk.trade.stop : walk.trade.target!);
 }
 
 /**

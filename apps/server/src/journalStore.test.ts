@@ -28,7 +28,7 @@ function setup() {
 const FAST: FastContext = { fundingPct: null, fundingHours: 8, oiChgPct: null, oiWindowMin: 15, chgPct: null, volUsd: null, volRank: null, btcChgPct: null, book: null };
 const trade = (id: string, t = 1000): Trade => ({ id, symbol: 'AUSDT_PERP', side: 'long', mode: 'paper', stop: 98, target: null, tags: ['OI'], note: '', confidence: 2, t, entry: 100, btcEntry: 50_000, stopPct: 2 });
 const open = (id: string, t?: number) => ({ type: 'open' as const, trade: trade(id, t), fast: FAST });
-const RANGE = { hi: 101, lo: 99, complete: true };
+const MINUTE = { hi: 101, lo: 99, touch: null, partial: false, close: 100 };
 
 describe('JournalStore', () => {
   it('a restart gives the same trades, newest first, and both copies hold every line', () => {
@@ -38,8 +38,8 @@ describe('JournalStore', () => {
     store.onChange((rev) => revs.push(rev));
     store.append(open('trade-1', 1000));
     store.append(open('trade-2', 2000));
-    store.append({ type: 'entryRange', tradeId: 'trade-1', range: RANGE });
-    store.append({ type: 'closeAsk', tradeId: 'trade-1', ask: { t: 5, price: 101, btc: 1, range: RANGE } });
+    store.append({ type: 'entryMinute', tradeId: 'trade-1', minute: MINUTE });
+    store.append({ type: 'closeAsk', tradeId: 'trade-1', ask: { t: 5, price: 101, btc: 1 } });
     store.append({ type: 'exit', tradeId: 'trade-1', exit: { kind: 'manual', t: 5, price: 101, bestPct: 1, worstPct: 0, partial: false } });
     store.append({ type: 'result', tradeId: 'trade-1', result: { netPct: 0.86, r: 0.43, fundingPct: 0, btcPct: 0 } });
     store.append({ type: 'horizon', tradeId: 'trade-1', horizon: '1h', result: { price: 1, fundingPct: 0, netPct: 2 } });

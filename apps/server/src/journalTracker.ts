@@ -1,4 +1,7 @@
 import {
+  beyondStop,
+  beyondTarget,
+  checkPart,
   checkStop,
   finishByHand,
   fundingComplete,
@@ -13,10 +16,11 @@ import {
   TRADE_HORIZONS,
   validateTradeInput,
   walkBars,
-  walkRange,
+  walkPart,
   type Candle,
   type FundingSample,
-  type PriceRange,
+  type MinuteTrade,
+  type PartCheck,
   type TradeContext,
   type TradeInput,
   type TradeView,
@@ -29,8 +33,6 @@ const MIN = 60_000;
 const TICK_MS = 1000;
 /** The candles are read this long after each full minute. */
 const CHECK_AT_MS = 3000;
-/** Without a price for this long, part of the minute was not watched. */
-const GAP_MS = 5000;
 /** Missing data is asked for each minute this often, then every `SLOW_RETRY_MS`, for as long as it takes. */
 const FAST_TRIES = 10;
 const SLOW_RETRY_MS = 10 * MIN;
@@ -54,6 +56,8 @@ interface Deps {
   symbols: { has(id: string): boolean; delistedAt(id: string): number | null; fundingHours(id: string): number | null };
   /** 1m candles, alerts lane. */
   klines(id: string, query: KlineQuery): Promise<Candle[]>;
+  /** Every trade of one minute, alerts lane; null when Binance does not keep them any more. */
+  minuteTrades(id: string, minute: number): Promise<MinuteTrade[] | null>;
   /** Settled funding from startTime on, percent, alerts lane. */
   fundingRates(id: string, startTime: number): Promise<FundingSample[]>;
   log(message: string): void;
@@ -63,18 +67,12 @@ interface Deps {
 
 export type JournalAnswer = { status: 200; trade: TradeView } | { status: 400 | 404 | 409 | 500 | 503; error: string };
 
-interface Ticks extends PriceRange {
-  minute: number;
-  lastAt: number;
-}
-
 interface Track {
   walk: Walk;
-  /** The live prices of the current minute; null while none was seen. */
-  ticks: Ticks | null;
-  /** What was seen in the entry's minute once it is over, until it is saved. */
-  entryRange: PriceRange | null;
-  rangeWalked: boolean;
+  /** The entry's minute is in the walk. */
+  entryWalked: boolean;
+  /** The trades of the minute read last. */
+  trades: { minute: number; list: MinuteTrade[] | null } | null;
   /** Read by this run of the app, waiting to be saved. */
   context: TradeContext | null;
   capturing: boolean;
@@ -92,9 +90,9 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 /**
  * Follows every logged trade to its end. Exits come from closed 1m candles, read once a minute, so a
- * trade ends the same way whether the app was open or closed. Live prices are used for three things:
- * the entry, a close by hand, and the minutes those two fall in, whose candles also hold prices
- * from outside the trade. It never sends an order.
+ * trade ends the same way whether the app was open or closed. The minutes of the entry and of a close
+ * by hand, whose candles also hold prices from outside the trade, are settled from their single
+ * trades. Live prices give only the entry and the close by hand. It never sends an order.
  */
 export class JournalTracker {
   private readonly tracks = new Map<string, Track>();
@@ -125,41 +123,24 @@ export class JournalTracker {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.tick();
-    // What was seen of an entry's minute is lost with the process: keep it, as not complete.
-    for (const [id, track] of this.tracks) {
-      const record = this.deps.store.get(id);
-      if (!record || record.entryRange || record.closeAsk || !track.ticks || track.ticks.minute !== minuteOf(record.view.t)) continue;
-      try {
-        this.deps.store.append({ type: 'entryRange', tradeId: id, range: { hi: track.ticks.hi, lo: track.ticks.lo, complete: false } });
-      } catch {
-        // Logged by the store; the next start then treats the minute as not watched.
-      }
-    }
   }
 
-  /** One look at the live prices of the trades still running. */
+  /** One look at the live prices of the trades still running: a touch is saved at once. */
   tick(): void {
-    const now = this.deps.now();
+    const t = this.deps.now();
     // No fresh price either.
-    if (now === null) return;
-    for (const [id, track] of this.tracks) {
-      const record = this.deps.store.get(id)!;
-      if (record.view.exit || record.closeAsk) continue;
-      const price = this.deps.price(record.view.symbol);
-      const minute = minuteOf(now);
-      const held = track.ticks;
-      if (held && held.minute !== minute) {
-        if (held.minute === minuteOf(record.view.t)) track.entryRange ??= { hi: held.hi, lo: held.lo, complete: held.complete && now - held.lastAt <= GAP_MS };
-        const watched = now - held.lastAt <= GAP_MS;
-        track.ticks = price === null ? null : { minute, hi: price, lo: price, complete: watched, lastAt: now };
-      } else if (price !== null) {
-        if (!held) track.ticks = { minute, hi: price, lo: price, complete: false, lastAt: now };
-        else {
-          if (now - held.lastAt > GAP_MS) held.complete = false;
-          held.hi = Math.max(held.hi, price);
-          held.lo = Math.min(held.lo, price);
-          held.lastAt = now;
-        }
+    if (t === null) return;
+    for (const id of this.tracks.keys()) {
+      const { view, touch, closeAsk } = this.deps.store.get(id)!;
+      if (view.exit || closeAsk || touch) continue;
+      const price = this.deps.price(view.symbol);
+      if (price === null) continue;
+      const kind = beyondStop(view, price) ? 'stop' : beyondTarget(view, price) ? 'target' : null;
+      if (!kind) continue;
+      try {
+        this.deps.store.append({ type: 'touch', tradeId: id, touch: { kind, t } });
+      } catch {
+        // Logged by the store. It is tried again at the next price; the candles decide anyway.
       }
     }
   }
@@ -218,7 +199,6 @@ export class JournalTracker {
     }
     const record = this.deps.store.get(id)!;
     const track = this.track(record);
-    track.ticks = { minute: minuteOf(t), hi: entry, lo: entry, complete: true, lastAt: t };
     track.capturing = true;
     void this.deps.context
       .capture(symbol, t, moment)
@@ -253,9 +233,7 @@ export class JournalTracker {
     if (!record.closeAsk && !('error' in live) && live.t < view.t + JOURNAL.holdMs) {
       this.tick();
       const { t } = live;
-      const ticks = this.tracks.get(id)?.ticks;
-      const seen = ticks && ticks.minute === minuteOf(t) ? ticks : { hi: live.price, lo: live.price, complete: false };
-      const ask: CloseAsk = { t, price: live.price, btc: live.btc, range: { hi: Math.max(seen.hi, live.price), lo: Math.min(seen.lo, live.price), complete: seen.complete } };
+      const ask: CloseAsk = { t, price: live.price, btc: live.btc };
       try {
         this.deps.store.append({ type: 'closeAsk', tradeId: id, ask });
       } catch (err) {
@@ -285,13 +263,7 @@ export class JournalTracker {
     if (ended()) return ended()!;
     const track = this.tracks.get(id);
     if (!checked || !track || track.walk.nextMs < minuteOf(t)) return { status: 503, error: 'The stop could not be checked against the candles. Try again.' };
-    // The minute still running: the live prices seen in it.
-    if (track.ticks) {
-      const probe = { ...track.walk };
-      if (track.entryRange && !track.rangeWalked) walkRange(probe, track.entryRange, t);
-      walkRange(probe, track.ticks, t);
-      if (probe.exit) return { status: 409, error: `The ${(probe.exit as { kind: string }).kind} was already touched, so this trade cannot be voided` };
-    }
+    if (record.touch) return { status: 409, error: `The ${record.touch.kind} was already touched, so this trade cannot be voided` };
     try {
       this.deps.store.append({ type: 'void', tradeId: id, t, reason });
     } catch (err) {
@@ -314,7 +286,7 @@ export class JournalTracker {
   }
 
   private track({ view }: JournalRecord): Track {
-    const track: Track = { walk: startWalk(view), ticks: null, entryRange: null, rangeWalked: false, context: null, capturing: false, funding: [], lock: Promise.resolve(), problem: null, tries: 0, nextTry: 0 };
+    const track: Track = { walk: startWalk(view), entryWalked: false, trades: null, context: null, capturing: false, funding: [], lock: Promise.resolve(), problem: null, tries: 0, nextTry: 0 };
     this.tracks.set(view.id, track);
     return track;
   }
@@ -401,42 +373,67 @@ export class JournalTracker {
     if (missing.length > 0) throw missing[0];
   }
 
-  /** Brings the walk up to the last closed candle, or to the manual close. */
+  /**
+   * Brings the walk up to the last closed candle, or to the manual close. The entry's minute and the
+   * closing one lie only partly inside the trade: their trades are read one by one.
+   */
   private async walkOn(id: string, track: Track, record: JournalRecord): Promise<void> {
     const { view, closeAsk: ask } = record;
     const { walk } = track;
     const entryMinute = minuteOf(view.t);
     const askMinute = ask ? minuteOf(ask.t) : Infinity;
-    if (askMinute > entryMinute) {
-      if (minuteOf(this.now()) === entryMinute) return;
-      if (!record.entryRange) {
-        // The next tick would hand it over; without any, the app was closed in that minute.
-        if (!track.entryRange && track.ticks?.minute === entryMinute) this.tick();
-        const range = track.entryRange ?? { hi: view.entry, lo: view.entry, complete: false };
-        this.deps.store.append({ type: 'entryRange', tradeId: id, range });
-      }
-      if (!track.rangeWalked) {
-        walkRange(walk, record.entryRange!, entryMinute + MIN - 1);
-        track.rangeWalked = true;
-      }
+    const inEntry = () => {
+      if (track.entryWalked || !record.entryMinute) return;
+      track.entryWalked = true;
+      walkPart(walk, record.entryMinute, entryMinute + MIN - 1);
+      walk.last = record.entryMinute.close;
+    };
+    inEntry();
+    if (walk.exit) return;
+
+    const now = this.now();
+    const first = record.entryMinute ? walk.nextMs : entryMinute;
+    const due = Math.min(minuteOf(now), askMinute + MIN);
+    if (first >= due) {
+      if (ask) throw new Error('the minute of the close is not over yet');
+      return;
+    }
+    const last = Math.min(now, walk.endMs + MIN, askMinute + MIN);
+    const bars = await this.deps.klines(view.symbol, { startTime: first, limit: Math.min(MAX_BARS, Math.ceil((last - first) / MIN) + 2) });
+    const delistedAt = this.delistedAt(view);
+    // A candle is closed when a later one exists. After a delisting none may follow.
+    const closed = delistedAt === null ? bars.slice(0, -1) : bars;
+    const candleOf = (minute: number): Candle => {
+      const candle = closed.find((bar) => bar.t * 1000 === minute);
+      if (!candle) throw new Error(`waiting for 1m candles from Binance (${hourMinute(minute)} UTC is missing)`);
+      return candle;
+    };
+    if (!record.entryMinute && askMinute > entryMinute) {
+      const candle = candleOf(entryMinute);
+      const part = await this.part(track, record, candle, view.t, entryMinute + MIN - 1);
+      this.deps.store.append({ type: 'entryMinute', tradeId: id, minute: { ...part, close: candle.c } });
+      inEntry();
       if (walk.exit) return;
-      const now = this.now();
-      const due = Math.min(minuteOf(now), askMinute);
-      if (walk.nextMs < due) {
-        const last = Math.min(now, walk.endMs + MIN, askMinute);
-        const bars = await this.deps.klines(view.symbol, { startTime: walk.nextMs, limit: Math.min(MAX_BARS, Math.ceil((last - walk.nextMs) / MIN) + 2) });
-        const delistedAt = this.delistedAt(view);
-        // A candle is closed when a later one exists. After a delisting none may follow.
-        walkBars(walk, delistedAt === null ? bars.slice(0, -1) : bars, { delistedAt, beforeMs: askMinute });
-        if (walk.exit) return;
-        if (walk.nextMs < due) throw new Error(`waiting for 1m candles from Binance (${hourMinute(walk.nextMs)} UTC is missing)`);
-      }
     }
-    if (ask) {
-      // An exit counts from the end of its minute, as in the candles.
-      walkRange(walk, ask.range, minuteOf(ask.t) + MIN - 1);
-      finishByHand(walk, ask.t, ask.price);
+    walkBars(walk, closed, { delistedAt, beforeMs: askMinute });
+    if (walk.exit) return;
+    if (walk.nextMs < Math.min(due, askMinute)) candleOf(walk.nextMs);
+    if (!ask) return;
+    if (askMinute >= due) throw new Error('the minute of the close is not over yet');
+    // An exit counts from the end of its minute, as in the candles.
+    walkPart(walk, await this.part(track, record, candleOf(askMinute), Math.max(view.t, askMinute), ask.t), askMinute + MIN - 1);
+    finishByHand(walk, ask.t, ask.price);
+  }
+
+  /** What the trades of a closed minute say about the part of it from `from` to `to`. */
+  private async part(track: Track, record: JournalRecord, candle: Candle, from: number, to: number): Promise<PartCheck> {
+    const minute = minuteOf(from);
+    if (track.trades?.minute !== minute) {
+      const list = await this.deps.minuteTrades(record.view.symbol, minute);
+      if (list?.length === 0 && candle.v > 0) throw new Error(`waiting for the trades of ${hourMinute(minute)} UTC from Binance`);
+      track.trades = { minute, list };
     }
+    return checkPart(record.view, { from, to }, candle, track.trades.list, record.touch);
   }
 
   /** The delisting that ended this trade's coin, by exchangeInfo; null while it trades. */

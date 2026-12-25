@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkStop, finishByHand, fundingComplete, fundingPaid, hasHour, startWalk, tradeResult, validateTradeInput, walkBars, walkRange, type TradeSide } from './journal';
+import { checkPart, checkStop, finishByHand, fundingComplete, fundingPaid, hasHour, startWalk, tradeResult, validateTradeInput, walkBars, walkPart, type TradeSide } from './journal';
 import type { Candle } from './types';
 
 const MIN = 60_000;
@@ -76,14 +76,30 @@ describe('walking a trade', () => {
     walkBars(s, [bar(1, 100, 102, 100, 101)]);
     expect(s.exit).toMatchObject({ kind: 'stop', price: 102 });
   });
-  it('judges the entry minute by the prices seen in it', () => {
+  it('a part of a minute, from its trades: the first touch counts, and only inside the part', () => {
+    const t = trade('long', { target: 104 });
+    const candle = bar(0, 97, 105, 90, 100);
+    const at = (...list: [number, number][]) => list.map(([sec, price]) => ({ t: T0 + sec * 1000, price }));
+    const from = ENTRY_AT;
+    const to = T0 + MIN - 1;
+    expect(checkPart(t, { from, to }, candle, at([10, 97], [40, 101], [45, 99], [70, 90]), null)).toEqual({ hi: 101, lo: 99, touch: null, partial: false });
+    expect(checkPart(t, { from, to }, candle, at([40, 105], [45, 90]), null)).toMatchObject({ touch: 'target' });
+    expect(checkPart(t, { from, to }, candle, at([40, 101], [45, 90], [50, 110]), null)).toEqual({ hi: 101, lo: 101, touch: 'stop', partial: false });
+    // No trades any more.
+    expect(checkPart(t, { from, to }, candle, null, null)).toMatchObject({ touch: 'stop', partial: true });
+    expect(checkPart(t, { from, to }, bar(0, 100, 105, 99, 100), null, null)).toMatchObject({ touch: null, partial: true });
+    expect(checkPart(t, { from, to }, bar(0, 100, 101, 99, 100), null, null)).toEqual({ hi: null, lo: null, touch: null, partial: false });
+    expect(checkPart(t, { from, to }, candle, null, { kind: 'target', t: from + 5 })).toMatchObject({ touch: 'target', partial: true });
+    expect(checkPart(t, { from, to }, candle, null, { kind: 'target', t: to + 5 })).toMatchObject({ touch: 'stop', partial: true });
+  });
+  it('an exit in a part of a minute fills at the stop or target, with the moves up to it', () => {
     const w = startWalk(trade());
-    walkRange(w, { hi: 100.2, lo: 97.9, complete: true }, T0 + MIN - 1);
-    expect(w.exit).toMatchObject({ kind: 'stop', price: 98, t: T0 + MIN - 1 });
+    walkPart(w, { hi: 101, lo: 99.5, touch: 'stop', partial: true }, T0 + MIN - 1);
+    expect(w.exit).toEqual({ kind: 'stop', price: 98, t: T0 + MIN - 1, bestPct: expect.closeTo(1), worstPct: expect.closeTo(-2), partial: true });
     const p = startWalk(trade());
-    walkRange(p, { hi: 100, lo: 100, complete: false }, T0 + MIN - 1);
+    walkPart(p, { hi: null, lo: null, touch: null, partial: false }, T0 + MIN - 1);
     finishByHand(p, T0 + 5 * MIN, 101);
-    expect(p.exit).toMatchObject({ kind: 'manual', price: 101, partial: true, bestPct: expect.closeTo(1) });
+    expect(p.exit).toMatchObject({ kind: 'manual', price: 101, bestPct: expect.closeTo(1), worstPct: 0, partial: false });
   });
   it('ends after 24 h at the last close inside them, in one go or in pieces', () => {
     const bars = Array.from({ length: 1441 }, (_, i) => bar(i + 1, 100, 100.5, 99.5, 100 + i / 1441));

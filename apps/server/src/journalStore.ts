@@ -1,4 +1,4 @@
-import { JOURNAL, type FastContext, type HorizonResult, type PriceRange, type Trade, type TradeContext, type TradeExit, type TradeHorizonId, type TradeResult, type TradeView } from '@scalphelper/shared';
+import { JOURNAL, type FastContext, type HorizonResult, type PartCheck, type Touch, type Trade, type TradeContext, type TradeExit, type TradeHorizonId, type TradeResult, type TradeView } from '@scalphelper/shared';
 import * as nodeFs from 'node:fs';
 import { join } from 'node:path';
 import { writeSafely, type SafeFs } from './safeFile';
@@ -9,19 +9,22 @@ const BAD = 'journal.bad.jsonl';
 
 export type JournalFs = SafeFs & Pick<typeof nodeFs, 'appendFileSync' | 'truncateSync' | 'statSync'>;
 
-/** A manual close as asked: price, BTC and the prices seen in its minute, before it is checked. */
+/** A manual close as asked, before it is checked. */
 export interface CloseAsk {
   t: number;
   price: number;
   btc: number;
-  range: PriceRange;
 }
+
+/** The entry's own minute from the entry on, with its candle's close. */
+export type EntryMinute = PartCheck & { close: number };
 
 export type JournalEvent =
   | { type: 'open'; trade: Trade; fast: FastContext }
   | { type: 'context'; tradeId: string; context: TradeContext }
-  /** The prices seen in the entry's own minute. */
-  | { type: 'entryRange'; tradeId: string; range: PriceRange }
+  /** The first touch of the stop or target seen live, saved at once. */
+  | { type: 'touch'; tradeId: string; touch: Touch }
+  | { type: 'entryMinute'; tradeId: string; minute: EntryMinute }
   | { type: 'closeAsk'; tradeId: string; ask: CloseAsk }
   | { type: 'exit'; tradeId: string; exit: TradeExit }
   | { type: 'result'; tradeId: string; result: TradeResult }
@@ -30,7 +33,8 @@ export type JournalEvent =
 
 export interface JournalRecord {
   view: TradeView;
-  entryRange: PriceRange | null;
+  touch: Touch | null;
+  entryMinute: EntryMinute | null;
   closeAsk: CloseAsk | null;
 }
 
@@ -259,7 +263,7 @@ export class JournalStore {
     if (event.type === 'open') {
       if (this.records.has(event.trade.id)) return;
       const view: TradeView = { ...event.trade, fast: event.fast, context: null, closeAskedAt: null, waiting: null, exit: null, result: null, horizons: {}, void: null };
-      this.records.set(event.trade.id, { view, entryRange: null, closeAsk: null });
+      this.records.set(event.trade.id, { view, touch: null, entryMinute: null, closeAsk: null });
       return;
     }
     const record = this.records.get(event.tradeId);
@@ -269,8 +273,11 @@ export class JournalStore {
       case 'context':
         view.context ??= event.context;
         break;
-      case 'entryRange':
-        record.entryRange ??= event.range;
+      case 'touch':
+        record.touch ??= event.touch;
+        break;
+      case 'entryMinute':
+        record.entryMinute ??= event.minute;
         break;
       case 'closeAsk':
         record.closeAsk ??= event.ask;

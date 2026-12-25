@@ -527,6 +527,19 @@ describe('missing candles never end anything', () => {
     }
   });
 
+  it('a candle that is only seconds late is not written to the log; one that stays away is, once', async () => {
+    const { m, open, logs } = setup();
+    const app = open();
+    await logged(app);
+    // 3 s after the minute Binance does not list the new candle yet.
+    m.lag = 5 * SEC;
+    await minutes(m, app, 10);
+    expect(logs).toEqual([]);
+    m.hidden.add(12);
+    await minutes(m, app, 10);
+    expect(logs).toEqual([expect.stringMatching(/is pending: waiting for 1m candles/)]);
+  });
+
   it('once it moves on, a new gap is asked for each minute again', async () => {
     const { m, open } = setup();
     const app = open();

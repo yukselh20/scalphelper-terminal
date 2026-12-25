@@ -158,7 +158,8 @@ export class JournalTracker {
           await this.settle(id);
           track.problem = null;
         } catch (err) {
-          if (track.problem === message(err)) return;
+          // A candle that is a few seconds late is normal: only what the panel shows is worth a line.
+          if (track.problem === message(err) || !this.deps.store.get(id)?.view.waiting) return;
           track.problem = message(err);
           this.deps.log(`Journal: ${this.deps.store.get(id)?.view.symbol} is pending: ${track.problem}`);
         }

@@ -91,7 +91,7 @@ Statistics
 
 ### Result
 
-Run once on 2026-12-25 at commit `b9edfe2` (spec registered in `0a48444`), output in
+Run once on 2026-12-25 at commit `c70c81f` (spec registered in `5f1701a`), output in
 `backtest-out/20261225-0724-trend/` (gitignored). **Not proven.**
 
 | Condition | Result | |

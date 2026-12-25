@@ -1,156 +1,120 @@
 # ScalpHelper
 
-A local crypto market-monitoring terminal for scalping. Monitoring only: it places no trades.
+ScalpHelper is a market-monitoring terminal for Binance USDT perpetual futures that runs on your own computer: live charts, a watchlist of every coin, order book and positioning data, alerts and a trade journal in one window. It also has an offline backtester, which I used to find out whether the alerts have a trading edge (they have none that I could prove).
 
-A frame of movable panels. Coin tabs show one coin on four timeframes (1m / 5m / 4h / D) with Bollinger Bands, volume, open interest, RSI and Stoch RSI, with divergences marked; a reference chart (BTC, daily) sits below them; the lists panel holds the live watchlist of every Binance USDT perpetual, a Signals list filled by pasting symbols, and lists of your own. The Market Overview card shows the coin's sentiment bars, funding and fundamentals with a checklist; alerts (milestone 4) watch the market for a long or short setup, price crosses, open interest and funding, and the coins of your tabs. Named layouts, export and import; the workspace is kept by the backend. See `BRIEF.md` for the full goal, `docs/superpowers/specs/` for the designs and the `docs/milestone-*-review-notes.md` files for what was measured.
+It only monitors. It has no exchange login and places no orders.
 
-![Milestone 2b](docs/milestone-2b.jpg)
+![The terminal: four timeframes of one coin, a BTC reference chart, the watchlist, the market overview and the alerts](docs/screenshots/terminal.png)
+
+## What is technically interesting
+
+### Live Binance streams
+
+One backend holds the connections to Binance and the browser talks only to that backend. Prices, volume and funding for the whole market come from two all-market streams, and candle streams are added for the charts in use. Open interest has no all-market stream, so the backend polls it per coin: about every 30 seconds for all of them and every 5 seconds for the coin on screen. Sockets reconnect by themselves, and candles that may have missed updates are fetched again.
+
+### Order book sync
+
+The order book is built locally from a REST snapshot plus the diff stream, following Binance's sequence rules. Updates are buffered until the snapshot arrives, and each one must link to the one before it. If one is missing, the book is thrown away and synced again, so a book with a hole in it is never shown. See [`depthBook.ts`](apps/server/src/depthBook.ts).
+
+### Request budget
+
+Binance limits each IP address to 2,400 request weight a minute, and open-interest history to 1,000 requests per 5 minutes. Futures requests go through one budget with six priority lanes. The coin on screen may use up to 95 % of the weight limit, while the background open-interest sweep stops at 80 %, so background work gives way first. See [`budget.ts`](apps/server/src/budget.ts).
+
+### Fast coin switching
+
+Up and Down step through the watchlist. The backend loads the next coin before you get there and keeps its candles current from the live stream, so stepping to it needs no candle request to Binance. Holding the key moves only the highlight and loads one coin on release. The list order freezes for 10 seconds while you step, because a list that keeps re-sorting makes "next" unpredictable.
+
+### Alerts engine
+
+Rules cover price crosses, open interest, funding, positioning and two built-in setups that scan the whole market. A setup first filters every coin on data the streams already deliver, and spends requests only on the short list that is left. Each of the five conditions is shown with its value, so you can see why a coin did or did not fire. A setup fires once per event, also across a restart.
+
+![Alert short list: five conditions for each coin, met or not met, with the values](docs/screenshots/alerts-1.png)
+
+### Backtester without look-ahead
+
+The backtester replays the alerts over Binance's bulk history using the same condition code as the live app. At each check it sees only what was known at that moment: closed bars, a forming bar built from closed 15-minute bars, and positioning data only once it would have been published. A [parity test](apps/backtest/src/parity.test.ts) runs the live scanner and the replay on the same synthetic market and compares their signals. Delisted coins are included, and returns are net of fees, slippage and funding.
+
+### Trade journal
+
+The journal records your own trades, real or paper, to measure whether they make money. The backend sets the entry time and price, and a saved trade can't be edited or deleted. Exits are worked out from 1-minute candles, and a candle that touches both stop and target counts as the stop. The stats page gives no verdict before 100 trades.
+
+![Trade journal with open and closed paper trades](docs/screenshots/journal.png)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  BWS[Binance WebSocket] --> S
+  BREST[Binance REST] --> B[Request budget] --> S
+  CG[CoinGecko] --> S
+  S["Backend (Fastify)<br/>streams, order book, cache,<br/>alerts, journal"] <-->|REST + WebSocket| W["Browser app (React)"]
+  S <--> D[(Local files)]
+  H[Binance bulk history] --> T[Backtest CLI] --> R[Reports]
+  P["Shared package<br/>indicators, alert conditions, journal rules"] -.-> S
+  P -.-> W
+  P -.-> T
+```
+
+| Part | Built with |
+|---|---|
+| `apps/server` | Node.js, Fastify, ws, undici |
+| `apps/web` | React, Zustand, Dockview, TradingView Lightweight Charts, Vite |
+| `apps/backtest` | Node.js command-line tool |
+| `packages/shared` | Plain TypeScript, used by the other three |
+| Tests | Vitest, Testing Library |
+
+Everything is TypeScript in one npm workspace. There is no database: the workspace, alerts and journal are files in a local folder.
+
+## Research result: no proven edge
+
+I tested four ideas on Binance futures data. The signals run from January 2022 to October 2026, and the setup backtest covers 918 perpetuals. None of the four had a proven edge.
+
+| Idea | Result |
+|---|---|
+| Long setup: top gainers with volume, a short-heavy crowd and a divergence | Out-of-sample 4h mean +0.01 %, 95 % interval −1.11 to +1.10 % |
+| Short setup: the mirror image on top losers | Out-of-sample 4h mean −0.06 %, 95 % interval −0.92 to +0.80 % |
+| Daily trend following on the 30 most traded coins | Alpha t-value 1.09 where 2 was required, and a loss in the second half |
+| Shorting top gainers with a long-heavy crowd | In-sample check only: 24h day mean +0.25 % against a bar of +0.30 %, so dropped |
+
+"No proven edge" is not proof that there is none. The out-of-sample intervals are about ±1 point at 4 hours, and a small edge could hide inside them.
+
+How I tried to avoid fooling myself:
+
+- The setup data was split in time. For each side, one of 72 threshold combinations was picked on data up to June 2025 and then judged once on the months after. The Short pick lost money there. The Long pick stayed positive on average, but its interval includes zero and it got worse through 2026.
+- Both setups were compared with a simple baseline (top movers with volume), and the intervals resample whole days, because signals on the same day are not independent.
+- The trend test's rules and pass conditions were [written down and committed](docs/trials.md) before the result, and it was run once. A long/short version looked better, but it had been declared information only, so it does not count.
+- Those months have now been seen. A new idea has to be judged on data from after October 2026.
+
+The live alert thresholds were left unchanged, and an alert means "look at this coin", not "trade it". Full numbers and known limits: [setup backtest](docs/milestone-5-results.md) and [trial log](docs/trials.md).
 
 ## Run it
 
-Requires Node 20 or newer.
+You need Node.js 22.13 or newer in the 22 line, or 24 and up, and a network where Binance is reachable. No API key is needed.
 
 ```
 npm install
 npm start
 ```
 
-Open http://127.0.0.1:8787. `npm start` builds the web app and starts the backend, which serves the app and its data on that one address. The browser only talks to the backend, never to Binance.
+Then open http://127.0.0.1:8787. The [user guide](docs/guide.md) covers the panels, alerts, journal, settings and what to do if Binance is blocked. The backtester has [its own README](apps/backtest/README.md).
 
-This is the build to use day to day: coin switches are about 60 ms faster than on the dev server (see `docs/milestone-2a-review-notes.md`). After pulling new code, stop it and run `npm start` again.
-
-### While changing the code
+## Test it
 
 ```
-npm run dev
-```
-
-Open http://127.0.0.1:5173. This runs the backend on 8787 and the Vite dev server on 5173, with reload on every change.
-
-## Using it
-
-- **Up / Down** step to the previous / next coin of the watchlist and load it into the active tab. They work wherever you last clicked (a chart, a tab), except while typing in a field or with a dialog or menu open. Holding the key moves only the highlight; the coin loads when you let go.
-- **Click** a row to load that coin into the active tab. **Ctrl+click** or **middle-click** opens it in a new tab in the background.
-- **Crypto / TradFi / All** above the list filters it; stepping follows the filtered list. While you step, the list order is frozen for 10 seconds so "next" stays where it was.
-- Each pane has a timeframe menu and an **Indicators** menu. Hover an indicator in the legend to hide it, open its settings, move it or remove it. `▦ +` adds a pane, `+` a tab.
-- A coin change keeps the charts and resets them: the new coin's decimals, auto-scale on every pane, the latest 100 bars.
-
-### The frame
-
-- The panels (Charts, Lists, Reference, Market Overview, News) can be dragged by their tab, stacked, and resized at their borders. Charts and Lists cannot be closed; the others can, and **+ Panel** in the top bar brings them back (up to three reference charts). News is a placeholder until a later milestone. **Alerts** is a panel of its own, by default stacked with Market Overview.
-- The **reference chart** shows BTC on the daily timeframe by default. Click its symbol to pick another, and its timeframe and indicators work like any pane. Lists, clicks and Up / Down never change it. Its crosshair follows the coin panes by time, and the other way round.
-- `⋯` next to `▦ +` saves the active tab's panes as the default for new tabs, or resets it to the built-in four.
-
-### Lists
-
-- **Futures** is the full watchlist. **Signals** and your own lists (`+` to create, `▾` on a list's tab to rename or delete it) hold coins in the order you added them; Up / Down step through the list you are viewing, and the coins after the active one are kept warm so stepping stays fast.
-- Paste symbols into the box above a list and press **Add** (or Ctrl+Enter). Separators can be commas, spaces, semicolons or new lines, and the usual chat forms are understood: `THE`, `$THE`, `#the`, `THEUSDT`, `THE/USDT`, `THEUSDT.P`, `THE-PERP`, `PEPE` (finds `1000PEPEUSDT`). Coins already in the list are not added twice; anything not found is named under the box.
-- A header click sorts a list for the moment; **Pasted order** goes back. `✕` on a row (or **Delete** with the row marked) removes a coin; **Clear** empties the list after asking. A coin Binance no longer lists stays greyed and cannot be loaded.
-
-### Alerts
-
-- The **Alerts** panel (or the bell in the top bar) lists the rules with their scope, a switch, edit and delete. **+ New** adds one: price cross (one coin), OI change over a window, funding level or trend (a coin, a market or a list; the trend can also require rising 1m volume, the last 15 bars against the 15 before), lean change or crowded-side flip (the coins of your open tabs). **Export** / **Import** move the rules as a file.
-- **Long setup** and **Short setup** are built in (Long on, Short off). They watch the whole market for a top gainer (loser) with volume, a green (red) day, the shorts (longs) in the majority and a fresh divergence on 4h. The five conditions of each short-listed coin show under the rule. A setup fires once per event: not again by time, nor after a restart.
-- Right-click on the price pane: **Alert at 0.0102** (the price under the pointer; it crosses up when set above the price, down when below). The form does the same unless you pick a direction. The alert shows as a dashed line on every pane of the coin; drag it to move the level, right-click it to remove it.
-- A firing shows a toast in every window; one window plays a tone and shows a browser notification, also with the tab in the background. Sound starts after your first click in the page; notification permission is asked when you first save an alert. A notification click opens the coin.
-- Alerts that fire while no window is open are counted on the bell and listed as missed; the history keeps the last 30 days (2,000 entries).
-
-### Journal
-
-The **Journal** panel measures whether your own trades make money. It never places an order: a real position is opened and closed at the exchange by you.
-
-- **Log a trade:** right-click the price pane at your stop price (**Log long, stop X** below the last price, **Log short, stop X** above), or press **Log trade** in the Journal or Alerts panel, or `✚` on a fired alert. Pick at least one reason tag and a confidence of 1-3, then press Enter. The stop must be at least 0.3 % away. One open trade per coin, for real and paper each.
-- The backend sets the time and entry price when you save, and records the market around it (funding, OI, long/short, volume rank, divergences, order book, BTC, your checklist). Nothing saved can be edited or deleted afterwards. A mistake can be marked **void** with a reason, only in the first 5 minutes and only if neither the stop nor the target was touched before your click; it stays visible, and its result is still measured.
-- **A trade ends** at the stop, the target, after 24 hours, or when you press **Close**. Exits come from 1m candles, so a trade that ended while the app was closed is worked out on the next start. Stop and target in the same candle count as the stop, and closing by hand does not beat a stop touched earlier. A close or void is worked out when its minute is over.
-- **Moving the stop:** drag the stop line of an open trade on its chart, or type a new stop in the Journal panel. Only tighter, never at or beyond the price, and not after a close, void or touch. The old stop holds until the end of that minute, the new one from the next. Every move is saved with its time and shown in the trade's details; R always uses the original stop. A real stop is moved at the exchange by you.
-- **Pending:** a result is final only when every candle, BTC's candles and every funding settlement are there. Until then the trade is "pending", its details say what is missing, and Stats counts it apart. "Delisted" is used only when Binance says so.
-- **Stats** keeps real and paper apart. Results are net of 0.14 % costs and funding, next to the same number minus what BTC did in that window. Under 30 trades or 15 days it only says "too few to judge"; up to 99 trades the numbers are "early, no verdict"; from 100 trades it gives a verdict from the 95 % interval. Splits by side, confidence, tag and stop moved or not are information only.
-- Trades are kept in `journal.jsonl` in the data folder, with a second copy in `journal.bak.jsonl`. They are not part of the workspace export.
-
-### Layouts, export and import
-
-- **Layout** in the top bar switches between named layouts (up to 40), and saves the current one under a new name, renames or deletes it. A layout holds the panel arrangement, the coin tabs and the reference charts; lists and settings are shared by all layouts.
-- **Export** downloads the whole workspace as `scalphelper-workspace-<date>.json`. **Import** reads such a file, checks it, and after you confirm replaces the whole workspace. A file that fails the check changes nothing and the reason is shown.
-- The workspace is saved by the backend half a second after each change, and when the window is closed or hidden. It lives in `workspace.json` in the data folder (`DATA_DIR`, by default `.data/` in the project folder); the previous version is kept as `workspace.bak.json`, and a damaged file is set aside and the backup used. It is no longer kept in the browser's `localStorage`; a 2a workspace found there is carried over once on the first start.
-- Add `?perf=1` to the address to see switch times (last / median / 95th percentile) in the status bar. The status bar also shows how much of Binance's request weight is in use, and turns amber when the background open-interest sweep has had to slow down.
-
-## If Binance is not reachable
-
-Check first:
-
-```
-npm run check:binance
-```
-
-It tests each REST endpoint and the WebSocket streams the app uses and prints `OK` or `FAIL` per line. If they fail, set an HTTPS proxy before starting (PowerShell):
-
-```
-$env:HTTPS_PROXY = "http://127.0.0.1:1080"
-npm run check:binance
-npm run dev
-```
-
-Both REST calls and WebSocket connections go through the proxy.
-
-## Settings (environment variables)
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `HTTPS_PROXY` | none | Proxy for all Binance traffic |
-| `PORT` | `8787` | Backend port, and the address of the app under `npm start` (also set `BACKEND_URL` for the web dev server if you change it) |
-| `ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Browser origins allowed to use the backend, REST and WebSocket (comma-separated). Requests from other web pages get 403. Under `npm start` the backend's own address (`http://127.0.0.1:<PORT>`, `http://localhost:<PORT>`) is allowed as well |
-| `OI_WINDOW_MIN` | `15` | Window of the "OI chg %" column |
-| `SWEEP_INTERVAL_SEC` | `30` | How often open interest is refreshed for all symbols |
-| `SELECTED_POLL_SEC` | `5` | How often open interest is refreshed for the open chart |
-| `BINANCE_REST` | `https://fapi.binance.com` | Futures REST base |
-| `BINANCE_WS` | `wss://fstream.binance.com/market` | Futures WebSocket base |
-| `OI_CACHE_FILE` | `.cache/oi-history.json` | Where recent OI samples are kept between restarts |
-| `DATA_DIR` | `.data` (in the project folder) | Where the workspace is saved (`workspace.json`, `workspace.bak.json`), and the alerts: rules, cooldowns, what each setup last fired for and the history counter in `alerts.json` (backup `alerts.bak.json`, used when `alerts.json` cannot be read), the alert history in `alert-history.jsonl` (newest 2,000 entries of the last 30 days) |
-| `CEIL_WEIGHT_ALERTS`, `CEIL_OIHIST_ALERTS` | `85`, `60` | How far alert requests (setup short list, tab alerts) may fill Binance's request weight and OI-history limits, in percent. Alert requests wait behind the browser's own preloads. The same `CEIL_WEIGHT_<LANE>` / `CEIL_OIHIST_<LANE>` form works for the other lanes |
-| `WEIGHT_LOG` | off | `1`: the backend logs one line a minute with Binance's used-weight header, the request weight per endpoint, and the weight and OI-history requests per budget lane (`alerts`, `preload`, `sweep`, …) |
-
-## How the data works
-
-- Price, 24h change, USD volume and funding come from two all-market Binance streams.
-- Open interest has no all-market stream, so the backend asks per symbol: every symbol about every 30 seconds, the active tab's coin every 5 seconds.
-- "OI chg %" compares the latest open interest with the value 15 minutes earlier. At startup the backend fetches the last 15 minutes of history per symbol so the column fills within about a minute; recent samples are also cached in `.cache/` so a restart does not have to fetch them again.
-- The watchlist shows open interest in USD (so it can be sorted across coins). The chart header and OI pane show it in coins.
-- The backend keeps the candles and OI history of the coins on screen, of the other open tabs and of the likely next coin in memory, kept exact by Binance's live stream, so a step to a warmed coin needs no request to Binance.
-- Every Binance request goes through a budget that reads Binance's used-weight header. Background work (the sweep, pre-loading) gives way first; the active coin waits only at 95 % of the limit.
-- Binance keeps about 30 days of open interest history, with 5 minutes as the finest step. On a 1m chart the past OI line moves in 5-minute steps; on D/1W/M charts it covers the last 30 days only.
-
-## Backtest
-
-An offline CLI replays the Long and Short setup alerts over Binance's bulk history and reports what followed each signal:
-
-```
-npm run backtest -- all --side long
-```
-
-See `apps/backtest/README.md` for the stages, options and outputs.
-
-## Tests
-
-```
-npm test          # all unit tests; they never contact Binance
+npm test
 npm run typecheck
 ```
 
-Tests read recorded Binance responses from `fixtures/`. To refresh them: `npm run check:binance -- --record`.
+The suite has 1,974 tests. They run on recorded and synthetic data and never contact Binance.
 
-## Layout
+## Built with Claude Code
 
-```
-apps/server      Backend: Binance connections, OI polling, REST + WebSocket API
-apps/web         Browser app: dock frame, lists, coin tabs, reference and chart panes
-apps/backtest    Offline setup backtest over Binance bulk history (CLI)
-packages/shared  Types, indicators and pure logic used by both
-fixtures         Recorded Binance responses for tests
-scripts          Reachability check and fixture recorder
-```
+I set the goals and the rules, reviewed the designs and tested the app. The AI wrote most of the code, and nearly every commit carries a co-author line that says so.
 
-Charts use TradingView's `lightweight-charts` (Apache-2.0); its small logo on the chart is the required attribution.
+## Disclaimer
 
-## Third-party notices
+This is a monitoring and research tool, not financial advice. Trading futures can lose you money quickly, and nothing here has been shown to make any.
 
-The charts are drawn with TradingView Lightweight Charts (Apache-2.0). Its attribution notice is in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the link to tradingview.com that its licence asks for is in the status bar.
+## License
+
+[MIT](LICENSE). The charts use TradingView Lightweight Charts (Apache-2.0); see [third-party notices](THIRD-PARTY-NOTICES.md).

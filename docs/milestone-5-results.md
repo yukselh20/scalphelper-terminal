@@ -1,7 +1,7 @@
 # Milestone 5 results: the setup backtest
 
-Date: 2026-12-25. Runs `20261124-1753-long` (commit `5ab3fd2`) and `20261224-2201-short`
-(commit `b9be551`), same settings. The numbers come from each run's `report.md` in `backtest-out/`
+Date: 2026-12-25. Runs `20261124-1753-long` (commit `726c9dc`) and `20261224-2201-short`
+(commit `6711eac`), same settings. The numbers come from each run's `report.md` in `backtest-out/`
 (gitignored).
 
 ## Conclusion

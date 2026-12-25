@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import { checkStop, finishByHand, finishByTime, fundingPaid, hasHour, startWalk, tradeResult, validateTradeInput, walkBars, walkRange, type TradeSide } from './journal';
+import type { Candle } from './types';
+
+const MIN = 60_000;
+const T0 = Date.UTC(2026, 11, 1, 10, 0, 0);
+const ENTRY_AT = T0 + 37_000;
+const trade = (side: TradeSide = 'long', patch: { stop?: number; target?: number | null } = {}) => ({ side, entry: 100, t: ENTRY_AT, stop: side === 'long' ? 98 : 102, target: null as number | null, ...patch });
+/** The nth 1m candle after the entry's minute (1 = the first full one). */
+const bar = (n: number, o: number, h: number, l: number, c: number): Candle => ({ t: (T0 + n * MIN) / 1000, o, h, l, c, v: 1 });
+
+const INPUT = { id: 'abcdefgh-1', symbol: 'AUSDT_PERP', side: 'long', mode: 'paper', stop: 98, tags: ['OI'], confidence: 2 };
+
+describe('validateTradeInput', () => {
+  it('returns a clean copy without a client time or entry price', () => {
+    const got = validateTradeInput({ ...INPUT, tags: [' OI ', 'oi', 'level'], note: ' x ', t: 5, entry: 1 });
+    expect(got).toEqual({ ok: true, value: { ...INPUT, target: null, tags: ['OI', 'level'], note: 'x' } });
+  });
+  it.each([
+    [{ stop: undefined }, /stop price/],
+    [{ stop: Number.NaN }, /stop price/],
+    [{ target: -1 }, /target/],
+    [{ tags: [' '] }, /at least one tag/],
+    [{ confidence: undefined }, /confidence/],
+    [{ confidence: 4 }, /confidence/],
+    [{ side: 'up' }, /side/],
+    [{ mode: 'demo' }, /mode/],
+    [{ note: 'x'.repeat(281) }, /280/],
+    [{ id: 'short' }, /id/],
+  ])('refuses %o', (patch, error) => {
+    expect(validateTradeInput({ ...INPUT, ...patch })).toEqual({ ok: false, error: expect.stringMatching(error) });
+  });
+});
+
+describe('checkStop', () => {
+  it('needs 0.3 % on the losing side', () => {
+    expect(checkStop('long', 100, 99.7, null)).toBeNull();
+    expect(checkStop('long', 100, 99.701, null)).toMatch(/at least 0.3 %/);
+    expect(checkStop('short', 100, 100.3, null)).toBeNull();
+    expect(checkStop('long', 100, 101, null)).toMatch(/below/);
+    expect(checkStop('short', 100, 99, null)).toMatch(/above/);
+    expect(checkStop('long', 100, 49, null)).toMatch(/at most 50/);
+  });
+  it('needs the target on the winning side', () => {
+    expect(checkStop('long', 100, 98, 101)).toBeNull();
+    expect(checkStop('long', 100, 98, 99)).toMatch(/above/);
+    expect(checkStop('short', 100, 102, 101)).toMatch(/below/);
+  });
+});
+
+describe('walking a trade', () => {
+  it('ignores the candle of the entry minute and exits at the stop', () => {
+    const w = startWalk(trade());
+    walkBars(w, [bar(0, 97, 120, 90, 100), bar(1, 100, 101, 99, 100.5), bar(2, 100.5, 103, 97.5, 98.5)]);
+    // The exit candle's high of 103 may have come after the stop: not counted.
+    expect(w.exit).toEqual({ kind: 'stop', t: T0 + 3 * MIN - 1, price: 98, bestPct: expect.closeTo(1), worstPct: expect.closeTo(-2), partial: false });
+  });
+  it('stop and target in one candle count as the stop', () => {
+    const w = startWalk(trade('long', { target: 104 }));
+    walkBars(w, [bar(1, 100, 105, 97, 104)]);
+    expect(w.exit).toMatchObject({ kind: 'stop', price: 98 });
+  });
+  it('a gap past the stop fills at the open, a gap past the target at the target', () => {
+    const a = startWalk(trade());
+    walkBars(a, [bar(1, 95, 96, 94, 95)]);
+    expect(a.exit).toMatchObject({ kind: 'stop', price: 95, worstPct: expect.closeTo(-5) });
+    const b = startWalk(trade('long', { target: 104 }));
+    walkBars(b, [bar(1, 106, 107, 105, 106)]);
+    expect(b.exit).toMatchObject({ kind: 'target', price: 104, bestPct: expect.closeTo(4) });
+  });
+  it('mirrors for a short', () => {
+    const w = startWalk(trade('short', { target: 95 }));
+    walkBars(w, [bar(1, 100, 101, 96, 97), bar(2, 97, 97, 94.9, 95)]);
+    expect(w.exit).toMatchObject({ kind: 'target', price: 95, bestPct: expect.closeTo(5), worstPct: expect.closeTo(-1) });
+    const s = startWalk(trade('short'));
+    walkBars(s, [bar(1, 100, 102, 100, 101)]);
+    expect(s.exit).toMatchObject({ kind: 'stop', price: 102 });
+  });
+  it('judges the entry minute by the prices seen in it', () => {
+    const w = startWalk(trade());
+    walkRange(w, { hi: 100.2, lo: 97.9, complete: true }, T0 + MIN - 1);
+    expect(w.exit).toMatchObject({ kind: 'stop', price: 98, t: T0 + MIN - 1 });
+    const p = startWalk(trade());
+    walkRange(p, { hi: 100, lo: 100, complete: false }, T0 + MIN - 1);
+    finishByHand(p, T0 + 5 * MIN, 101);
+    expect(p.exit).toMatchObject({ kind: 'manual', price: 101, partial: true, bestPct: expect.closeTo(1) });
+  });
+  it('ends after 24 h at the last close inside them, in one go or in pieces', () => {
+    const bars = Array.from({ length: 1441 }, (_, i) => bar(i + 1, 100, 100.5, 99.5, 100 + i / 1441));
+    const whole = startWalk(trade());
+    walkBars(whole, bars);
+    const pieces = startWalk(trade());
+    for (let i = 0; i < bars.length; i += 100) walkBars(pieces, bars.slice(Math.max(0, i - 3), i + 100));
+    expect(whole.exit).toMatchObject({ kind: 'time', t: ENTRY_AT + 1440 * MIN, price: bars[1438]!.c });
+    expect(pieces.exit).toEqual(whole.exit);
+  });
+  it('a coin whose candles stopped exits at its last price as delisted', () => {
+    const w = startWalk(trade());
+    walkBars(w, [bar(1, 100, 100, 99, 99.4)]);
+    finishByTime(w);
+    expect(w.exit).toMatchObject({ kind: 'delisted', price: 99.4, t: T0 + 2 * MIN - 1 });
+  });
+  it('an exit is final', () => {
+    const w = startWalk(trade());
+    walkBars(w, [bar(1, 100, 100, 97, 99)]);
+    const first = w.exit;
+    finishByHand(w, T0 + 9 * MIN, 120);
+    walkBars(w, [bar(2, 99, 120, 90, 100)]);
+    expect(w.exit).toBe(first);
+  });
+});
+
+describe('results', () => {
+  it('funding: paid by the side, only settlements after the entry and up to the exit, on their minute', () => {
+    const rates = [{ t: T0, rate: 1 }, { t: T0 + 15, rate: 0.01 }, { t: T0 + 60 * MIN + 15, rate: 0.02 }];
+    expect(fundingPaid('long', rates, T0, T0 + 60 * MIN)).toBeCloseTo(0.02);
+    expect(fundingPaid('short', rates, T0, T0 + 60 * MIN)).toBeCloseTo(-0.02);
+    expect(fundingPaid('long', rates, T0, T0 + 60 * MIN - 1)).toBe(0);
+    expect(hasHour(T0, T0 + 60 * MIN - 1)).toBe(false);
+    expect(hasHour(T0, T0 + 60 * MIN)).toBe(true);
+    expect(hasHour(T0 + 1, T0 + 5 * MIN)).toBe(false);
+  });
+  it('net after 0.14 % and funding, R by the stop distance, BTC signed by the side', () => {
+    const long = tradeResult({ side: 'long', entry: 100, btcEntry: 50_000, stopPct: 2 }, 98, 50_500, 0.01);
+    expect(long.netPct).toBeCloseTo(-2.15);
+    expect(long.r).toBeCloseTo(-1.075);
+    expect(long.btcPct).toBeCloseTo(1);
+    const short = tradeResult({ side: 'short', entry: 100, btcEntry: 50_000, stopPct: 2 }, 98, 50_500, -0.01);
+    expect(short.netPct).toBeCloseTo(1.87);
+    expect(short.btcPct).toBeCloseTo(-1);
+  });
+});

@@ -1,7 +1,7 @@
 # Setup backtest
 
 Replays the app's Long and Short setup alerts over Binance USD-M futures history and reports what
-followed each signal. Design: `docs/superpowers/specs/2026-11-18-milestone-5-backtest-design.md`.
+followed each signal. Design: `docs/superpowers/specs/2026-11-18-milestone-5-backtest-design.md`. Results: `docs/milestone-5-results.md`.
 
 - Data comes only from `data.binance.vision` bulk files, cached in `.cache/backtest/` (gitignored).
   The one live request is `exchangeInfo` (weight 1) per `symbols` run, for the TradFi list; `--offline` skips it.

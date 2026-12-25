@@ -184,11 +184,12 @@ const CSV_HEAD = [
  * One line per signal and horizon (one "no entry" line for a signal without an entry bar).
  * In-sample signals of every variant; out-of-sample signals only of the chosen grid variant and
  * the baseline, so the other variants' out-of-sample results are never written (no grid snooping).
+ * Line by line: the whole file can be longer than a string may be.
  */
-export function signalsCsv(input: ReportInput): string {
+export function* signalsCsvLines(input: ReportInput): Generator<string> {
   const { chosen } = selection(input);
   const oosShown = new Set(['baseline', ...(chosen ? [chosen] : [])]);
-  const lines = [CSV_HEAD.join(',')];
+  yield CSV_HEAD.join(',');
   for (const s of input.signals) {
     const r = s.row;
     if (period(r.checkMs, input.isEndMs) === 'OOS' && !oosShown.has(r.variant)) continue;
@@ -199,8 +200,7 @@ export function signalsCsv(input: ReportInput): string {
       const body = o
         ? [o.horizon, time(o.entryMs), o.entry, time(o.exitMs), o.exit, o.heldMin, o.grossPct, o.fundingPct, o.netPct, o.mfePct, o.maePct, o.delisted, o.incomplete]
         : ['no entry', '', '', '', '', '', '', '', '', '', '', '', ''];
-      lines.push([...head, ...body, ...conds].map(csvCell).join(','));
+      yield [...head, ...body, ...conds].map(csvCell).join(',');
     }
   }
-  return `${lines.join('\n')}\n`;
 }

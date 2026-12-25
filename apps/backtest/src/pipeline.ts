@@ -7,12 +7,13 @@ import { dataType, downloadAll, estimate } from './download';
 import { btcRegime, dayOpenDistPct, DEFAULT_BUCKETS, oiChangePct, type BucketSpec, type Readings } from './filters';
 import { CoinHistory } from './history';
 import { DAY_MS, fundingKey, KLINES_PREFIX, kline15mPrefix, klineKey, metricsKey, monthEndMs, monthInKey, monthOf, monthsBetween, monthStartMs } from './keys';
+import { readLines, writeLines } from './lines';
 import { listKeys, listPrefixes, type Fetcher } from './listing';
 import { CHECK_MS, MarketTimeline } from './market';
 import { outcomes, type Costs, type Outcome } from './outcomes';
 import type { KlineCols } from './parse';
 import { replay, type SignalRow } from './replay';
-import { renderReport, signalsCsv, type Coverage, type ReportInput } from './report';
+import { renderReport, signalsCsvLines, type Coverage, type ReportInput } from './report';
 import { concatCols, DataStore } from './store';
 import { buildUniverse, type UniverseSymbol } from './universe';
 import { DEFAULT_GRID, variantsFor, type GridSpec } from './variants';
@@ -313,15 +314,16 @@ class Pipeline {
       };
       lines.push(JSON.stringify({ row, readings }));
     });
-    writeFileSync(join(dir, 'signals.jsonl'), lines.join('\n') + (lines.length ? '\n' : ''));
+    writeLines(join(dir, 'signals.jsonl'), lines);
     writeJson(join(dir, 'run.json'), { id, argv, side, from: this.opts.from, to: this.to(), signalsFrom: this.opts.signalsFrom, isEnd: this.opts.isEnd, costs: this.opts.costs, grid: this.opts.grid, buckets: this.opts.buckets, commit: this.deps.commit, stats });
     this.deps.log(`Run ${id}: ${stats.checks} checks, ${lines.length} signals.`);
     return id;
   }
 
   private signalsOf(id: string): { row: SignalRow; readings: Readings }[] {
-    const text = readFileSync(join(this.deps.outDir, id, 'signals.jsonl'), 'utf8');
-    return text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const out: { row: SignalRow; readings: Readings }[] = [];
+    for (const line of readLines(join(this.deps.outDir, id, 'signals.jsonl'))) if (line) out.push(JSON.parse(line));
+    return out;
   }
 
   private outcomeMonths(s: Sym, checkMs: number): string[] {
@@ -398,7 +400,7 @@ class Pipeline {
       buckets: meta.buckets,
     };
     writeFileSync(join(dir, 'report.md'), renderReport(input));
-    writeFileSync(join(dir, 'signals.csv'), signalsCsv(input));
+    writeLines(join(dir, 'signals.csv'), signalsCsvLines(input));
     this.deps.log(`Report written: ${join(dir, 'report.md')}`);
   }
 }

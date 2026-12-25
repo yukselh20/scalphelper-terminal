@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Readings } from './filters';
 import type { Outcome } from './outcomes';
 import type { SignalRow } from './replay';
-import { renderReport, signalsCsv, type ReportInput } from './report';
+import { renderReport, signalsCsvLines, type ReportInput } from './report';
 
 const DAY = 86_400_000;
 const IS_END = Date.UTC(2025, 6, 1) - 1;
@@ -64,7 +64,7 @@ describe('renderReport', () => {
     const noBaseline = input();
     noBaseline.signals = noBaseline.signals.filter((s) => !(s.row.variant === 'baseline' && s.row.checkMs <= IS_END));
     expect(() => renderReport(noBaseline)).toThrow(/baseline has no in-sample/);
-    expect(() => signalsCsv(noBaseline)).toThrow(/baseline has no in-sample/);
+    expect(() => [...signalsCsvLines(noBaseline)]).toThrow(/baseline has no in-sample/);
   });
 
   it('marks rows with fewer than 30 signals', () => {
@@ -90,10 +90,10 @@ describe('renderReport', () => {
   });
 });
 
-describe('signalsCsv', () => {
+describe('signalsCsvLines', () => {
   it('a header and one line per signal and horizon, quoting fields with commas', () => {
     const one = { ...input(), signals: [signal('full', 1, Date.UTC(2023, 0, 1)), { ...signal('full', 2, Date.UTC(2023, 0, 2)), outcomes: null }, signal('baseline', 3, Date.UTC(2023, 0, 3))] };
-    const lines = signalsCsv(one).trim().split('\n');
+    const lines = [...signalsCsvLines(one)];
     expect(lines[0]).toMatch(/^variant,side,symbol,check_time/);
     expect(lines).toHaveLength(1 + 3 + 1 + 3);
     expect(lines[1]).toContain('"#1, of 3"');
@@ -101,7 +101,7 @@ describe('signalsCsv', () => {
   });
 
   it('in-sample lines for every variant; out-of-sample lines only for the chosen grid variant and the baseline', () => {
-    const rows = signalsCsv(input()).trim().split('\n').slice(1).map((l) => l.split(','));
+    const rows = [...signalsCsvLines(input())].slice(1).map((l) => l.split(','));
     const variants = (per: string) => new Set(rows.filter((c) => c[4] === per).map((c) => c[0]));
     expect(variants('IS')).toEqual(new Set(VARIANTS));
     expect(variants('OOS')).toEqual(new Set(['baseline', 'grid:n10-vdefault-p1-4h-h1']));

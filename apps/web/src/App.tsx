@@ -12,7 +12,7 @@ import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
-import { api, apiSend, logTrade } from './lib/api';
+import { api, apiSend, closeTrade, logTrade, voidTrade } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
@@ -23,9 +23,9 @@ import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
 import { alertsStore } from './stores/alertsStore';
 import { journalStore } from './stores/journalStore';
-import { JournalPanel } from './components/JournalPanel';
+import { JournalPanel, type JournalActions } from './components/JournalPanel';
 import { TradeForm } from './components/TradeForm';
-import { closeTradeForm, tradeFormStore } from './journalPage';
+import { closeTradeForm, openTradeForm, tradeFormStore } from './journalPage';
 import { useStore } from 'zustand';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
@@ -179,6 +179,13 @@ function startWorkspaceSync(): void {
     if (document.visibilityState === 'hidden') workspaceSync.flush();
   });
 }
+
+const journalActions: JournalActions = {
+  close: closeTrade,
+  voidTrade,
+  open: openAlertCoin,
+  logTrade: () => openTradeForm({ symbol: activeTab(tabsStore.getState().workspace).symbolId }),
+};
 
 /** The log form, over everything, while a chart or a panel asked for it. */
 function LogTrade() {
@@ -334,7 +341,7 @@ function Trading() {
         case 'alerts':
           return <AlertsPanel store={alertsStore} tabs={tabsStore} actions={alertsActions} />;
         case 'journal':
-          return <JournalPanel store={journalStore} />;
+          return <JournalPanel store={journalStore} actions={journalActions} />;
       }
     },
     [epoch, crosshair, coin, stepping, workspace.settings.marketFilter],

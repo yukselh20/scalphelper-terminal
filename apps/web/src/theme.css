@@ -1556,3 +1556,115 @@ input:focus-visible,
   border-color: var(--down);
   color: var(--down);
 }
+.journal-panel {
+  height: 100%;
+  overflow: auto;
+  padding: 6px 10px 12px;
+  font-size: 12px;
+}
+.journal-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.journal-header .active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.journal-note {
+  margin: 6px 0;
+  color: var(--warn);
+}
+.journal-trades {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.journal-trade {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+.journal-trade.void .journal-line > span {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.journal-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.journal-panel .coin-link,
+.journal-panel .link-button,
+.journal-panel .icon-button {
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.journal-panel .coin-link {
+  font-weight: 600;
+}
+.journal-panel .link-button {
+  color: var(--muted);
+  text-decoration: underline;
+}
+.journal-mode {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+}
+.journal-mode.real {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.journal-details dl {
+  margin: 4px 0;
+}
+.journal-details dl > div {
+  display: flex;
+  gap: 8px;
+}
+.journal-details dt {
+  flex: 0 0 130px;
+  color: var(--muted);
+}
+.journal-details dd {
+  margin: 0;
+}
+.journal-panel h3 {
+  margin: 12px 0 2px;
+  font-size: 13px;
+}
+.journal-panel h4 {
+  margin: 8px 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.journal-panel section p {
+  margin: 2px 0;
+}
+.journal-table {
+  overflow-x: auto;
+}
+.journal-table table {
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+.journal-table th,
+.journal-table td {
+  padding: 2px 8px 2px 0;
+  text-align: right;
+  font-weight: 400;
+}
+.journal-table th {
+  color: var(--muted);
+}
+.journal-table th[scope='row'] {
+  text-align: left;
+  color: inherit;
+}

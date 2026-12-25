@@ -23,7 +23,7 @@ function DialogFrame({ title, onClose, children }: { title: string; onClose(): v
 }
 
 /** Asks for a name. The caller checks it and passes back an error sentence, or closes the dialog. */
-export function PromptDialog({ title, initial = '', error, onSubmit, onClose }: { title: string; initial?: string; error?: string | null; onSubmit(value: string): void; onClose(): void }) {
+export function PromptDialog({ title, label = 'Name', initial = '', error, onSubmit, onClose }: { title: string; label?: string; initial?: string; error?: string | null; onSubmit(value: string): void; onClose(): void }) {
   const [value, setValue] = useState(initial);
   return (
     <DialogFrame title={title} onClose={onClose}>
@@ -36,7 +36,7 @@ export function PromptDialog({ title, initial = '', error, onSubmit, onClose }: 
           }}
         >
           <h2 id={titleId}>{title}</h2>
-          <input type="text" aria-label="Name" autoFocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.target.select()} />
+          <input type="text" aria-label={label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.target.select()} />
           {error && (
             <p role="alert" className="dialog-error">
               {error}

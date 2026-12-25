@@ -6,7 +6,7 @@ its result and run once. A rerun with any rule changed is a new trial with its o
 | # | Date | Trial | Status |
 |---|---|---|---|
 | 1 | 2026-12-25 | Idea 3 check: short top gainers with long share > 50 %, 24h, in-sample | Dropped: day mean +0.25 %, bar +0.30 % |
-| 2 | 2026-12-25 | Daily time-series trend, top 30 perps (`trend-test`) | Registered, not run yet |
+| 2 | 2026-12-25 | Daily time-series trend, top 30 perps (`trend-test`) | Not proven: alpha t 1.09, second half −1.12 % |
 
 ## Trial 1: idea 3 check
 
@@ -88,3 +88,30 @@ Statistics
 - Halves: 2022-01-01 to 2024-05-31 and 2024-06-01 to 2026-10-31, each compounded.
 - Coin share of the profit: the coin's daily contributions (its P&L / that day's starting equity)
   summed, over the same sum for all coins. If the total is not positive, this condition fails.
+
+### Result
+
+Run once on 2026-12-25 at commit `b9edfe2` (spec registered in `0a48444`), output in
+`backtest-out/20261225-0724-trend/` (gitignored). **Not proven.**
+
+| Condition | Result | |
+|---|---|---|
+| Alpha t >= 2 | 1.09 | not met |
+| Net return positive in both halves | +6.60 % and −1.12 % | not met |
+| No coin above 50 % of the profit | DOGE, 22.0 % | met |
+
+| Version | Net return | Per year | Sharpe | Max drawdown | Alpha per year | Alpha t | Beta |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Strategy (long/flat) | +5.40 % | +1.09 % | 0.29 | −5.59 % | +1.35 % | 1.09 | 0.38 |
+| Benchmark (always long) | −3.75 % | −0.79 % | −0.06 | −12.44 % | – | – | 1 |
+| Long/short, information only | +13.77 % | +2.70 % | 0.49 | −6.29 % | +2.72 % | 1.10 | −0.24 |
+
+- The weight rule keeps the book small: the strategy's mean gross exposure is 5 % of equity, the
+  benchmark's 12 %. Returns and drawdowns are on that scale; Sharpe and t do not depend on it.
+- Costs took 1.36 points and funding 0.95 points over the period (sums of daily fractions).
+- 40 of 22,716 held coin-days had no funding file and count as zero.
+- The long/short version was declared information only. Its t is no better, and picking it now would
+  be choosing after seeing the result.
+- Check: a separate Python implementation reading the raw files gave the same daily returns for all
+  three versions. It took the coins that were ever in the universe from this run, so it does not
+  check the volume ranking against the coins that never were.

@@ -70,6 +70,29 @@ describe('BinanceStream', () => {
     expect(stream.tickerAgeMs()).toBe(11_000);
   });
 
+  it('binanceNow: the time inside the ticker frame, run on; not the PC clock, and null without a fresh frame', () => {
+    const { socket, stream } = setup();
+    socket.connect();
+    expect(stream.binanceNow()).toBeNull();
+    const at = 1_800_000_000_000;
+    const frame = (e: number) => ({ stream: '!ticker@arr', data: [{ e: '24hrTicker', E: e - 5, s: 'AUSDT', c: '1', P: '1', q: '1' }, { e: '24hrTicker', E: e, s: 'BUSDT', c: '1', P: '1', q: '1' }] });
+    socket.emit('message', frame(at));
+    expect(stream.binanceNow()).toBe(at);
+    vi.advanceTimersByTime(4000);
+    expect(stream.binanceNow()).toBe(at + 4000);
+    // A late frame never turns the clock back.
+    socket.emit('message', frame(at + 3500));
+    expect(stream.binanceNow()).toBe(at + 4000);
+    vi.advanceTimersByTime(10_001);
+    expect(stream.binanceNow()).toBeNull();
+    // The PC clock is set, or the PC slept: wait for the next frame.
+    socket.emit('message', frame(at + 60_000));
+    vi.setSystemTime(Date.now() - 2 * 3_600_000);
+    expect(stream.binanceNow()).toBeNull();
+    socket.emit('message', frame(at + 61_000));
+    expect(stream.binanceNow()).toBe(at + 61_000);
+  });
+
   it('feeds ticker and mark price frames into the store', () => {
     const { socket, store } = setup();
     socket.connect();

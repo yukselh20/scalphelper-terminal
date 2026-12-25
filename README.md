@@ -55,6 +55,18 @@ Open http://127.0.0.1:5173. This runs the backend on 8787 and the Vite dev serve
 - A firing shows a toast in every window; one window plays a tone and shows a browser notification, also with the tab in the background. Sound starts after your first click in the page; notification permission is asked when you first save an alert. A notification click opens the coin.
 - Alerts that fire while no window is open are counted on the bell and listed as missed; the history keeps the last 30 days (2,000 entries).
 
+### Journal
+
+The **Journal** panel measures whether your own trades make money. It never places an order: a real position is opened and closed at the exchange by you.
+
+- **Log a trade:** right-click the price pane at your stop price (**Log long, stop X** below the last price, **Log short, stop X** above), or press **Log trade** in the Journal or Alerts panel, or `✚` on a fired alert. Pick at least one reason tag and a confidence of 1-3, then press Enter. The stop must be at least 0.3 % away. One open trade per coin, for real and paper each.
+- The backend sets the time and entry price when you save, and records the market around it (funding, OI, long/short, volume rank, divergences, order book, BTC, your checklist). Nothing saved can be edited or deleted afterwards. A mistake can be marked **void** with a reason, only in the first 5 minutes and only if neither the stop nor the target was touched before your click; it stays visible, and its result is still measured.
+- **A trade ends** at the stop, the target, after 24 hours, or when you press **Close**. Exits come from 1m candles, so a trade that ended while the app was closed is worked out on the next start. Stop and target in the same candle count as the stop, and closing by hand does not beat a stop touched earlier. A close or void is worked out when its minute is over.
+- **Moving the stop:** drag the stop line of an open trade on its chart, or type a new stop in the Journal panel. Only tighter, never at or beyond the price, and not after a close, void or touch. The old stop holds until the end of that minute, the new one from the next. Every move is saved with its time and shown in the trade's details; R always uses the original stop. A real stop is moved at the exchange by you.
+- **Pending:** a result is final only when every candle, BTC's candles and every funding settlement are there. Until then the trade is "pending", its details say what is missing, and Stats counts it apart. "Delisted" is used only when Binance says so.
+- **Stats** keeps real and paper apart. Results are net of 0.14 % costs and funding, next to the same number minus what BTC did in that window. Under 30 trades or 15 days it only says "too few to judge"; up to 99 trades the numbers are "early, no verdict"; from 100 trades it gives a verdict from the 95 % interval. Splits by side, confidence, tag and stop moved or not are information only.
+- Trades are kept in `journal.jsonl` in the data folder, with a second copy in `journal.bak.jsonl`. They are not part of the workspace export.
+
 ### Layouts, export and import
 
 - **Layout** in the top bar switches between named layouts (up to 40), and saves the current one under a new name, renames or deletes it. A layout holds the panel arrangement, the coin tabs and the reference charts; lists and settings are shared by all layouts.

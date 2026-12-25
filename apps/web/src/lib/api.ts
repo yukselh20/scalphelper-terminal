@@ -1,4 +1,4 @@
-import type { AlertEntry, AlertRule, AlertStatus } from '@scalphelper/shared';
+import type { AlertEntry, AlertRule, AlertStatus, JournalReply, TradeInput, TradeView } from '@scalphelper/shared';
 
 const OFFLINE = 'Backend offline';
 
@@ -123,3 +123,12 @@ export const deleteAlert = (id: string) => apiJson<unknown>('DELETE', `/api/v1/a
 export const importAlerts = (file: unknown) => apiJson<ImportReply>('POST', '/api/v1/alerts/import', file);
 export const getAlertHistory = (before?: number) => apiJson<AlertEntry[]>('GET', `/api/v1/alerts/history${before === undefined ? '' : `?before=${before}`}`);
 export const ackAlerts = (seq: number) => apiJson<unknown>('POST', '/api/v1/alerts/ack', { seq }).then(() => {});
+
+// ---- trade journal ----
+
+const tradePath = (id: string, what: 'close' | 'void' | 'stop') => `/api/v1/journal/${encodeURIComponent(id)}/${what}`;
+export const getJournal = () => apiJson<JournalReply>('GET', '/api/v1/journal');
+export const logTrade = (trade: TradeInput) => apiJson<TradeView>('POST', '/api/v1/journal', trade);
+export const moveTradeStop = (id: string, stop: number) => apiJson<TradeView>('POST', tradePath(id, 'stop'), { stop });
+export const closeTrade = (id: string) => apiJson<TradeView>('POST', tradePath(id, 'close'), {});
+export const voidTrade = (id: string, reason: string) => apiJson<TradeView>('POST', tradePath(id, 'void'), { reason });

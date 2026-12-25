@@ -19,4 +19,7 @@ export { crowdedSideOf } from './checklist/rows/crowdedSide';
 export * from './alerts';
 export * from './alertSetup';
 export * from './setupFiring';
+export * from './journal';
+export * from './dayStats';
+export * from './journalStats';
 export { symbolKind } from './symbolKind';

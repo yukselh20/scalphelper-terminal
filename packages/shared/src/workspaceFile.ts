@@ -21,7 +21,7 @@ import {
 // plus the global lists and settings. The 2a `Workspace` stays as the view of the active layout,
 // so the tab and pane actions of workspace.ts work on it unchanged.
 
-export type PanelKind = 'coinTabs' | 'reference' | 'lists' | 'marketOverview' | 'news' | 'alerts';
+export type PanelKind = 'coinTabs' | 'reference' | 'lists' | 'marketOverview' | 'news' | 'alerts' | 'journal';
 export interface PanelRecord {
   id: string;
   kind: PanelKind;
@@ -67,7 +67,7 @@ export const WORKSPACE_MAX_BYTES = 1_000_000;
 export const CHECKLIST_MAX_ROWS = 30;
 export const FILE_LIMITS = { layouts: 40, referencePanels: 3, lists: 100, listSymbols: 2000, nameLength: 40 };
 /** Panels of which a layout has at most one. Reference panels are 'ref-<id>'. */
-export const PANEL_IDS = { coinTabs: 'coinTabs', lists: 'lists', marketOverview: 'marketOverview', news: 'news', alerts: 'alerts' } as const;
+export const PANEL_IDS = { coinTabs: 'coinTabs', lists: 'lists', marketOverview: 'marketOverview', news: 'news', alerts: 'alerts', journal: 'journal' } as const;
 const ID_LENGTH = 64;
 const MAIN_GROUP = 'main';
 const REFERENCE_TF = '1d';
@@ -101,7 +101,7 @@ function defaultLayoutState(ws: Workspace, newId: NewId): LayoutState {
 /** The workspace of a 2a browser, carried into the default file. */
 export function fromV1(ws: Workspace, newId: NewId): WorkspaceFile {
   const layout: Layout = { id: newId(), name: 'Default', state: defaultLayoutState(ws, newId) };
-  return fillAlertsPanel(fillDivergenceDefaults({
+  return fillNewPanels(fillDivergenceDefaults({
     version: 2,
     rev: 0,
     layouts: [layout],
@@ -118,13 +118,22 @@ export function fromV1(ws: Workspace, newId: NewId): WorkspaceFile {
  * same file when nothing changes.
  */
 export function fillAlertsPanel(file: WorkspaceFile): WorkspaceFile {
-  if (file.settings.alertsPanelAdded === true) return file;
+  return addPanelOnce(file, 'alerts', 'alertsPanelAdded');
+}
+
+/** The Journal panel of milestone 6, added the same way. */
+export function fillJournalPanel(file: WorkspaceFile): WorkspaceFile {
+  return addPanelOnce(file, 'journal', 'journalPanelAdded');
+}
+
+const fillNewPanels = (file: WorkspaceFile) => fillJournalPanel(fillAlertsPanel(file));
+
+function addPanelOnce(file: WorkspaceFile, kind: 'alerts' | 'journal', flag: 'alertsPanelAdded' | 'journalPanelAdded'): WorkspaceFile {
+  if (file.settings[flag] === true) return file;
   const layouts = file.layouts.map((layout) =>
-    layout.state.panels.some((p) => p.kind === 'alerts')
-      ? layout
-      : { ...layout, state: { ...layout.state, panels: [...layout.state.panels, { id: PANEL_IDS.alerts, kind: 'alerts' as const, linkGroup: null }] } },
+    layout.state.panels.some((p) => p.kind === kind) ? layout : { ...layout, state: { ...layout.state, panels: [...layout.state.panels, { id: PANEL_IDS[kind], kind, linkGroup: null }] } },
   );
-  return { ...file, layouts, settings: { ...file.settings, alertsPanelAdded: true } };
+  return { ...file, layouts, settings: { ...file.settings, [flag]: true } };
 }
 
 const sameIfUnchanged = <T>(before: T[], after: T[]): T[] => (after.every((v, i) => v === before[i]) ? before : after);
@@ -266,7 +275,10 @@ export function closePanel(file: WorkspaceFile, panelId: string): WorkspaceFile 
   });
 }
 
-export function restorePanel(file: WorkspaceFile, kind: 'marketOverview' | 'news' | 'alerts'): WorkspaceFile {
+/** Panels that can be closed and brought back, at most one of each. */
+export type RestorableKind = 'marketOverview' | 'news' | 'alerts' | 'journal';
+
+export function restorePanel(file: WorkspaceFile, kind: RestorableKind): WorkspaceFile {
   return mapActiveLayout(file, (state) => {
     if (state.panels.some((p) => p.kind === kind)) return state;
     return { ...state, panels: [...state.panels, { id: PANEL_IDS[kind], kind, linkGroup: null }] };
@@ -317,7 +329,7 @@ const fail = (path: string, problem: string): never => {
 };
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const MARKET_FILTERS: MarketFilter[] = ['crypto', 'tradfi', 'all'];
-const PANEL_KINDS: PanelKind[] = ['coinTabs', 'reference', 'lists', 'marketOverview', 'news', 'alerts'];
+const PANEL_KINDS: PanelKind[] = ['coinTabs', 'reference', 'lists', 'marketOverview', 'news', 'alerts', 'journal'];
 
 function record(value: unknown, path: string): Record<string, unknown> {
   return isRecord(value) ? value : fail(path, 'not an object');
@@ -395,6 +407,7 @@ function layoutState(value: unknown, path: string): LayoutState {
   if (count('marketOverview') > 1) fail(`${path}.panels`, 'more than one marketOverview panel');
   if (count('news') > 1) fail(`${path}.panels`, 'more than one news panel');
   if (count('alerts') > 1) fail(`${path}.panels`, 'more than one alerts panel');
+  if (count('journal') > 1) fail(`${path}.panels`, 'more than one journal panel');
   if (count('reference') > FILE_LIMITS.referencePanels) fail(`${path}.panels`, `more than ${FILE_LIMITS.referencePanels} reference panels`);
 
   const tabs = list(raw.tabs, `${path}.tabs`, LIMITS.tabs, 1, 'tabs').map((v, i): Tab => {
@@ -464,6 +477,7 @@ function settings(value: unknown): Settings {
     template: template && template.length > 0 ? template : null,
     ...(rows ? { checklist: rows } : {}),
     ...(raw.alertsPanelAdded === true ? { alertsPanelAdded: true } : {}),
+    ...(raw.journalPanelAdded === true ? { journalPanelAdded: true } : {}),
   };
 }
 
@@ -495,7 +509,7 @@ export function validateWorkspaceFile(raw: unknown): { ok: true; file: Workspace
     if (typeof top.activeListId !== 'string' || (top.activeListId !== FUTURES_LIST_ID && !listIds.has(top.activeListId))) fail('activeListId', 'neither futures nor a list of this file');
     return {
       ok: true,
-      file: fillAlertsPanel(
+      file: fillNewPanels(
         fillDivergenceDefaults({ version: 2, rev: top.rev as number, layouts, activeLayoutId: top.activeLayoutId as string, lists, activeListId: top.activeListId as string, settings: settings(top.settings) }),
       ),
     };

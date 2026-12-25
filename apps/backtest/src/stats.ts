@@ -1,3 +1,7 @@
+import { dayMeanCi, quantile } from '@scalphelper/shared';
+
+export { quantile };
+
 /** Rows with fewer signals are "too few to judge". */
 export const MIN_SIGNALS = 30;
 /** A grid variant needs this many distinct signal days to be chosen. */
@@ -29,53 +33,14 @@ export interface Stat {
 }
 
 const mean = (a: number[]) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN);
-export function quantile(a: number[], q: number): number {
-  if (a.length === 0) return NaN;
-  const s = [...a].sort((x, y) => x - y);
-  const pos = (s.length - 1) * q;
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  return s[lo]! + (s[hi]! - s[lo]!) * (pos - lo);
-}
 const median = (a: number[]) => quantile(a, 0.5);
-
-/** mulberry32: a small seeded generator, so a report is the same on every run. */
-function prng(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export function stat(samples: Sample[], opts: { resamples?: number; seed?: number } = {}): Stat {
   const nets = samples.map((s) => s.netPct);
-  const byDay = new Map<string, number[]>();
-  for (const s of samples) {
-    const list = byDay.get(s.day);
-    if (list) list.push(s.netPct);
-    else byDay.set(s.day, [s.netPct]);
-  }
-  const dayMeans = [...byDay.values()].map(mean);
-  const dayMean = mean(dayMeans);
-  let ci95: [number, number] = [NaN, NaN];
-  if (dayMeans.length > 0) {
-    const rand = prng(opts.seed ?? 1);
-    const resamples = opts.resamples ?? 2000;
-    const draws: number[] = [];
-    for (let r = 0; r < resamples; r++) {
-      let sum = 0;
-      for (let k = 0; k < dayMeans.length; k++) sum += dayMeans[Math.floor(rand() * dayMeans.length)]!;
-      draws.push(sum / dayMeans.length);
-    }
-    ci95 = [quantile(draws, 0.025), quantile(draws, 0.975)];
-  }
+  const { days, dayMean, ci95 } = dayMeanCi(samples.map((s) => ({ value: s.netPct, day: s.day })), opts);
   return {
     n: samples.length,
-    days: byDay.size,
+    days,
     winRate: samples.length ? nets.filter((v) => v > 0).length / samples.length : NaN,
     mean: mean(nets),
     median: median(nets),

@@ -1,4 +1,4 @@
-import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo } from '@scalphelper/shared';
+import { PANEL_IDS, activeLayout, activeTab, type Fundamentals, type Health, type PanelRecord, type ServerMsg, type SymbolInfo, type TradeInput, toBinanceSymbol } from '@scalphelper/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { alertDelivery, alertsActions, ackAlerts, openAlertCoin } from './alertsPage';
 import { BEAT_MS } from './lib/alertDelivery';
@@ -12,7 +12,7 @@ import { ReferencePanel } from './components/ReferencePanel';
 import { StatusBar } from './components/StatusBar';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
-import { api, apiSend } from './lib/api';
+import { api, apiSend, closeTrade, logTrade, voidTrade } from './lib/api';
 import { createAppStepper } from './lib/appStepper';
 import { chartFeed } from './lib/chartFeed';
 import { createCrosshairHub } from './lib/crosshair';
@@ -22,6 +22,11 @@ import { buildView, hasOverviewPanel, listWindow } from './lib/view';
 import { createWorkspaceSync } from './lib/workspaceSync';
 import { connectBackend, type Backend } from './socket';
 import { alertsStore } from './stores/alertsStore';
+import { journalStore } from './stores/journalStore';
+import { JournalPanel, type JournalActions } from './components/JournalPanel';
+import { TradeForm } from './components/TradeForm';
+import { closeTradeForm, moveStop, openTradeForm, tradeFormStore } from './journalPage';
+import { useStore } from 'zustand';
 import { createOverviewGate, useOverviewStore } from './stores/overviewStore';
 import { useStatusStore } from './stores/statusStore';
 import { newId, onWorkspaceChange, tabsStore, useTabsStore } from './stores/tabsStore';
@@ -93,6 +98,9 @@ function handleMessage(message: ServerMsg): void {
       break;
     case 'alertRules':
       alertsStore.getState().onRules(message.rev).catch(() => {});
+      break;
+    case 'journal':
+      void journalStore.getState().refresh();
       break;
     case 'error':
       console.warn('Backend rejected a message:', message.message);
@@ -172,6 +180,27 @@ function startWorkspaceSync(): void {
   });
 }
 
+const journalActions: JournalActions = {
+  close: closeTrade,
+  voidTrade,
+  moveStop,
+  open: openAlertCoin,
+  logTrade: () => openTradeForm({ symbol: activeTab(tabsStore.getState().workspace).symbolId }),
+};
+
+/** The log form, over everything, while a chart or a panel asked for it. */
+function LogTrade() {
+  const draft = useStore(tradeFormStore, (s) => s.draft);
+  if (!draft) return null;
+  const usedTags = [...new Set(journalStore.getState().trades.flatMap((t) => t.tags))];
+  const onLog = async (trade: TradeInput) => {
+    const saved = await logTrade(trade);
+    alertsStore.getState().pushToast({ title: `Logged ${saved.mode} ${saved.side} ${toBinanceSymbol(saved.symbol)} at ${saved.entry}` });
+    return saved;
+  };
+  return <TradeForm key={`${draft.symbol}|${draft.stop}|${draft.alertSeq}`} draft={draft} usedTags={usedTags} onLog={onLog} onClose={closeTradeForm} />;
+}
+
 /** Nothing is drawn before the saved workspace has arrived, so nothing is saved over it either. */
 export function App() {
   const loaded = useTabsStore((s) => s.loaded);
@@ -224,6 +253,7 @@ function Trading() {
           workspaceSync.online();
           void loadReferenceData(() => backend.resend());
           alertsStore.getState().refresh().catch(() => {});
+          void journalStore.getState().refresh();
         }
       },
     });
@@ -311,6 +341,8 @@ function Trading() {
           return <PlaceholderPanel text="News arrives in a later milestone" />;
         case 'alerts':
           return <AlertsPanel store={alertsStore} tabs={tabsStore} actions={alertsActions} />;
+        case 'journal':
+          return <JournalPanel store={journalStore} actions={journalActions} />;
       }
     },
     [epoch, crosshair, coin, stepping, workspace.settings.marketFilter],
@@ -323,6 +355,7 @@ function Trading() {
         <DockFrame store={tabsStore} renderPanel={renderPanel} reveal={reveal} />
       </main>
       <StatusBar path={buildCoinPath(coin)} />
+      <LogTrade />
       <Toasts store={alertsStore} onOpen={openAlertCoin} onAck={ackAlerts} />
     </div>
   );

@@ -8,6 +8,8 @@ export interface AlertLine {
   price: number;
   /** 'alert 0.01020 ↑': ↑ crosses up, ↓ crosses down. */
   label: string;
+  /** The stop of an open journal trade; else a price alert. */
+  kind?: 'stop';
 }
 
 /** Pointer distance, px, at which a line is under the pointer. */

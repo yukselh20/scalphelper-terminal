@@ -17,6 +17,10 @@ const FIXED: Record<string, number> = {
   '/fapi/v1/ping': 1,
   '/fapi/v1/exchangeInfo': 1,
   '/fapi/v1/openInterest': 1,
+  // By the docs and live (2026-12-25), whatever the limit.
+  '/fapi/v1/aggTrades': 20,
+  // Its own limit is 500 per 5 minutes, far above what the journal asks.
+  '/fapi/v1/fundingRate': 1,
   // Binance sends no weight header for fundingInfo.
   '/fapi/v1/fundingInfo': 0,
 };

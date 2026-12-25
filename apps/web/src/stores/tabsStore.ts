@@ -47,7 +47,7 @@ export interface TabsState {
   addReferencePanel(): void;
   /** Not the coin tabs nor the lists. */
   closePanel(panelId: string): void;
-  restorePanel(kind: 'marketOverview' | 'news' | 'alerts'): void;
+  restorePanel(kind: model.RestorableKind): void;
   /** Only from the reference panel's own header: lists, clicks and stepping never change it. */
   setReferenceSymbol(panelId: string, symbolId: string): void;
   /** 'futures' or a list id. Also drops the temporary sort and the frozen order. */

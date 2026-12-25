@@ -23,6 +23,11 @@ export const MAX_STREAMS = 1024;
 /** Streams named in one control message; a larger change is split. */
 export const MAX_PARAMS_PER_MESSAGE = 200;
 
+/** Binance's time is known this long after a ticker frame (one comes every second). */
+const CLOCK_FRESH_MS = 10_000;
+/** The PC clock moved against the running time by more than this: it was set, or the PC slept. */
+const CLOCK_JUMP_MS = 2_000;
+
 export function klineStreamName(symbolId: string, tf: TimeframeId): string {
   return `${toBinanceSymbol(symbolId).toLowerCase()}@kline_${toBinanceInterval(tf)}`;
 }
@@ -41,6 +46,8 @@ export class BinanceStream {
   private everOpened = false;
   /** When the last all-market ticker frame arrived; alerts pause when it is too old. */
   private lastTickerAt = -Infinity;
+  /** Binance's time in the last ticker frame, with the two local clocks at its arrival. */
+  private stamp: { binance: number; mono: number; wall: number } | null = null;
   /** The connection came back and the reconnect listeners have not been told yet. */
   private reconnectPending = false;
   private readonly reconnectListeners: Array<() => void> = [];
@@ -157,12 +164,32 @@ export class BinanceStream {
     return Date.now() - this.lastTickerAt;
   }
 
+  /**
+   * Binance's time: the last ticker frame's own time plus what has passed since. Never ahead of
+   * Binance and never turned back. Null without a frame of the last 10 s, and after the PC clock was
+   * set or the PC slept, until the next frame.
+   */
+  binanceNow(): number | null {
+    if (!this.stamp) return null;
+    const passed = performance.now() - this.stamp.mono;
+    const wall = Date.now() - this.stamp.wall;
+    return passed > CLOCK_FRESH_MS || Math.abs(wall - passed) > CLOCK_JUMP_MS ? null : this.stamp.binance + Math.floor(passed);
+  }
+
+  private noteTime(data: unknown): void {
+    let at = -Infinity;
+    for (const d of Array.isArray(data) ? data : []) if (Number.isFinite(d?.E)) at = Math.max(at, d.E);
+    if (at === -Infinity) return;
+    this.stamp = { binance: Math.max(at, this.binanceNow() ?? -Infinity), mono: performance.now(), wall: Date.now() };
+  }
+
   private handle(message: any): void {
     if (!message || typeof message.stream !== 'string') return;
     const { stream, data } = message;
     const { store } = this.deps;
     if (stream === '!ticker@arr') {
       this.lastTickerAt = Date.now();
+      this.noteTime(data);
       for (const u of parseTickerArr(data)) store.applyTicker(u.id, u);
     } else if (stream.startsWith('!markPrice@arr')) {
       for (const u of parseMarkArr(data)) store.applyMark(u.id, u);

@@ -650,7 +650,8 @@ describe('view message', () => {
     client.send(JSON.stringify({ type: 'view', charts: 'BTCUSDT_PERP' }));
     client.send(JSON.stringify({ type: 'view', charts: [null, 5, {}], fast: [null, {}], preload: [] }));
     view([['BTCUSDT_PERP', '5m']]);
-    await waitFor(() => state.pinned.length === 2);
+    // The replies travel back on their own: the server's state can be there before they are.
+    await waitFor(() => state.pinned.length === 2 && messages.filter((m) => m.type === 'error').length >= 6);
     expect(state.pinned.at(-1)).toEqual({ charts: [P('BTCUSDT_PERP', '5m')], preload: [] });
     expect(messages.filter((m) => m.type === 'error')).toHaveLength(6);
     expect(client.readyState).toBe(WebSocket.OPEN);

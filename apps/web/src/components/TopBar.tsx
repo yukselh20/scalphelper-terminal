@@ -45,10 +45,11 @@ export function TopBar({ store, onOpenAlerts }: { store: StoreApi<TabsState>; on
     { id: 'marketOverview', label: 'Market Overview', disabled: has('marketOverview') },
     { id: 'news', label: 'News', disabled: has('news') },
     { id: 'alerts', label: 'Alerts', disabled: has('alerts') },
+    { id: 'journal', label: 'Journal', disabled: has('journal') },
   ];
   const onPanel = (id: string) => {
     if (id === 'reference') actions().addReferencePanel();
-    else if (id === 'marketOverview' || id === 'news' || id === 'alerts') actions().restorePanel(id);
+    else if (id === 'marketOverview' || id === 'news' || id === 'alerts' || id === 'journal') actions().restorePanel(id);
   };
 
   const layoutItems = [

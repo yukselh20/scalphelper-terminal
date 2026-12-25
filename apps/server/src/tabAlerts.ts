@@ -5,7 +5,6 @@ import {
   evaluateChecklist,
   getCheck,
   needKey,
-  ratioKey,
   scopeSymbols,
   type AlertRule,
   type AlertStatus,
@@ -24,10 +23,10 @@ import {
 import { groupTitle, type RecordItem } from './alertEngine';
 import type { AlertStore } from './alertStore';
 import type { Lane, RunOptions } from './budget';
-import { OiLimitError, type Pair, type Timed } from './candleCache';
+import type { Pair, Timed } from './candleCache';
+import { emptyCheckData, loadCheckData } from './checkLoader';
 import type { MarketStore } from './store';
 
-const CANDLE_BARS = 499;
 /** A new reading counts once it is the same on this many checks in a row. */
 const CONFIRM_CHECKS = 2;
 const MIN = 60_000;
@@ -212,20 +211,8 @@ export class TabAlerts {
   }
 
   private async load(id: string, needs: Need[], row: CheckData['row'], symbol: SymbolInfo | null): Promise<CheckData> {
-    const data: CheckData = { candles: {}, oi: {}, row, symbol, rank: null, reasons: {}, ratios: {}, fundingHist: null, depth: null };
-    const wanted = { wanted: () => this.tabs.has(id) };
-    const why = (err: unknown) => (err instanceof OiLimitError ? 'waiting for Binance limit' : 'no data');
-    await Promise.all(
-      needs.map(async (need) => {
-        try {
-          if (need.kind === 'candles') data.candles[need.tf] = (await this.deps.candles.candles(id, need.tf, CANDLE_BARS, 'alerts')).data;
-          else if (need.kind === 'ratio') data.ratios[ratioKey(need.ratio, need.period)] = (await this.deps.ratios.series(id, need.ratio, need.period, 'alerts', wanted)).data;
-          else if (need.kind === 'fundingHist') data.fundingHist = this.deps.funding.samples(id);
-        } catch (err) {
-          data.reasons[needKey(need)] = why(err);
-        }
-      }),
-    );
+    const data = emptyCheckData({ row, symbol });
+    await loadCheckData(this.deps, id, needs, data, { wanted: () => this.tabs.has(id) });
     return data;
   }
 

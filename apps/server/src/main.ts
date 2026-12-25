@@ -19,6 +19,9 @@ import { DepthFeed } from './depthFeed';
 import { loadEnvFile } from './env';
 import { FundamentalsService } from './fundamentals';
 import { FundingSampler } from './fundingSampler';
+import { JournalContext } from './journalContext';
+import { JournalStore } from './journalStore';
+import { JournalTracker } from './journalTracker';
 import { OiHistory } from './oiHistory';
 import { OiPoller } from './oiPoller';
 import { RatioService } from './ratios';
@@ -175,6 +178,35 @@ const alertCtx = () => ({ symbols: new Set(symbols.all().map((s) => s.id)), list
 // The checkers are built after the app, which owns the delivery to the browser windows.
 let alertStatus: () => import('@scalphelper/shared').AlertStatus[] = () => [];
 
+// The trade journal: an append-only log in DATA_DIR. It records and measures; it never places an order.
+const journal = new JournalStore({ dir: config.dataDir, log, newId: () => randomUUID() });
+journal.load();
+const journalContext = new JournalContext({
+  store,
+  symbols,
+  workspace,
+  funding: fundingSampler,
+  ratios,
+  candles: cache,
+  oi: cache,
+  depthSnapshot: (id, wanted) => budgetedGet<DepthSnapshot>(rest, budget, 'alerts', '/fapi/v1/depth', { symbol: toBinanceSymbol(id), limit: 1000 }, { wanted }),
+  bandPct: config.depthBandPct,
+  oiWindowMin: config.oiWindowMs / 60_000,
+  now: () => stream.binanceNow(),
+});
+depth.onReading((id, reading) => journalContext.noteDepth(id, reading));
+const journalTracker = new JournalTracker({
+  store: journal,
+  context: journalContext,
+  price: (id) => store.price(id),
+  now: () => stream.binanceNow(),
+  symbols,
+  klines: (id, query) => candles.klines(id, query),
+  minuteTrades: (id, minute) => candles.minuteTrades(id, minute),
+  fundingRates: (id, from) => candles.fundingRates(id, from),
+  log,
+});
+
 let restOk = false;
 // `npm start` passes --web: the backend then also serves the production build of the web app,
 // so the app runs on this one address without the Vite dev server.
@@ -193,6 +225,7 @@ const app = buildApp({
   spot,
   fundamentals,
   alerts: { store: alertStore, history: alertHistory, status: () => alertStatus(), ctx: alertCtx },
+  journal: { store: journal, tracker: journalTracker, now: () => stream.binanceNow() },
   // A page served from here has this server's own origin.
   allowedOrigins: webDir ? [...config.allowedOrigins, ...ownOrigins(config.port)] : config.allowedOrigins,
   webDir,
@@ -277,6 +310,7 @@ cache.start();
 alertHistory.start();
 alertEngine.start();
 setupScanner.start();
+journalTracker.start();
 const cacheTimer = setInterval(saveCache, config.sweepIntervalMs);
 
 const shutdown = () => {
@@ -291,6 +325,7 @@ const shutdown = () => {
   cache.stop();
   alertEngine.stop();
   setupScanner.stop();
+  journalTracker.stop();
   alertHistory.stop();
   alertStore.flush();
   symbols.stop();

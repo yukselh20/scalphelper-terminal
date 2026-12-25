@@ -10,7 +10,10 @@ const TITLES: Record<PanelRecord['kind'], string> = {
   marketOverview: 'Market Overview',
   news: 'News',
   alerts: 'Alerts',
+  journal: 'Journal',
 };
+/** Panels added after the first layouts were saved, in the order they came. */
+const LATER: PanelRecord['kind'][] = ['alerts', 'journal'];
 const LISTS_WIDTH_PX = 700;
 const REFERENCE_HEIGHT = 0.28;
 
@@ -42,23 +45,24 @@ export function defaultPlacements(panels: PanelRecord[]): DockPlacement[] {
     const above = overview ?? lists;
     out.push({ id: news.id, ...(above ? { beside: { panel: above.id, direction: 'below' as const } } : {}) });
   }
-  const alerts = of('alerts')[0];
-  if (alerts) {
+  for (const kind of LATER) {
+    const panel = of(kind)[0];
+    if (!panel) continue;
     // A tab in the Market Overview group; below the lists when that is closed.
-    if (overview) out.push({ id: alerts.id, beside: { panel: overview.id, direction: 'within' } });
-    else out.push({ id: alerts.id, ...(lists ? { beside: { panel: lists.id, direction: 'below' as const } } : {}) });
+    if (overview) out.push({ id: panel.id, beside: { panel: overview.id, direction: 'within' } });
+    else out.push({ id: panel.id, ...(lists ? { beside: { panel: lists.id, direction: 'below' as const } } : {}) });
   }
   return out;
 }
 
 /**
- * The id of the Alerts panel when a saved arrangement holds every other panel of the layout and
- * nothing more (saved before milestone 4): it is then kept and the panel added to it.
+ * The ids of the panels a later milestone brought when a saved arrangement lacks only those (it was
+ * saved before): it is then kept and they are added to it. Null when it lacks none or differs more.
  */
-export function onlyAlertsMissing(panels: PanelRecord[], dockPanelIds: string[]): string | null {
-  const alerts = panels.find((p) => p.kind === 'alerts');
-  if (!alerts || dockPanelIds.includes(alerts.id)) return null;
-  return arrangementMatches(panels.filter((p) => p !== alerts), dockPanelIds) ? alerts.id : null;
+export function onlyNewPanelsMissing(panels: PanelRecord[], dockPanelIds: string[]): string[] | null {
+  const missing = panels.filter((p) => LATER.includes(p.kind) && !dockPanelIds.includes(p.id));
+  if (missing.length === 0) return null;
+  return arrangementMatches(panels.filter((p) => !missing.includes(p)), dockPanelIds) ? missing.map((p) => p.id) : null;
 }
 
 /** The saved arrangement holds exactly the layout's panels. */

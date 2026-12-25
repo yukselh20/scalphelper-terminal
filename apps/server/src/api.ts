@@ -23,6 +23,7 @@ import type { WebSocket } from 'ws';
 import type { Lane } from './budget';
 import { FIRST_LOAD_BARS, OiLimitError, type Timed } from './candleCache';
 import type { KlineUpdate } from './feeds';
+import { journalRoutes, type JournalDeps } from './journalApi';
 import { makeOriginCheck, type RequestFacts } from './originCheck';
 import { serveWeb } from './staticWeb';
 import type { MarketStore } from './store';
@@ -67,6 +68,8 @@ export interface ApiDeps {
     /** Listed symbols and the workspace's list ids, for validating a rule. */
     ctx(): Ctx;
   };
+  /** The trade journal; without it its routes do not exist. */
+  journal?: JournalDeps;
   /** How often changed watchlist rows are pushed to clients. 0 disables the timer (tests call flush()). */
   flushMs?: number;
   /**
@@ -226,6 +229,7 @@ export function buildApp(deps: ApiDeps): App {
   deps.spot.onPrice((id, price) => broadcast({ type: 'spot', symbol: id, price }, (v) => v?.overview === id));
   deps.fundamentals.onRecord((record) => broadcast({ type: 'fundamentals', record }));
   deps.alerts.store.onChange((rev) => broadcast({ type: 'alertRules', rev }));
+  deps.journal?.store.onChange((rev) => broadcast({ type: 'journal', rev }));
   const delivery: Delivery = {
     connected: () => [...clients.keys()].some((socket) => socket.readyState === socket.OPEN),
     deliver: (entries, groupTitle) => broadcast({ type: 'alertFired', entries, ...(groupTitle ? { groupTitle } : {}) }),
@@ -404,6 +408,8 @@ export function buildApp(deps: ApiDeps): App {
     deps.alerts.store.ack(seq);
     return { ackSeq: deps.alerts.store.ackSeq() };
   });
+
+  if (deps.journal) journalRoutes(app, deps.journal, isJson);
 
   void app.register(async (instance) => {
     await instance.register(websocket);

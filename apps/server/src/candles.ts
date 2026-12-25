@@ -1,4 +1,4 @@
-import { toBinanceInterval, toBinanceSymbol, type Candle, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
+import { toBinanceInterval, toBinanceSymbol, type Candle, type FundingSample, type MinuteTrade, type OiPeriod, type OiPoint, type TimeframeId } from '@scalphelper/shared';
 import type { BinanceRest } from './binanceRest';
 import type { Budget, Lane, RunOptions } from './budget';
 import { costOf } from './weights';
@@ -52,6 +52,11 @@ export function oiAtClose(candleTimesSec: number[], barSec: number, points: { tM
 /** Most points Binance returns for one OI-history request. */
 export const OI_HIST_PAGE = 500;
 
+/** Most trades Binance returns for one aggTrades request. */
+const TRADES_PAGE = 1000;
+/** Its error code for a time before the last 48 h. */
+const TOO_OLD = '-4166';
+
 /** A Binance GET that waits for room in the caller's lane first. */
 export function budgetedGet<T = unknown>(rest: BinanceRest, budget: Budget, lane: Lane, path: string, params?: Record<string, string | number>, options?: RunOptions): Promise<T> {
   return budget.run(lane, costOf(path, params), () => rest.get<T>(path, params), options);
@@ -79,5 +84,50 @@ export class CandleService {
     const raw = await budgetedGet<any>(this.rest, this.budget, lane, '/futures/data/openInterestHist', params);
     if (!Array.isArray(raw)) return [];
     return raw.map((p) => ({ tMs: Number(p?.timestamp), oi: Number(p?.sumOpenInterest) })).filter((p) => Number.isFinite(p.tMs) && Number.isFinite(p.oi));
+  }
+
+  /** 1m candles of a time range (the trade journal), alerts lane. */
+  async klines(id: string, query: { startTime?: number; endTime?: number; limit: number }): Promise<Candle[]> {
+    const params: Record<string, string | number> = { symbol: toBinanceSymbol(id), interval: '1m', limit: query.limit };
+    if (query.startTime !== undefined) params.startTime = query.startTime;
+    if (query.endTime !== undefined) params.endTime = query.endTime;
+    return parseKlines(await budgetedGet(this.rest, this.budget, 'alerts', '/fapi/v1/klines', params));
+  }
+
+  /**
+   * Every trade of one minute, oldest first, alerts lane; null once Binance does not keep it any more
+   * (aggTrades reach back 48 h). Trades of the insurance fund and ADL are not in it.
+   */
+  async minuteTrades(id: string, minute: number): Promise<MinuteTrade[] | null> {
+    const symbol = toBinanceSymbol(id);
+    const out: MinuteTrade[] = [];
+    let last: number | null = null;
+    for (;;) {
+      let raw: any;
+      try {
+        // By time first, then by id: more than one page can share a millisecond.
+        const from: Record<string, number> = last === null ? { startTime: minute, endTime: minute + 59_999 } : { fromId: last + 1 };
+        raw = await budgetedGet<any>(this.rest, this.budget, 'alerts', '/fapi/v1/aggTrades', { symbol, ...from, limit: TRADES_PAGE });
+      } catch (err) {
+        if (err instanceof Error && err.message.includes(TOO_OLD)) return null;
+        throw err;
+      }
+      if (!Array.isArray(raw)) throw new Error('Binance sent no trade list');
+      for (const row of raw) {
+        const [a, t, price] = [Number(row?.a), Number(row?.T), Number(row?.p)];
+        if (![a, t, price].every(Number.isFinite) || (last !== null && a !== last + 1)) throw new Error('Trades are missing in the list from Binance');
+        last = a;
+        if (t >= minute + 60_000) return out;
+        out.push({ t, price });
+      }
+      if (raw.length < TRADES_PAGE) return out;
+    }
+  }
+
+  /** Settled funding rates from `startTime` on in percent, oldest first (100 reach over 4 days even hourly), alerts lane. */
+  async fundingRates(id: string, startTime: number): Promise<FundingSample[]> {
+    const raw = await budgetedGet<any>(this.rest, this.budget, 'alerts', '/fapi/v1/fundingRate', { symbol: toBinanceSymbol(id), startTime, limit: 100 });
+    if (!Array.isArray(raw)) throw new Error('Binance sent no funding list');
+    return raw.map((r) => ({ t: Number(r?.fundingTime), rate: Number(r?.fundingRate) * 100 })).filter((r) => Number.isFinite(r.t) && Number.isFinite(r.rate));
   }
 }

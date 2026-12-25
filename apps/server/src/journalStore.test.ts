@@ -1,0 +1,178 @@
+import type { FastContext, Trade } from '@scalphelper/shared';
+import * as realFs from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { JournalStore, type JournalFs } from './journalStore';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), 'scalphelper-journal-'));
+  dirs.push(dir);
+  let id = 0;
+  const make = (fs?: JournalFs) => {
+    const store = new JournalStore({ dir, log: () => {}, newId: () => `e${++id}`, ...(fs ? { fs } : {}) });
+    store.load();
+    return store;
+  };
+  const main = join(dir, 'journal.jsonl');
+  const backup = join(dir, 'journal.bak.jsonl');
+  return { dir, make, main, backup, lines: (path: string) => readFileSync(path, 'utf8').split('\n').filter((l) => l !== '') };
+}
+
+const FAST: FastContext = { fundingPct: null, fundingHours: 8, oiChgPct: null, oiWindowMin: 15, chgPct: null, volUsd: null, volRank: null, btcChgPct: null, book: null };
+const trade = (id: string, t = 1000): Trade => ({ id, symbol: 'AUSDT_PERP', side: 'long', mode: 'paper', stop: 98, target: null, tags: ['OI'], note: '', confidence: 2, t, entry: 100, btcEntry: 50_000, stopPct: 2 });
+const open = (id: string, t?: number) => ({ type: 'open' as const, trade: trade(id, t), fast: FAST });
+const RANGE = { hi: 101, lo: 99, complete: true };
+
+describe('JournalStore', () => {
+  it('a restart gives the same trades, newest first, and both copies hold every line', () => {
+    const { make, main, backup } = setup();
+    const store = make();
+    const revs: number[] = [];
+    store.onChange((rev) => revs.push(rev));
+    store.append(open('trade-1', 1000));
+    store.append(open('trade-2', 2000));
+    store.append({ type: 'entryRange', tradeId: 'trade-1', range: RANGE });
+    store.append({ type: 'closeAsk', tradeId: 'trade-1', ask: { t: 5, price: 101, btc: 1, range: RANGE } });
+    store.append({ type: 'exit', tradeId: 'trade-1', exit: { kind: 'manual', t: 5, price: 101, bestPct: 1, worstPct: 0, partial: false } });
+    store.append({ type: 'result', tradeId: 'trade-1', result: { netPct: 0.86, r: 0.43, fundingPct: 0, btcPct: 0 } });
+    store.append({ type: 'horizon', tradeId: 'trade-1', horizon: '1h', result: { price: 1, fundingPct: 0, netPct: 2 } });
+    store.append({ type: 'void', tradeId: 'trade-2', t: 9, reason: 'wrong coin' });
+    expect(store.trades().map((t) => t.id)).toEqual(['trade-2', 'trade-1']);
+    expect(revs).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(readFileSync(main, 'utf8')).toBe(readFileSync(backup, 'utf8'));
+    const again = make();
+    expect(again.all()).toEqual(store.all());
+    expect(again.notices()).toEqual([]);
+  });
+
+  it('what is saved cannot be changed by a later event', () => {
+    const { make } = setup();
+    const store = make();
+    store.append(open('trade-1'));
+    store.append({ type: 'open', trade: { ...trade('trade-1'), entry: 1 }, fast: FAST });
+    const exit = { kind: 'stop' as const, t: 5, price: 98, bestPct: 0, worstPct: -2, partial: false };
+    store.append({ type: 'exit', tradeId: 'trade-1', exit });
+    store.append({ type: 'exit', tradeId: 'trade-1', exit: { ...exit, kind: 'target', price: 120 } });
+    expect(store.get('trade-1')!.view).toMatchObject({ entry: 100, exit: { kind: 'stop', price: 98 } });
+  });
+
+  it('a line damaged in one copy is taken from the other, and the copies are repaired', () => {
+    const { make, main, backup, lines } = setup();
+    const store = make();
+    for (const id of ['trade-1', 'trade-2', 'trade-3']) store.append(open(id));
+    const good = readFileSync(main, 'utf8');
+    const [a, b, c] = lines(main);
+    writeFileSync(main, `${a}\n${b!.slice(0, 40)}\n${c}\n`);
+    writeFileSync(backup, `${a!.slice(3)}\n${b}\n${c}\n`);
+    const again = make();
+    expect(again.trades()).toHaveLength(3);
+    expect(again.notices()).toEqual([]);
+    expect(readFileSync(main, 'utf8')).toBe(good);
+    expect(readFileSync(backup, 'utf8')).toBe(good);
+  });
+
+  it('a deleted main file comes back whole from the backup', () => {
+    const { make, main } = setup();
+    make().append(open('trade-1'));
+    rmSync(main);
+    expect(make().trades()).toHaveLength(1);
+    expect(existsSync(main)).toBe(true);
+  });
+
+  it('a line damaged in both copies is set aside and named', () => {
+    const { dir, make, main, backup, lines } = setup();
+    const store = make();
+    store.append(open('trade-1'));
+    store.append(open('trade-2'));
+    for (const path of [main, backup]) writeFileSync(path, `${lines(path)[0]}\n{"id":"e2","n":2,"ty`);
+    const again = make();
+    expect(again.trades()).toHaveLength(1);
+    expect(again.notices()).toEqual([expect.stringContaining('1 journal line could not be read in either copy')]);
+    expect(readFileSync(join(dir, 'journal.bad.jsonl'), 'utf8')).toContain('"n":2');
+    again.append(open('trade-3'));
+    expect(make().trades().map((t) => t.id).sort()).toEqual(['trade-1', 'trade-3']);
+  });
+
+  it('copies that disagree on a line: shown from the main file, both kept, and named', () => {
+    const { make, main, backup } = setup();
+    make().append(open('trade-1'));
+    writeFileSync(main, readFileSync(main, 'utf8').replace('"entry":100', '"entry":90'));
+    const before = readFileSync(backup, 'utf8');
+    const again = make();
+    expect(again.notices()).toEqual([expect.stringContaining('changed outside the app')]);
+    expect(again.trades()[0]!.entry).toBe(90);
+    expect(readFileSync(backup, 'utf8')).toBe(before);
+  });
+
+  it('a failed save is refused, changes nothing, and does not spoil the next line', () => {
+    const { make, main } = setup();
+    let fail = false;
+    const fs: JournalFs = {
+      ...realFs,
+      writeFileSync: ((fd: number, data: string) => {
+        if (!fail) return realFs.writeFileSync(fd, data);
+        realFs.writeFileSync(fd, data.slice(0, 20));
+        throw new Error('ENOSPC: disk full');
+      }) as JournalFs['writeFileSync'],
+    };
+    const store = make(fs);
+    store.append(open('trade-1'));
+    fail = true;
+    expect(() => store.append(open('trade-2'))).toThrow(/could not be saved: ENOSPC/);
+    expect(store.trades()).toHaveLength(1);
+    expect(store.rev()).toBe(1);
+    fail = false;
+    store.append(open('trade-3'));
+    expect(readFileSync(main, 'utf8').split('\n')).toHaveLength(4);
+    expect(make().trades().map((t) => t.id).sort()).toEqual(['trade-1', 'trade-3']);
+  });
+
+  it('a failed backup write keeps the trade and gives a notice; the next start fills the gap', () => {
+    const { make, main, backup } = setup();
+    const fs: JournalFs = {
+      ...realFs,
+      openSync: ((path: string, flags: string) => {
+        if (String(path).endsWith('journal.bak.jsonl')) throw new Error('EBUSY');
+        return realFs.openSync(path, flags);
+      }) as JournalFs['openSync'],
+    };
+    const store = make(fs);
+    store.append(open('trade-1'));
+    expect(store.notices()).toEqual([expect.stringContaining('backup copy could not be written: EBUSY')]);
+    make();
+    expect(readFileSync(backup, 'utf8')).toBe(readFileSync(main, 'utf8'));
+  });
+
+  it('files that exist but cannot be read are never written over', () => {
+    const { make, main } = setup();
+    make().append(open('trade-1'));
+    const before = readFileSync(main, 'utf8');
+    const fs: JournalFs = {
+      ...realFs,
+      readFileSync: (() => {
+        throw new Error('EACCES');
+      }) as unknown as JournalFs['readFileSync'],
+    };
+    const store = make(fs);
+    expect(() => store.append(open('trade-2'))).toThrow(/could not be read/);
+    expect(store.notices()[0]).toMatch(/EACCES/);
+    expect(readFileSync(main, 'utf8')).toBe(before);
+  });
+
+  it('a line of a kind this version does not know is kept', () => {
+    const { make, main } = setup();
+    make().append(open('trade-1'));
+    for (const path of [main, main.replace('journal.jsonl', 'journal.bak.jsonl')]) appendFileSync(path, '{"id":"x","n":2,"type":"later","tradeId":"trade-1"}\n');
+    const store = make();
+    store.append(open('trade-2'));
+    expect(readFileSync(main, 'utf8')).toContain('"later"');
+    expect(store.trades()).toHaveLength(2);
+  });
+});

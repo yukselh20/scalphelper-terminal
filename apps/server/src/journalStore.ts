@@ -1,0 +1,255 @@
+import type { FastContext, HorizonResult, PriceRange, Trade, TradeContext, TradeExit, TradeHorizonId, TradeResult, TradeView } from '@scalphelper/shared';
+import * as nodeFs from 'node:fs';
+import { join } from 'node:path';
+import { writeSafely, type SafeFs } from './safeFile';
+
+const FILE = 'journal.jsonl';
+const BACKUP = 'journal.bak.jsonl';
+const BAD = 'journal.bad.jsonl';
+
+export type JournalFs = SafeFs & Pick<typeof nodeFs, 'appendFileSync'>;
+
+/** A manual close as asked: price, BTC and the prices seen in its minute, before it is checked. */
+export interface CloseAsk {
+  t: number;
+  price: number;
+  btc: number;
+  range: PriceRange;
+}
+
+export type JournalEvent =
+  | { type: 'open'; trade: Trade; fast: FastContext }
+  | { type: 'context'; tradeId: string; context: TradeContext }
+  /** The prices seen in the entry's own minute. */
+  | { type: 'entryRange'; tradeId: string; range: PriceRange }
+  | { type: 'closeAsk'; tradeId: string; ask: CloseAsk }
+  | { type: 'exit'; tradeId: string; exit: TradeExit }
+  | { type: 'result'; tradeId: string; result: TradeResult }
+  | { type: 'horizon'; tradeId: string; horizon: TradeHorizonId; result: HorizonResult }
+  | { type: 'void'; tradeId: string; t: number; reason: string };
+
+export interface JournalRecord {
+  view: TradeView;
+  entryRange: PriceRange | null;
+  closeAsk: CloseAsk | null;
+}
+
+interface Line {
+  id: string;
+  n: number;
+  text: string;
+  event: JournalEvent;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function parseLine(text: string): Line | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(raw) || typeof raw.id !== 'string' || !Number.isInteger(raw.n) || typeof raw.type !== 'string') return null;
+  if (raw.type === 'open') {
+    const trade = raw.trade;
+    if (!isObject(trade) || typeof trade.id !== 'string' || typeof trade.symbol !== 'string' || !Array.isArray(trade.tags) || !isObject(raw.fast)) return null;
+    if (![trade.t, trade.entry, trade.btcEntry, trade.stop, trade.stopPct].every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  } else if (typeof raw.tradeId !== 'string') return null;
+  return { id: raw.id, n: raw.n as number, text, event: raw as unknown as JournalEvent };
+}
+
+interface Copy {
+  text: string;
+  lines: Map<string, Line>;
+  bad: string[];
+}
+
+/**
+ * The trade journal: an append-only log of events, written and flushed to `journal.jsonl` and then to
+ * `journal.bak.jsonl`. A trade is what its events add up to, and the first event of a kind counts, so
+ * nothing saved can be changed later. On start the two copies are merged by event id: a line damaged
+ * in one is taken from the other.
+ */
+export class JournalStore {
+  private readonly fs: JournalFs;
+  private readonly records = new Map<string, JournalRecord>();
+  private readonly listeners: ((rev: number) => void)[] = [];
+  private readonly loadNotices: string[] = [];
+  private backupError: string | null = null;
+  /** Set when the files exist but cannot be read: nothing is written over them. */
+  private blocked: string | null = null;
+  private n = 0;
+  private revision = 0;
+  /** The file may end in the middle of a line: the next append starts on a new one. */
+  private readonly torn = { [FILE]: false, [BACKUP]: false };
+
+  constructor(private readonly opts: { dir: string; log(message: string): void; newId(): string; fs?: JournalFs }) {
+    this.fs = opts.fs ?? nodeFs;
+  }
+
+  load(): void {
+    const main = this.read(FILE);
+    const backup = this.read(BACKUP);
+    if (typeof main === 'string' || typeof backup === 'string') {
+      this.blocked = `The journal could not be read: ${typeof main === 'string' ? main : (backup as string)}. No trade can be saved until the app is restarted.`;
+      this.opts.log(this.blocked);
+      if (typeof main === 'string' && typeof backup === 'string') return;
+    }
+    const a: Copy = typeof main === 'string' ? { text: '', lines: new Map(), bad: [] } : main;
+    const b: Copy = typeof backup === 'string' ? { text: '', lines: new Map(), bad: [] } : backup;
+
+    const merged = new Map([...b.lines, ...a.lines]);
+    const lines = [...merged.values()].sort((x, y) => x.n - y.n);
+    const differing = [...a.lines.values()].filter((line) => b.lines.has(line.id) && b.lines.get(line.id)!.text !== line.text).length;
+    const onlyA = [...a.lines.keys()].filter((id) => !b.lines.has(id)).length;
+    const onlyB = [...b.lines.keys()].filter((id) => !a.lines.has(id)).length;
+    for (const line of lines) this.apply(line.event);
+    this.n = lines.reduce((max, line) => Math.max(max, line.n), 0);
+    if (this.blocked) return;
+
+    const lost = Math.max(0, a.bad.length - onlyB, b.bad.length - onlyA);
+    if (lost > 0) this.notice(`${lost} journal line${lost === 1 ? '' : 's'} could not be read in either copy; set aside in ${BAD}`);
+    else if (a.bad.length + b.bad.length > 0) this.opts.log(`Journal: ${a.bad.length + b.bad.length} damaged line(s) recovered from the other copy`);
+    if (differing > 0) this.notice(`${differing} journal line${differing === 1 ? ' differs' : 's differ'} between ${FILE} and ${BACKUP}: one was changed outside the app. ${FILE} is shown.`);
+
+    const whole = lines.map((line) => `${line.text}\n`).join('');
+    this.torn[FILE] = a.text !== '' && !a.text.endsWith('\n');
+    this.torn[BACKUP] = b.text !== '' && !b.text.endsWith('\n');
+    // Copies that differ in content are both kept as they are: they are the evidence.
+    if (differing > 0 || (a.text === whole && b.text === whole)) return;
+    try {
+      const bad = [...new Set([...a.bad, ...b.bad])];
+      if (bad.length > 0) this.fs.appendFileSync(join(this.opts.dir, BAD), bad.map((line) => `${line}\n`).join(''));
+      for (const [name, copy] of [[FILE, a], [BACKUP, b]] as const) {
+        if (copy.text === whole) continue;
+        writeSafely(this.fs, this.opts.dir, name, whole, false);
+        this.torn[name] = false;
+      }
+    } catch (err) {
+      this.notice(`The journal copies could not be repaired: ${(err as Error).message}`);
+    }
+  }
+
+  /** Saves the event, then applies it. Throws, with nothing changed, when it cannot be saved. */
+  append(event: JournalEvent): void {
+    if (this.blocked) throw new Error(this.blocked);
+    const text = JSON.stringify({ id: this.opts.newId(), n: this.n + 1, ...event });
+    try {
+      this.write(FILE, text);
+    } catch (err) {
+      this.opts.log(`Journal: not saved: ${(err as Error).message}`);
+      throw new Error(`The journal could not be saved: ${(err as Error).message}`);
+    }
+    this.n++;
+    try {
+      this.write(BACKUP, text);
+      // An earlier failed line is still missing there until the next start merges the copies.
+    } catch (err) {
+      this.backupError = `The journal's backup copy could not be written: ${(err as Error).message}`;
+      this.opts.log(this.backupError);
+    }
+    this.apply(event);
+    this.revision++;
+    for (const listener of this.listeners) listener(this.revision);
+  }
+
+  rev(): number {
+    return this.revision;
+  }
+
+  /** Newest entry first. */
+  trades(): TradeView[] {
+    return [...this.records.values()].map((r) => r.view).sort((a, b) => b.t - a.t);
+  }
+
+  all(): JournalRecord[] {
+    return [...this.records.values()];
+  }
+
+  get(tradeId: string): JournalRecord | null {
+    return this.records.get(tradeId) ?? null;
+  }
+
+  onChange(cb: (rev: number) => void): void {
+    this.listeners.push(cb);
+  }
+
+  notices(): string[] {
+    return [...(this.blocked ? [this.blocked] : []), ...this.loadNotices, ...(this.backupError ? [this.backupError] : [])];
+  }
+
+  private notice(text: string): void {
+    this.loadNotices.push(text);
+    this.opts.log(`Journal: ${text}`);
+  }
+
+  /** The file's lines, or why it could not be read. A missing file is empty. */
+  private read(name: string): Copy | string {
+    const path = join(this.opts.dir, name);
+    const copy: Copy = { text: '', lines: new Map(), bad: [] };
+    if (!this.fs.existsSync(path)) return copy;
+    try {
+      copy.text = this.fs.readFileSync(path, 'utf8');
+    } catch (err) {
+      return `${name}: ${(err as Error).message}`;
+    }
+    for (const text of copy.text.split('\n')) {
+      if (text.trim() === '') continue;
+      const line = parseLine(text);
+      if (!line) copy.bad.push(text);
+      else if (!copy.lines.has(line.id)) copy.lines.set(line.id, line);
+    }
+    return copy;
+  }
+
+  private write(name: typeof FILE | typeof BACKUP, text: string): void {
+    this.fs.mkdirSync(this.opts.dir, { recursive: true });
+    const fd = this.fs.openSync(join(this.opts.dir, name), 'a');
+    const start = this.torn[name] ? '\n' : '';
+    this.torn[name] = true;
+    try {
+      this.fs.writeFileSync(fd, `${start}${text}\n`);
+      this.fs.fsyncSync(fd);
+    } finally {
+      this.fs.closeSync(fd);
+    }
+    this.torn[name] = false;
+  }
+
+  private apply(event: JournalEvent): void {
+    if (event.type === 'open') {
+      if (this.records.has(event.trade.id)) return;
+      const view: TradeView = { ...event.trade, fast: event.fast, context: null, closeAskedAt: null, exit: null, result: null, horizons: {}, void: null };
+      this.records.set(event.trade.id, { view, entryRange: null, closeAsk: null });
+      return;
+    }
+    const record = this.records.get(event.tradeId);
+    if (!record) return;
+    const { view } = record;
+    switch (event.type) {
+      case 'context':
+        view.context ??= event.context;
+        break;
+      case 'entryRange':
+        record.entryRange ??= event.range;
+        break;
+      case 'closeAsk':
+        record.closeAsk ??= event.ask;
+        view.closeAskedAt ??= event.ask.t;
+        break;
+      case 'exit':
+        view.exit ??= event.exit;
+        break;
+      case 'result':
+        view.result ??= event.result;
+        break;
+      case 'horizon':
+        view.horizons[event.horizon] ??= event.result;
+        break;
+      case 'void':
+        view.void ??= { t: event.t, reason: event.reason };
+        break;
+    }
+  }
+}

@@ -1127,6 +1127,271 @@ describe('void', () => {
   });
 });
 
+describe('moving the stop', () => {
+  const LONG = { side: 'long', stop: 98 };
+  const SHORT = { side: 'short', stop: 102 };
+  type Bar = [number, number, number, number];
+  const moved = async (app: Harness, id: string, stop: unknown) => {
+    const answer = await app.tracker.moveStop(id, stop);
+    if (answer.status !== 200) throw new Error(answer.error);
+    return answer.trade;
+  };
+  /** To 20 s into minute `n`, second by second work left out. */
+  const goTo = async (m: ReturnType<typeof setup>['m'], app: Harness, n: number) => {
+    while (m.now < M0 + (n - 1) * MIN + 3 * SEC) await minutes(m, app, 1);
+    m.now = M0 + n * MIN + 20 * SEC;
+  };
+
+  it("saves Binance's time, the old and the new stop; the original stop and R's distance stay", async () => {
+    const { m, open } = setup();
+    let app = open();
+    const { id } = await logged(app);
+    await goTo(m, app, 3);
+    m.price = 103;
+    expect(await moved(app, id, 99)).toMatchObject({ stop: 98, stopPct: 2, stopMoves: [{ t: m.now, from: 98, to: 99 }] });
+    m.now += SEC;
+    await moved(app, id, 101.5);
+    const want = { stop: 98, stopPct: 2, stopMoves: [{ t: m.now - SEC, from: 98, to: 99 }, { t: m.now, from: 99, to: 101.5 }] };
+    expect(app.store.get(id)!.view).toMatchObject(want);
+    app = open();
+    expect(app.store.get(id)!.view).toMatchObject(want);
+  });
+
+  it.each([
+    ['long', LONG, 101, [97, 98, 101, 102, 0, -1, Number.NaN, '99', null, undefined]],
+    ['short', SHORT, 99, [103, 102, 99, 98, 0, -1, Infinity, '101', null, undefined]],
+  ] as const)('refused and not saved: wider, the same, at or beyond the price, or no price: %s', async (_name, input, price, stops) => {
+    const { m, open } = setup();
+    const app = open();
+    const { id } = await logged(app, input);
+    await goTo(m, app, 2);
+    m.price = price;
+    for (const stop of stops) expect([stop, (await app.tracker.moveStop(id, stop)).status]).toEqual([stop, 400]);
+    expect(app.store.get(id)!.view.stopMoves).toEqual([]);
+  });
+
+  it("refused without a fresh price or Binance's time, for an unknown trade, and past the 24 h", async () => {
+    const { m, open } = setup();
+    const app = open();
+    const { id } = await logged(app);
+    m.age = 11_000;
+    expect(await app.tracker.moveStop(id, 99)).toMatchObject({ status: 503 });
+    m.age = 0;
+    m.price = null;
+    expect(await app.tracker.moveStop(id, 99)).toMatchObject({ status: 503 });
+    m.price = 100;
+    expect(await app.tracker.moveStop('nope', 99)).toMatchObject({ status: 404 });
+    m.down = true;
+    m.now = T0 + 24 * HOUR;
+    expect(await app.tracker.moveStop(id, 99)).toMatchObject({ status: 409, error: expect.stringContaining('24 h') });
+    expect(app.store.get(id)!.view.stopMoves).toEqual([]);
+  });
+
+  it('refused after a close, a void, a touch or an exit', async () => {
+    const start = async () => {
+      const s = setup();
+      const app = s.open();
+      const { id } = await logged(app, { target: 104 });
+      await goTo(s.m, app, 2);
+      return { ...s, app, id };
+    };
+    const refused = async ({ app, id }: Awaited<ReturnType<typeof start>>, error: string) => {
+      expect(await app.tracker.moveStop(id, 99)).toMatchObject({ status: 409, error: expect.stringContaining(error) });
+      expect(app.store.get(id)!.view.stopMoves).toEqual([]);
+    };
+    const close = await start();
+    await close.app.tracker.close(close.id);
+    await refused(close, 'closed by hand');
+    await minutes(close.m, close.app, 1);
+    await refused(close, 'already closed (manual)');
+    const voided = await start();
+    await voided.app.tracker.voidTrade(voided.id, 'x');
+    await refused(voided, 'void');
+    await minutes(voided.m, voided.app, 1);
+    await refused(voided, 'void');
+    for (const [price, kind] of [[97.9, 'stop'], [104.1, 'target']] as const) {
+      const touched = await start();
+      touched.m.price = price;
+      await seconds(touched.m, touched.app, 1);
+      touched.m.price = 100;
+      await seconds(touched.m, touched.app, 1);
+      await refused(touched, `The ${kind} was already touched`);
+    }
+    // The price is beyond the target at the very moment of the click.
+    const now = await start();
+    now.m.price = 104.1;
+    await refused(now, 'The target was already touched');
+  });
+
+  it('a touch in a candle not read yet refuses the click, and the exit is as without it', async () => {
+    for (const click of [true, false]) {
+      const { m, open } = setup();
+      let app = open();
+      const { id } = await logged(app);
+      m.shape.set(2, [100, 100, 97, 100]);
+      m.now = M0 + 5 * MIN + 20 * SEC;
+      app = open();
+      app.tracker.start();
+      if (click) expect(await app.tracker.moveStop(id, 99)).toMatchObject({ status: 409, error: expect.stringContaining('ended before the click (stop)') });
+      for (let i = 0; i < 20; i++) await flush();
+      app.tracker.stop();
+      expect(app.store.get(id)!.view).toMatchObject({ exit: { kind: 'stop', price: 98, t: M0 + 3 * MIN - 1 }, result: { r: expect.closeTo(-1.07) } });
+    }
+  });
+
+  /** Moves at 20 s into minute 3; the bars follow from minute 3 on. */
+  const cases: [string, { side: string; stop: number; to: number; price: number; bars: Bar[]; exit: number; minute: number }][] = [
+    ['long, the moved stop', { ...LONG, to: 99, price: 100, bars: [[100, 100.1, 98.5, 100], [100, 100.1, 98.9, 100]], exit: 99, minute: 4 }],
+    ['short, the moved stop', { ...SHORT, to: 101, price: 100, bars: [[100, 101.5, 99.9, 100], [100, 101.1, 99.9, 100]], exit: 101, minute: 4 }],
+    ['long, past the entry', { ...LONG, to: 102, price: 103, bars: [[100, 103.5, 100, 103], [103, 104, 102.5, 103], [103, 103, 101, 101]], exit: 102, minute: 5 }],
+    ['short, past the entry', { ...SHORT, to: 98, price: 97, bars: [[100, 100, 96.5, 97], [97, 97.5, 96, 97], [97, 99, 97, 99]], exit: 98, minute: 5 }],
+    ['long, the old stop in the minute of the move', { ...LONG, to: 99, price: 100, bars: [[100, 100.1, 97.9, 100]], exit: 98, minute: 3 }],
+    ['short, the old stop in the minute of the move', { ...SHORT, to: 101, price: 100, bars: [[100, 102.1, 99.9, 100]], exit: 102, minute: 3 }],
+    ['long, a gap past the moved stop', { ...LONG, to: 102, price: 103, bars: [[100, 103.5, 100, 103], [101.2, 101.5, 101, 101]], exit: 101.2, minute: 4 }],
+    ['short, a gap past the moved stop', { ...SHORT, to: 98, price: 97, bars: [[100, 100, 96.5, 97], [98.4, 99, 98.2, 99]], exit: 98.4, minute: 4 }],
+  ];
+  it.each(cases)('the same exit with the app open, closed, and restarted in between: %s', async (_name, c) => {
+    const run = async (how: 'open' | 'closed' | 'restarted') => {
+      const { m, open } = setup();
+      c.bars.forEach((b, i) => m.shape.set(3 + i, b));
+      m.btcShape.set(c.minute, 50_500);
+      let app = open();
+      const { id } = await logged(app, { side: c.side, stop: c.stop });
+      await goTo(m, app, 3);
+      m.price = c.price;
+      await moved(app, id, c.to);
+      m.price = null;
+      if (how === 'closed') m.now = T0 + 25 * HOUR;
+      if (how !== 'open') {
+        app = open();
+        app.tracker.start();
+        for (let i = 0; i < 20; i++) await flush();
+        app.tracker.stop();
+      }
+      if (how !== 'closed') await minutes(m, app, 5);
+      return app.store.get(id)!.view;
+    };
+    const live = await run('open');
+    expect(live.exit).toMatchObject({ kind: 'stop', price: c.exit, t: M0 + (c.minute + 1) * MIN - 1, partial: false });
+    // R by the original 2 %, not by the moved stop.
+    const net = (c.side === 'long' ? c.exit - 100 : 100 - c.exit) - 0.14;
+    expect(live.result).toMatchObject({ netPct: expect.closeTo(net), r: expect.closeTo(net / 2) });
+    for (const how of ['closed', 'restarted'] as const) {
+      const view = await run(how);
+      expect([view.exit, view.result, view.stopMoves]).toEqual([live.exit, live.result, live.stopMoves]);
+    }
+  });
+
+  it('two moves in one minute: the last counts from the next', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const { id } = await logged(app);
+    await goTo(m, app, 3);
+    m.price = 103;
+    await moved(app, id, 99);
+    await moved(app, id, 101);
+    m.shape.set(3, [100, 103, 98.5, 103]);
+    m.shape.set(4, [103, 103, 100.5, 101]);
+    m.price = null;
+    await minutes(m, app, 3);
+    expect(app.store.get(id)!.view.exit).toMatchObject({ kind: 'stop', price: 101, t: M0 + 5 * MIN - 1 });
+  });
+
+  it('moved in the minute of the entry: that minute still has the original stop, also from its trades', async () => {
+    for (const [low, kind] of [[98.5, null], [97.5, 'stop']] as const) {
+      const { m, open } = setup();
+      const app = open();
+      const { id } = await logged(app);
+      m.now += 3 * SEC;
+      await moved(app, id, 99);
+      m.tape.set(0, [[M0 + 50 * SEC, low]]);
+      await minutes(m, app, 2);
+      expect(app.store.get(id)!.view.exit).toEqual(kind === null ? null : expect.objectContaining({ kind, price: 98 }));
+    }
+  });
+
+  it('a live touch goes by the stop in force: the moved one only from the next minute', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const { id } = await logged(app);
+    await goTo(m, app, 3);
+    await moved(app, id, 99);
+    m.price = 98.5;
+    await seconds(m, app, 39);
+    expect(app.store.get(id)!.touch).toBeNull();
+    await seconds(m, app, 1);
+    expect(app.store.get(id)!.touch).toEqual({ kind: 'stop', t: M0 + 4 * MIN });
+  });
+
+  it('closing by hand after a move: the moved stop decides the minute of the close', async () => {
+    for (const [low, exit] of [[98.5, { kind: 'stop', price: 99 }], [99.2, { kind: 'manual', price: 100 }]] as const) {
+      const { m, open } = setup();
+      const app = open();
+      const { id } = await logged(app);
+      await goTo(m, app, 3);
+      await moved(app, id, 99);
+      await minutes(m, app, 2);
+      m.now = M0 + 5 * MIN + 30 * SEC;
+      m.tape.set(5, [[M0 + 5 * MIN + 10 * SEC, low]]);
+      await app.tracker.close(id);
+      await minutes(m, app, 1);
+      expect(app.store.get(id)!.view.exit).toMatchObject(exit);
+    }
+  });
+
+  it('a void after a move is judged by the stop in force, and the void trade is measured by it', async () => {
+    for (const [low, granted] of [[98.5, false], [99.2, true]] as const) {
+      const { m, open } = setup();
+      const app = open();
+      const { id } = await logged(app);
+      await goTo(m, app, 1);
+      await moved(app, id, 99);
+      await goTo(m, app, 3);
+      m.tape.set(3, [[M0 + 3 * MIN + 10 * SEC, low]]);
+      await app.tracker.voidTrade(id, 'x');
+      m.shape.set(6, [100, 100, 98.5, 100]);
+      await minutes(m, app, 6);
+      expect(app.store.get(id)!.view).toMatchObject({ void: granted ? { reason: 'x' } : null, exit: { kind: 'stop', price: 99, t: M0 + (granted ? 7 : 4) * MIN - 1 } });
+    }
+  });
+
+  it('two clicks at once save one move', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const { id } = await logged(app);
+    await goTo(m, app, 2);
+    const answers = await Promise.all([app.tracker.moveStop(id, 99), app.tracker.moveStop(id, 99)]);
+    expect(answers.map((a) => a.status)).toEqual([200, 400]);
+    expect(app.store.get(id)!.view.stopMoves).toHaveLength(1);
+  });
+
+  it('Binance unreachable: the move is saved at the click and the candles decide later', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const { id } = await logged(app);
+    await goTo(m, app, 3);
+    m.down = true;
+    await moved(app, id, 99);
+    m.shape.set(4, [100, 100, 98.5, 100]);
+    await minutes(m, app, 4);
+    expect(app.store.get(id)!.view.exit).toBeNull();
+    m.down = false;
+    await minutes(m, app, 1);
+    expect(app.store.get(id)!.view.exit).toMatchObject({ kind: 'stop', price: 99, t: M0 + 5 * MIN - 1 });
+  });
+
+  it('a move that cannot be saved is refused', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const { id } = await logged(app);
+    await goTo(m, app, 2);
+    app.store.append = () => {
+      throw new Error('disk full');
+    };
+    expect(await app.tracker.moveStop(id, 99)).toEqual({ status: 500, error: 'disk full' });
+  });
+});
+
 describe('requests', () => {
   it('a small one per open trade and minute, one for the whole catch-up', async () => {
     const { m, open } = setup();

@@ -1,4 +1,4 @@
-import { JOURNAL, type FastContext, type HorizonResult, type PartCheck, type Touch, type Trade, type TradeContext, type TradeExit, type TradeHorizonId, type TradeResult, type TradeView } from '@scalphelper/shared';
+import { JOURNAL, checkStopMove, lastStop, type FastContext, type HorizonResult, type PartCheck, type StopMove, type Touch, type Trade, type TradeContext, type TradeExit, type TradeHorizonId, type TradeResult, type TradeView } from '@scalphelper/shared';
 import * as nodeFs from 'node:fs';
 import { join } from 'node:path';
 import { writeSafely, type SafeFs } from './safeFile';
@@ -31,6 +31,7 @@ export type JournalEvent =
   /** The first touch of the stop or target seen live, saved at once. */
   | { type: 'touch'; tradeId: string; touch: Touch }
   | { type: 'entryMinute'; tradeId: string; minute: EntryMinute }
+  | { type: 'stopMove'; tradeId: string; move: StopMove }
   | { type: 'closeAsk'; tradeId: string; ask: CloseAsk }
   | { type: 'exit'; tradeId: string; exit: TradeExit }
   | { type: 'result'; tradeId: string; result: TradeResult }
@@ -52,6 +53,13 @@ interface Line {
   n: number;
   text: string;
   event: JournalEvent;
+}
+
+/** A stop line counts only when it follows the rules at its place in the log; the live price then is not known here. */
+function followsRules({ view, touch, closeAsk, voidAsk }: JournalRecord, move: StopMove): boolean {
+  if (!isObject(move) || ![move.t, move.to].every(Number.isFinite) || move.to <= 0) return false;
+  if (view.exit || touch || closeAsk || voidAsk || move.t < (view.stopMoves.at(-1)?.t ?? view.t)) return false;
+  return move.from === lastStop(view) && checkStopMove(view, view.side === 'long' ? Infinity : 0, move.to) === null;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -271,7 +279,7 @@ export class JournalStore {
   private apply(event: JournalEvent): void {
     if (event.type === 'open') {
       if (this.records.has(event.trade.id)) return;
-      const view: TradeView = { ...event.trade, fast: event.fast, context: null, closeAskedAt: null, voidAskedAt: null, waiting: null, exit: null, result: null, horizons: {}, void: null };
+      const view: TradeView = { ...event.trade, stopMoves: [], fast: event.fast, context: null, closeAskedAt: null, voidAskedAt: null, waiting: null, exit: null, result: null, horizons: {}, void: null };
       this.records.set(event.trade.id, { view, touch: null, entryMinute: null, closeAsk: null, voidAsk: null });
       return;
     }
@@ -287,6 +295,9 @@ export class JournalStore {
         break;
       case 'entryMinute':
         record.entryMinute ??= event.minute;
+        break;
+      case 'stopMove':
+        if (followsRules(record, event.move)) view.stopMoves.push(event.move);
         break;
       case 'closeAsk':
         record.closeAsk ??= event.ask;

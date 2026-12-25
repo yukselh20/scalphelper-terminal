@@ -30,7 +30,7 @@ function setup() {
     journal: {
       store: { trades: () => [{ id: 'trade-0001' }], rev: () => 3, notices: () => ['note'], onChange: (cb: (rev: number) => void) => (state.changed = cb) },
       now: () => 1234,
-      tracker: { log: call('log'), close: call('close'), voidTrade: call('void') },
+      tracker: { log: call('log'), close: call('close'), voidTrade: call('void'), moveStop: call('stop') },
     },
     flushMs: 0,
     allowedOrigins: [ORIGIN],
@@ -55,6 +55,13 @@ describe('journal API', () => {
     await send('POST', '/api/v1/journal/trade-0001/close', {});
     await send('POST', '/api/v1/journal/trade-0001/void', { reason: 'wrong coin' });
     expect(state.calls).toEqual([['log', { id: 'trade-0001' }], ['close', 'trade-0001'], ['void', 'trade-0001', 'wrong coin']]);
+  });
+
+  it('moves a stop: only the new stop is taken from the browser', async () => {
+    const { send, state } = setup();
+    expect((await send('POST', '/api/v1/journal/trade-0001/stop', { stop: 99, t: 5, from: 1 })).json()).toEqual({ id: 'trade-0001' });
+    await send('POST', '/api/v1/journal/trade-0001/stop', {});
+    expect(state.calls).toEqual([['stop', 'trade-0001', 99], ['stop', 'trade-0001', undefined]]);
   });
 
   it('passes a refusal on with its status and sentence', async () => {

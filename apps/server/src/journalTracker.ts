@@ -3,11 +3,13 @@ import {
   beyondTarget,
   checkPart,
   checkStop,
+  checkStopMove,
   finishByHand,
   fundingComplete,
   fundingPaid,
   isOpen,
   JOURNAL,
+  lastStop,
   minuteOf,
   netPct,
   startWalk,
@@ -135,7 +137,7 @@ export class JournalTracker {
       if (view.exit || closeAsk || touch) continue;
       const price = this.deps.price(view.symbol);
       if (price === null) continue;
-      const kind = beyondStop(view, price) ? 'stop' : beyondTarget(view, price) ? 'target' : null;
+      const kind = beyondStop(view, price, t) ? 'stop' : beyondTarget(view, price) ? 'target' : null;
       if (!kind) continue;
       try {
         this.deps.store.append({ type: 'touch', tradeId: id, touch: { kind, t } });
@@ -243,6 +245,37 @@ export class JournalTracker {
       }
     }
     await this.answerSoon(this.settle(id));
+    return { status: 200, trade: view };
+  }
+
+  /**
+   * Tightens the stop of an open trade. The move is saved at once; the stop that was in force before
+   * it still decides the rest of this minute, so what the candles say later holds either way.
+   */
+  async moveStop(id: string, to: unknown): Promise<JournalAnswer> {
+    const record = this.deps.store.get(id);
+    if (!record) return { status: 404, error: 'No such trade' };
+    if (typeof to !== 'number' || !Number.isFinite(to) || to <= 0) return { status: 400, error: 'The stop must be a price above zero' };
+    const { view } = record;
+    const live = this.live(view.symbol);
+    if ('error' in live) return live;
+    this.tick();
+    if (view.void || record.voidAsk) return { status: 409, error: 'This trade is void, or a void was asked for it' };
+    if (view.exit) return { status: 409, error: `This trade is already closed (${view.exit.kind})` };
+    if (record.closeAsk) return { status: 409, error: 'This trade was already closed by hand' };
+    if (record.touch) return { status: 409, error: `The ${record.touch.kind} was already touched, so the stop cannot be moved` };
+    if (live.t >= view.t + JOURNAL.holdMs) return { status: 409, error: 'The 24 h of this trade are over' };
+    const refused = checkStopMove(view, live.price, to);
+    if (refused) return { status: 400, error: refused };
+    try {
+      this.deps.store.append({ type: 'stopMove', tradeId: id, move: { t: live.t, from: lastStop(view), to } });
+    } catch (err) {
+      return { status: 500, error: message(err) };
+    }
+    // Candles not read yet may hold an end before the click.
+    await this.answerSoon(this.settle(id));
+    const exit = view.exit as TradeView['exit'];
+    if (exit && exit.t < live.t) return { status: 409, error: `The trade had already ended before the click (${exit.kind}), so its stop was not moved` };
     return { status: 200, trade: view };
   }
 

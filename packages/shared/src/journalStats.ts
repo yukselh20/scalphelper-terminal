@@ -1,5 +1,5 @@
 import { dayMeanCi } from './dayStats';
-import { isOpen, isPending, TRADE_HORIZONS, type Confidence, type TradeHorizonId, type TradeMode, type TradeSide, type TradeView } from './journal';
+import { isOpen, isPending, movesInForce, TRADE_HORIZONS, type Confidence, type TradeHorizonId, type TradeMode, type TradeSide, type TradeView } from './journal';
 
 export const STAGES = { minTrades: 30, minDays: 15, verdictTrades: 100 } as const;
 
@@ -36,6 +36,8 @@ export interface JournalStats {
   void: { n: number; measured: number; meanR: number };
   bySide: { key: TradeSide; stats: GroupStats }[];
   byConfidence: { key: Confidence; stats: GroupStats }[];
+  /** Whether a tightened stop was ever in force. */
+  byStopMove: { key: 'moved' | 'notMoved'; stats: GroupStats }[];
   /** Most trades first. A trade counts in each of its tags. */
   byTag: { key: string; stats: GroupStats }[];
 }
@@ -90,6 +92,7 @@ export function journalStats(trades: TradeView[], mode: TradeMode): JournalStats
     void: { n: voided.length, measured: voidR.length, meanR: mean(voidR) },
     bySide: (['long', 'short'] as const).map((key) => ({ key, stats: group(done.filter((t) => t.side === key)) })),
     byConfidence: ([1, 2, 3] as const).map((key) => ({ key, stats: group(done.filter((t) => t.confidence === key)) })),
+    byStopMove: (['moved', 'notMoved'] as const).map((key) => ({ key, stats: group(done.filter((t) => movesInForce(t).length > 0 === (key === 'moved'))) })),
     byTag: [...tags.values()].sort((a, b) => b.trades.length - a.trades.length || (a.key < b.key ? -1 : 1)).map(({ key, trades: list }) => ({ key, stats: group(list) })),
   };
 }

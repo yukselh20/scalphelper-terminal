@@ -244,6 +244,50 @@ describe('JournalStore', () => {
     expect(make().notices()).toEqual([expect.stringContaining('2 journal lines are missing from both copies')]);
   });
 
+  it('a moved stop is a line of its own; the trade line never changes, and a restart gives the same', () => {
+    const { make, main, lines } = setup();
+    const store = make();
+    store.append(open('trade-1'));
+    const [first] = lines(main);
+    store.append({ type: 'stopMove', tradeId: 'trade-1', move: { t: 2000, from: 98, to: 99 } });
+    store.append({ type: 'stopMove', tradeId: 'trade-1', move: { t: 3000, from: 99, to: 101 } });
+    expect(lines(main)).toHaveLength(3);
+    expect(lines(main)[0]).toBe(first);
+    expect(JSON.parse(lines(main)[2]!)).toEqual({ id: 'e3', n: 3, type: 'stopMove', tradeId: 'trade-1', move: { t: 3000, from: 99, to: 101 } });
+    for (const s of [store, make()]) expect(s.trades()[0]).toMatchObject({ stop: 98, stopPct: 2, stopMoves: [{ t: 2000, from: 98, to: 99 }, { t: 3000, from: 99, to: 101 }] });
+  });
+
+  it('a stop line that breaks the rules does not count: wider, no price, another old stop, before the last, or after an end', () => {
+    const { make } = setup();
+    const store = make();
+    const move = (tradeId: string, t: number, from: number, to: number) => store.append({ type: 'stopMove', tradeId, move: { t, from, to } });
+    store.append(open('trade-1'));
+    move('trade-1', 2000, 98, 97);
+    move('trade-1', 2000, 98, null as unknown as number);
+    move('trade-1', 2000, 98, 'x' as unknown as number);
+    move('trade-1', 2000, 96, 99);
+    move('trade-1', 500, 98, 99);
+    move('trade-1', null as unknown as number, 98, 99);
+    store.append({ type: 'stopMove', tradeId: 'trade-1' } as unknown as JournalEvent);
+    move('trade-1', 5000, 98, 99);
+    move('trade-1', 4000, 99, 99.5);
+    const ends: JournalEvent[] = [
+      { type: 'touch', tradeId: 'trade-2', touch: { kind: 'stop', t: 1500 } },
+      { type: 'closeAsk', tradeId: 'trade-3', ask: { t: 1500, price: 101, btc: 1 } },
+      { type: 'voidAsk', tradeId: 'trade-4', ask: { t: 1500, reason: 'x' } },
+      { type: 'exit', tradeId: 'trade-5', exit: { kind: 'stop', t: 1500, price: 98, bestPct: 0, worstPct: -2, partial: false } },
+    ];
+    for (const end of ends) {
+      const id = (end as { tradeId: string }).tradeId;
+      store.append(open(id));
+      store.append(end);
+      move(id, 2000, 98, 99);
+    }
+    for (const s of [store, make()]) {
+      expect(Object.fromEntries(s.trades().map((t) => [t.id, t.stopMoves]))).toEqual({ 'trade-1': [{ t: 5000, from: 98, to: 99 }], 'trade-2': [], 'trade-3': [], 'trade-4': [], 'trade-5': [] });
+    }
+  });
+
   it('a void line that breaks the rules does not count: too late, after the end or a close by hand, or never asked for', () => {
     const { make } = setup();
     const store = make();

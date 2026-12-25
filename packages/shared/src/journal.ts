@@ -117,8 +117,17 @@ export interface HorizonResult {
   netPct: number;
 }
 
+/** One tightening of the stop. `t`: the click. */
+export interface StopMove {
+  t: number;
+  from: number;
+  to: number;
+}
+
 /** A trade with everything known about it so far. */
 export interface TradeView extends Trade {
+  /** In time order. `stop` stays the original one, which R is measured by. */
+  stopMoves: StopMove[];
   fast: FastContext;
   context: TradeContext | null;
   /** A manual close that is still being checked against the candles before it. */
@@ -203,6 +212,30 @@ export function checkStop(side: TradeSide, entry: number, stop: number, target: 
   return null;
 }
 
+type Stops = Pick<Trade, 'stop'> & { stopMoves?: StopMove[] };
+
+/** The last stop set. It may not be in force yet. */
+export const lastStop = (trade: Stops) => trade.stopMoves?.at(-1)?.to ?? trade.stop;
+
+/** From when a moved stop holds: the minute after the move, so that whole candles decide. */
+const holdsFrom = (move: StopMove) => minuteOf(move.t) + MIN;
+
+/** The stop in force at `ms`. */
+export const stopAt = (trade: Stops, ms: number) => trade.stopMoves?.findLast((move) => holdsFrom(move) <= ms)?.to ?? trade.stop;
+
+/** The moves that ever held: not those of the very minute in which the trade ended, or after it. */
+export const movesInForce = ({ stopMoves, exit }: Pick<TradeView, 'stopMoves' | 'exit'>) => stopMoves.filter((move) => exit === null || holdsFrom(move) <= exit.t);
+
+/** Why the stop cannot be moved to `to` at this price, or null. */
+export function checkStopMove(trade: Stops & Pick<Trade, 'side'>, price: number, to: number): string | null {
+  const dir = dirOf(trade.side);
+  const stop = lastStop(trade);
+  if (to === stop) return `The stop is already at ${stop}`;
+  if (dir * (to - stop) < 0) return `The stop of a ${trade.side} can only be moved ${dir > 0 ? 'up' : 'down'}, from ${stop}`;
+  if (dir * (price - to) <= 0) return `The stop of a ${trade.side} must be ${dir > 0 ? 'below' : 'above'} the price (${price})`;
+  return null;
+}
+
 export interface MinuteTrade {
   t: number;
   price: number;
@@ -226,7 +259,7 @@ export interface PartCheck {
 
 /** How far a trade has been followed. */
 export interface Walk {
-  readonly trade: Pick<Trade, 'side' | 'entry' | 'stop' | 'target' | 't'>;
+  readonly trade: Pick<Trade, 'side' | 'entry' | 'stop' | 'target' | 't'> & { stopMoves?: StopMove[] };
   readonly endMs: number;
   /** Open time of the first candle not looked at yet. */
   nextMs: number;
@@ -245,7 +278,8 @@ export function startWalk(trade: Walk['trade']): Walk {
 }
 
 const movePct = (walk: Walk, price: number) => dirOf(walk.trade.side) * (price / walk.trade.entry - 1) * 100;
-export const beyondStop = (trade: Walk['trade'], price: number) => (trade.side === 'long' ? price <= trade.stop : price >= trade.stop);
+/** Beyond the stop in force at `t`. */
+export const beyondStop = (trade: Walk['trade'], price: number, t: number) => dirOf(trade.side) * (price - stopAt(trade, t)) <= 0;
 export const beyondTarget = (trade: Walk['trade'], price: number) => trade.target !== null && (trade.side === 'long' ? price >= trade.target : price <= trade.target);
 
 function end(walk: Walk, kind: TradeExit['kind'], t: number, price: number): void {
@@ -256,9 +290,9 @@ function end(walk: Walk, kind: TradeExit['kind'], t: number, price: number): voi
 /** One span of prices, stop first. `open`: the first price, for a gap through the stop. */
 function step(walk: Walk, hi: number, lo: number, t: number, open?: number): boolean {
   const [good, bad] = walk.trade.side === 'long' ? [hi, lo] : [lo, hi];
-  if (beyondStop(walk.trade, bad)) {
+  if (beyondStop(walk.trade, bad, t)) {
     // The order inside the span is unknown: its favourable extreme is not counted.
-    end(walk, 'stop', t, open !== undefined && beyondStop(walk.trade, open) ? open : walk.trade.stop);
+    end(walk, 'stop', t, open !== undefined && beyondStop(walk.trade, open, t) ? open : stopAt(walk.trade, t));
     return true;
   }
   walk.worstPct = Math.min(walk.worstPct, movePct(walk, bad));
@@ -279,7 +313,7 @@ export function checkPart(trade: Walk['trade'], part: { from: number; to: number
   const inside = (t: number) => t >= part.from && t <= part.to;
   if (trades === null) {
     const [good, bad] = trade.side === 'long' ? [candle.h, candle.l] : [candle.l, candle.h];
-    const stop = beyondStop(trade, bad);
+    const stop = beyondStop(trade, bad, part.from);
     const touch = seen && inside(seen.t) ? seen.kind : stop ? 'stop' : null;
     return { hi: null, lo: null, touch, partial: stop || beyondTarget(trade, good) };
   }
@@ -287,7 +321,7 @@ export function checkPart(trade: Walk['trade'], part: { from: number; to: number
   let lo: number | null = null;
   for (const { t, price } of trades) {
     if (!inside(t)) continue;
-    const touch = beyondStop(trade, price) ? 'stop' : beyondTarget(trade, price) ? 'target' : null;
+    const touch = beyondStop(trade, price, t) ? 'stop' : beyondTarget(trade, price) ? 'target' : null;
     if (touch) return { hi, lo, touch, partial: false };
     hi = Math.max(hi ?? price, price);
     lo = Math.min(lo ?? price, price);
@@ -304,7 +338,7 @@ export function walkPart(walk: Walk, part: PartCheck, t: number): void {
     walk.bestPct = Math.max(walk.bestPct, movePct(walk, price));
     walk.worstPct = Math.min(walk.worstPct, movePct(walk, price));
   }
-  if (part.touch) end(walk, part.touch, t, part.touch === 'stop' ? walk.trade.stop : walk.trade.target!);
+  if (part.touch) end(walk, part.touch, t, part.touch === 'stop' ? stopAt(walk.trade, t) : walk.trade.target!);
 }
 
 /**

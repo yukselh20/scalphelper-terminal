@@ -46,3 +46,8 @@ filter buckets `--buckets-oi -5,5 --buckets-taker 0.9,1.1 --buckets-dist 5,15,30
 
 TradFi symbols are told apart by Binance's own `exchangeInfo` fields (`contractType` `TRADIFI_PERPETUAL`, or "TradFi" in `underlyingSubType`), with the shared `symbolKind` the live app uses too; `exchangeInfo` still lists delisted symbols (status `SETTLING`). The setup ranks count crypto only.
 `HTTPS_PROXY` is honoured.
+
+## Trend trial
+
+`npm run trend -w @scalphelper/backtest -- check` loads the cached 15m and funding files and prints the monthly universe, with no returns.
+`-- run` runs trial 2 of `docs/trials.md`. It has been run; a rerun with any rule changed is a new trial and is logged there first.

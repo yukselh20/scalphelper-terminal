@@ -172,6 +172,7 @@ function TradeDetails({ trade, decimals }: { trade: TradeView; decimals: number 
     ['Target', trade.target === null ? 'none' : formatPrice(trade.target, decimals)],
     ['Reason', `${trade.tags.join(', ')}${trade.note ? ` · ${trade.note}` : ''}`],
     ['Confidence', `${trade.confidence} of 3`],
+    ...(trade.waiting ? [['Pending', trade.waiting] as [string, string]] : []),
     ...(trade.void ? [['Void', trade.void.reason] as [string, string]] : []),
     ...(trade.exit
       ? ([

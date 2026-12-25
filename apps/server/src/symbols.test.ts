@@ -90,6 +90,25 @@ describe('SymbolService', () => {
     expect(limits).toEqual([2400]);
   });
 
+  it('delistedAt: the delivery date of a perpetual that is not trading any more, and only that', async () => {
+    const make = (status: string, deliveryDate: number) => ({ symbol: 'XUSDT', status, quoteAsset: 'USDT', contractType: 'PERPETUAL', deliveryDate, filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }] });
+    let listed: object[] = [make('TRADING', 5000)];
+    const service = new SymbolService({ pausedUntil: () => 0, get: async (path: string) => (path.includes('exchangeInfo') ? { symbols: [...exchangeInfo.symbols, ...listed] } : fundingInfo) as any });
+    await service.load();
+    expect(service.delistedAt('XUSDT_PERP')).toBeNull();
+    listed = [make('SETTLING', 6000)];
+    await service.load();
+    expect(service.delistedAt('XUSDT_PERP')).toBe(6000);
+    expect(service.delistedAt('NEVERUSDT_PERP')).toBeNull();
+    // Binance drops old coins from the list after a while: what it said stays true.
+    listed = [];
+    await service.load();
+    expect(service.delistedAt('XUSDT_PERP')).toBe(6000);
+    listed = [make('TRADING', 9000)];
+    await service.load();
+    expect(service.delistedAt('XUSDT_PERP')).toBeNull();
+  });
+
   it('keeps the previous list when a refresh fails', async () => {
     let fail = false;
     const flaky = { pausedUntil: () => 0, get: async (path: string) => { if (fail) throw new Error('down'); return rest.get(path); } };

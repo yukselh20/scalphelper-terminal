@@ -1,4 +1,4 @@
-import { formatCompact, STAGES, type ContextReading, type GroupStats, type JournalStats, type TradeContext, type TradeExit, type TradeView, type Verdict } from '@scalphelper/shared';
+import { formatCompact, isPending, STAGES, type ContextReading, type GroupStats, type JournalStats, type TradeContext, type TradeExit, type TradeView, type Verdict } from '@scalphelper/shared';
 
 const DASH = '–';
 
@@ -23,8 +23,8 @@ const EXITS: Record<TradeExit['kind'], string> = { stop: 'stop', target: 'target
 export function statusText(trade: TradeView): string {
   const end = trade.exit ? EXITS[trade.exit.kind] : null;
   if (trade.void) return end ? `void · would have ended: ${end}` : 'void';
-  if (end) return end;
-  return trade.closeAskedAt === null ? 'open' : 'closing…';
+  if (isPending(trade)) return end ? `${end} · pending` : 'pending';
+  return end ?? 'open';
 }
 
 /** Only for a trade that can still be voided. */
@@ -81,11 +81,11 @@ const VERDICTS: Record<Verdict, string> = {
 };
 export const verdictText = (verdict: Verdict | null) => (verdict ? VERDICTS[verdict] : null);
 
-/** '2 open · 1 being worked out · 3 void, mean −1.20 R'. Voids always show, with what they made. */
+/** '2 open · 1 pending: not in these numbers yet · 3 void, mean −1.20 R'. Voids always show, with what they made. */
 export function restText({ open, pending, void: v }: Pick<JournalStats, 'open' | 'pending' | 'void'>): string {
   return [
     open > 0 ? `${open} open` : '',
-    pending > 0 ? `${pending} being worked out` : '',
+    pending > 0 ? `${pending} pending: not in these numbers yet` : '',
     v.n > 0 ? `${v.n} void${v.measured > 0 ? `, mean ${signedR(v.meanR)}` : ''}` : '',
   ].filter(Boolean).join(' · ');
 }

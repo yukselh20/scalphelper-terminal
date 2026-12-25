@@ -52,6 +52,17 @@ describe('journalStats', () => {
     expect(paper).toMatchObject({ open: 1, pending: 1, void: { n: 2, measured: 1, meanR: -2 } });
     expect(journalStats(trades, 'real').all).toMatchObject({ n: 1, meanNet: 9 });
   });
+  it('a trade waiting for data is pending: in no number, not among the open ones, and counted', () => {
+    const open = { exit: null, result: null };
+    const trades = [
+      doneTrade(0, 1, 0),
+      doneTrade(1, 0, 0, open),
+      doneTrade(2, 0, 0, { ...open, waiting: 'waiting for 1m candles' }),
+      doneTrade(3, 0, 0, { ...open, closeAskedAt: 5 }),
+      doneTrade(4, 0, 0, { result: null }),
+    ];
+    expect(journalStats(trades, 'paper')).toMatchObject({ all: { n: 1 }, open: 1, pending: 3 });
+  });
   it('splits: a trade counts in each tag, whatever its case, and groups have a stage of their own', () => {
     const s = journalStats([...many(30, () => 1, 15), doneTrade(90, 1, 0, { tags: ['oi', 'level'], side: 'short', confidence: 3 })], 'paper');
     expect(s.byTag.map((g) => [g.key, g.stats.n, g.stats.stage])).toEqual([['OI', 31, 'early'], ['level', 1, 'tooFew']]);

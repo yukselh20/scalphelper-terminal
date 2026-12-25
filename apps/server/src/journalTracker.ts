@@ -1,7 +1,6 @@
 import {
   checkStop,
   finishByHand,
-  finishByTime,
   fundingPaid,
   hasHour,
   isOpen,
@@ -32,8 +31,11 @@ const TICK_MS = 1000;
 const CHECK_AT_MS = 3000;
 /** Without a price for this long, part of the minute was not watched. */
 const GAP_MS = 5000;
-/** A candle without a later one counts as closed only after this long, so a fast PC clock is harmless. */
-const LONE_CLOSED_MS = 5 * MIN;
+/** Missing data is asked for each minute this often, then every `SLOW_RETRY_MS`, for as long as it takes. */
+const FAST_TRIES = 10;
+const SLOW_RETRY_MS = 10 * MIN;
+/** A running trade says that it is waiting from this try on. */
+const TELL_AFTER = 3;
 /** Binance publishes a settlement a little after the hour. */
 const FUNDING_DELAY_MS = 2 * MIN;
 /** How long a click waits for the candles before it is answered. */
@@ -47,11 +49,11 @@ export interface KlineQuery {
 }
 
 interface Deps {
-  store: Pick<JournalStore, 'append' | 'get' | 'all'>;
+  store: Pick<JournalStore, 'append' | 'get' | 'all' | 'setWaiting'>;
   context: Pick<JournalContext, 'moment' | 'capture'>;
   /** The live last price. */
   price(id: string): number | null;
-  symbols: { has(id: string): boolean };
+  symbols: { has(id: string): boolean; delistedAt(id: string): number | null };
   /** 1m candles, alerts lane. */
   klines(id: string, query: KlineQuery): Promise<Candle[]>;
   /** Settled funding in [startTime, endTime], percent, alerts lane. */
@@ -81,9 +83,13 @@ interface Track {
   funding: { upTo: number; rates: FundingSample[] } | null;
   lock: Promise<unknown>;
   problem: string | null;
+  /** Tries in a row without the data that is due, and when the next one is. */
+  tries: number;
+  nextTry: number;
 }
 
 const NO_TIME = { status: 503, error: "Binance's time is not known right now. Try again in a moment." } as const;
+const hourMinute = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -160,7 +166,7 @@ export class JournalTracker {
     }
   }
 
-  /** Everything that is due for every unfinished trade. A failure is retried a minute later. */
+  /** Everything that is due for every unfinished trade. */
   async check(): Promise<void> {
     const started = this.deps.now();
     if (started === null) return;
@@ -168,13 +174,14 @@ export class JournalTracker {
     await Promise.all(
       [...this.tracks.keys()].map(async (id) => {
         const track = this.tracks.get(id)!;
+        if (started < track.nextTry) return;
         try {
           await this.settle(id);
           track.problem = null;
         } catch (err) {
           if (track.problem === message(err)) return;
           track.problem = message(err);
-          this.deps.log(`Journal: ${this.deps.store.get(id)?.view.symbol} could not be followed, trying again each minute: ${track.problem}`);
+          this.deps.log(`Journal: ${this.deps.store.get(id)?.view.symbol} is pending: ${track.problem}`);
         }
       }),
     );
@@ -196,7 +203,8 @@ export class JournalTracker {
     if (refused) return { status: 400, error: refused };
     const moment = this.deps.context.moment(symbol);
 
-    const holder = () => this.deps.store.all().find((r) => r.view.symbol === symbol && r.view.mode === mode && isOpen(r.view));
+    // One that was closed by hand or is past its 24 h has ended, even while its result is pending.
+    const holder = () => this.deps.store.all().find((r) => r.view.symbol === symbol && r.view.mode === mode && isOpen(r.view) && !r.closeAsk && t < r.view.t + JOURNAL.holdMs);
     const held = holder();
     // It may have ended while the app was closed, or since the last look at the candles.
     if (held) await this.answerSoon(this.settle(held.view.id));
@@ -297,7 +305,7 @@ export class JournalTracker {
   }
 
   private track({ view }: JournalRecord): Track {
-    const track: Track = { walk: startWalk(view), ticks: null, entryRange: null, rangeWalked: false, context: null, capturing: false, funding: null, lock: Promise.resolve(), problem: null };
+    const track: Track = { walk: startWalk(view), ticks: null, entryRange: null, rangeWalked: false, context: null, capturing: false, funding: null, lock: Promise.resolve(), problem: null, tries: 0, nextTry: 0 };
     this.tracks.set(view.id, track);
     return track;
   }
@@ -313,42 +321,75 @@ export class JournalTracker {
     });
   }
 
-  /** Does all that is due for one trade, one run at a time. */
+  /** Does all that is due for one trade, one run at a time, and notes what it still waits for. */
   private settle(id: string): Promise<void> {
     const track = this.tracks.get(id);
     const record = this.deps.store.get(id);
     if (!track || !record) return Promise.resolve();
-    const run = track.lock.then(() => this.work(id, track, record));
+    const run = track.lock.then(async () => {
+      const before = track.walk.nextMs;
+      try {
+        await this.work(id, track, record);
+        track.tries = 0;
+        this.deps.store.setWaiting(id, null);
+      } catch (err) {
+        track.tries = track.walk.nextMs > before ? 1 : track.tries + 1;
+        const now = this.deps.now();
+        track.nextTry = now !== null && track.tries >= FAST_TRIES ? now + SLOW_RETRY_MS - CHECK_AT_MS : 0;
+        const { view } = record;
+        // One late candle of a running trade is nothing to report.
+        const due = view.exit !== null || view.closeAskedAt !== null || (now !== null && now >= track.walk.endMs);
+        if (due || track.tries >= TELL_AFTER) this.deps.store.setWaiting(id, message(err));
+        throw err;
+      }
+    });
     track.lock = run.catch(() => {});
     return run;
   }
 
+  /** Throws while anything that is due cannot be read; what can be settled is settled first. */
   private async work(id: string, track: Track, record: JournalRecord): Promise<void> {
     const { view } = record;
     const append = (event: JournalEvent) => this.deps.store.append(event);
-    if (!view.context && !track.capturing) {
-      append({ type: 'context', tradeId: id, context: track.context ?? contextWithout(view.fast, 'the app was closed before it was read', this.now()) });
-    }
+    const missing: unknown[] = [];
+    const stage = async (run: () => Promise<void>) => {
+      try {
+        await run();
+      } catch (err) {
+        missing.push(err);
+      }
+    };
+    await stage(async () => {
+      if (!view.context && !track.capturing) append({ type: 'context', tradeId: id, context: track.context ?? contextWithout(view.fast, 'the app was closed before it was read', this.now()) });
+    });
     if (!view.exit) {
-      await this.walkOn(id, track, record);
-      if (track.walk.exit) append({ type: 'exit', tradeId: id, exit: track.walk.exit });
+      await stage(async () => {
+        await this.walkOn(id, track, record);
+        if (track.walk.exit) append({ type: 'exit', tradeId: id, exit: track.walk.exit });
+      });
     }
     const exit = view.exit as TradeView['exit'];
     if (exit && !view.result) {
-      const rates = await this.funding(track, view, exit.t);
-      const btc = exit.kind === 'manual' ? record.closeAsk!.btc : await this.lastClose(BTC_ID, exit.t);
-      if (rates && btc !== null) append({ type: 'result', tradeId: id, result: tradeResult(view, exit.price, btc, fundingPaid(view.side, rates, view.t, exit.t)) });
+      await stage(async () => {
+        const fundingPct = await this.funding(track, view, exit.t);
+        const btc = exit.kind === 'manual' ? record.closeAsk!.btc : await this.closeAt(BTC_ID, exit.t);
+        append({ type: 'result', tradeId: id, result: tradeResult(view, exit.price, btc, fundingPct) });
+      });
     }
     for (const { id: horizon, min } of TRADE_HORIZONS) {
       const at = view.t + min * MIN;
-      if (view.horizons[horizon] || this.now() < at) continue;
-      const rates = await this.funding(track, view, at);
-      const price = rates && (await this.lastClose(view.symbol, at));
-      if (!rates || price === null) continue;
-      const fundingPct = fundingPaid(view.side, rates, view.t, at);
-      append({ type: 'horizon', tradeId: id, horizon, result: { price, fundingPct, netPct: netPct(view.side, view.entry, price, fundingPct) } });
+      if (view.horizons[horizon]) continue;
+      await stage(async () => {
+        if (this.now() < at) return;
+        // A delisted coin's last price stands from then on.
+        const until = Math.min(at, (this.delistedAt(view) ?? Infinity) - 1);
+        const fundingPct = await this.funding(track, view, until);
+        const price = await this.closeAt(view.symbol, until);
+        append({ type: 'horizon', tradeId: id, horizon, result: { price, fundingPct, netPct: netPct(view.side, view.entry, price, fundingPct) } });
+      });
     }
     if (this.finished(record)) this.tracks.delete(id);
+    if (missing.length > 0) throw missing[0];
   }
 
   /** Brings the walk up to the last closed candle, or to the manual close. */
@@ -370,50 +411,49 @@ export class JournalTracker {
         track.rangeWalked = true;
       }
       if (walk.exit) return;
-      if (walk.nextMs < askMinute && walk.nextMs + MIN <= this.now()) {
-        const last = Math.min(this.now(), walk.endMs + MIN, askMinute);
+      const now = this.now();
+      const due = Math.min(minuteOf(now), askMinute);
+      if (walk.nextMs < due) {
+        const last = Math.min(now, walk.endMs + MIN, askMinute);
         const bars = await this.deps.klines(view.symbol, { startTime: walk.nextMs, limit: Math.min(MAX_BARS, Math.ceil((last - walk.nextMs) / MIN) + 2) });
-        const now = this.now();
-        const closed = bars.filter((bar, i) => i < bars.length - 1 || now >= bar.t * 1000 + MIN + LONE_CLOSED_MS);
-        walkBars(walk, closed.filter((bar) => bar.t * 1000 < askMinute));
+        const delistedAt = this.delistedAt(view);
+        // A candle is closed when a later one exists. After a delisting none may follow.
+        walkBars(walk, delistedAt === null ? bars.slice(0, -1) : bars, { delistedAt, beforeMs: askMinute });
         if (walk.exit) return;
-        if (ask) return this.byHand(walk, ask);
-        const reachedEnd = bars.some((bar) => bar.t * 1000 + MIN > walk.endMs);
-        // No candle after the end: only a coin that is gone, never one short answer from Binance.
-        const gone = now >= walk.endMs + LONE_CLOSED_MS && (!this.deps.symbols.has(view.symbol) || now >= walk.endMs + HOUR);
-        if (reachedEnd || gone) return finishByTime(walk);
+        if (walk.nextMs < due) throw new Error(`waiting for 1m candles from Binance (${hourMinute(walk.nextMs)} UTC is missing)`);
       }
     }
-    if (ask) this.byHand(walk, ask);
+    if (ask) {
+      walkRange(walk, ask.range, ask.t);
+      finishByHand(walk, ask.t, ask.price);
+    }
   }
 
-  private byHand(walk: Walk, ask: CloseAsk): void {
-    // Every candle before the close must have been looked at; a missing one is waited for.
-    if (walk.nextMs < minuteOf(ask.t) && this.now() < ask.t + LONE_CLOSED_MS) return;
-    walkRange(walk, ask.range, ask.t);
-    finishByHand(walk, ask.t, ask.price);
+  /** The delisting that ended this trade's coin, by exchangeInfo; null while it trades. */
+  private delistedAt(view: TradeView): number | null {
+    const at = this.deps.symbols.delistedAt(view.symbol);
+    return at !== null && at > view.t && at <= this.now() ? at : null;
   }
 
-  /** Settled rates from the entry to `to`; null while a settlement in it may not be published yet. */
-  private async funding(track: Track, view: TradeView, to: number): Promise<FundingSample[] | null> {
-    if (!hasHour(view.t, to)) return [];
-    if (track.funding && track.funding.upTo >= to) return track.funding.rates;
-    if (this.now() < Math.floor(to / HOUR) * HOUR + FUNDING_DELAY_MS) return null;
-    // Settlements are stamped a few ms after their hour.
-    const rates = await this.deps.fundingRates(view.symbol, view.t, to + MIN);
-    track.funding = { upTo: to, rates };
-    return rates;
+  /** Funding paid from the entry to `to`, percent. Throws while a settlement in it may not be published yet. */
+  private async funding(track: Track, view: TradeView, to: number): Promise<number> {
+    if (!hasHour(view.t, to)) return 0;
+    if (!track.funding || track.funding.upTo < to) {
+      if (this.now() < Math.floor(to / HOUR) * HOUR + FUNDING_DELAY_MS) throw new Error('waiting for the funding of the last full hour');
+      // Settlements are stamped a few ms after their hour.
+      track.funding = { upTo: to, rates: await this.deps.fundingRates(view.symbol, view.t, to + MIN) };
+    }
+    return fundingPaid(view.side, track.funding.rates, view.t, to);
   }
 
-  /** The close of the last 1m candle that ended by `ms`; null while it may still be forming. */
-  private async lastClose(id: string, ms: number): Promise<number | null> {
+  /** The close of the last 1m candle that ended by `ms`. Throws while that very candle is not there or not closed. */
+  private async closeAt(id: string, ms: number): Promise<number> {
     const open = minuteOf(ms + 1) - MIN;
     const bars = await this.deps.klines(id, { startTime: open, limit: 2 });
-    const settled = this.now() >= open + MIN + LONE_CLOSED_MS;
-    if (bars[0]?.t === open / 1000 && (bars.length > 1 || settled)) return bars[0].c;
-    if (!settled) return null;
-    // No candle there: the coin was delisted before. Its last one stands.
-    const before = await this.deps.klines(id, { endTime: open, limit: 1 });
-    return before[0]?.c ?? null;
+    const delistedAt = this.deps.symbols.delistedAt(id);
+    if (bars[0]?.t !== open / 1000 || (bars.length < 2 && (delistedAt === null || delistedAt > this.now()))) {
+      throw new Error(`waiting for ${id === BTC_ID ? "BTC's" : 'the'} 1m candle of ${hourMinute(open)} UTC from Binance`);
+    }
+    return bars[0].c;
   }
 }

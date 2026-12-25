@@ -52,6 +52,15 @@ describe('Trades', () => {
     expect(screen.getByRole('button', { name: 'Close AUSDT' })).toBeTruthy();
   });
 
+  it('a trade waiting for data says pending and why, and Stats counts it', async () => {
+    setup([openTrade({ waiting: 'waiting for 1m candles from Binance' }), doneTrade(2, 1, 0)]);
+    expect(screen.getByText('pending')).toBeTruthy();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show details of AUSDT' })[0]!);
+    expect(screen.getByText('waiting for 1m candles from Binance')).toBeTruthy();
+    await stats();
+    expect(within(screen.getByRole('region', { name: 'Paper trades' })).getByText('1 pending: not in these numbers yet')).toBeTruthy();
+  });
+
   it("the 5 minutes run on Binance's time, not the PC's", () => {
     const hour = 3_600_000;
     // The PC is an hour ahead: the trade is one minute old, not 61.

@@ -1,5 +1,5 @@
 import { dayMeanCi } from './dayStats';
-import { isOpen, TRADE_HORIZONS, type Confidence, type TradeHorizonId, type TradeMode, type TradeSide, type TradeView } from './journal';
+import { isOpen, isPending, TRADE_HORIZONS, type Confidence, type TradeHorizonId, type TradeMode, type TradeSide, type TradeView } from './journal';
 
 export const STAGES = { minTrades: 30, minDays: 15, verdictTrades: 100 } as const;
 
@@ -29,7 +29,7 @@ export interface JournalStats {
   /** Only at stage 'judged'. */
   verdict: Verdict | null;
   open: number;
-  /** Closed, but funding or BTC's price is not read yet. */
+  /** Waiting for candles, funding or BTC's price; in none of the numbers. */
   pending: number;
   void: { n: number; measured: number; meanR: number };
   bySide: { key: TradeSide; stats: GroupStats }[];
@@ -82,8 +82,8 @@ export function journalStats(trades: TradeView[], mode: TradeMode): JournalStats
   return {
     all,
     verdict: all.stage !== 'judged' ? null : all.ci95[0] > 0 ? 'winning' : all.ci95[1] < 0 ? 'losing' : 'notProven',
-    open: valid.filter(isOpen).length,
-    pending: valid.filter((t) => t.exit !== null && t.result === null).length,
+    open: valid.filter((t) => isOpen(t) && !isPending(t)).length,
+    pending: valid.filter(isPending).length,
     void: { n: voided.length, measured: voidR.length, meanR: mean(voidR) },
     bySide: (['long', 'short'] as const).map((key) => ({ key, stats: group(done.filter((t) => t.side === key)) })),
     byConfidence: ([1, 2, 3] as const).map((key) => ({ key, stats: group(done.filter((t) => t.confidence === key)) })),

@@ -38,6 +38,8 @@ export function requestWeightLimit(exchangeInfo: any): number | null {
 
 export class SymbolService {
   private byId = new Map<string, SymbolInfo>();
+  /** Delivery dates of perpetuals that stopped trading; kept when Binance drops them from the list. */
+  private readonly delisted = new Map<string, number>();
   private readonly listeners: Array<(list: SymbolInfo[]) => void> = [];
   private timer: NodeJS.Timeout | null = null;
   private readonly weightListeners: Array<(limit: number) => void> = [];
@@ -49,7 +51,7 @@ export class SymbolService {
 
   /** Fetches the symbol list. On failure the previous list stays in place and the error is rethrown. */
   async load(): Promise<void> {
-    const [exchangeInfo, fundingInfo] = await Promise.all([
+    const [exchangeInfo, fundingInfo]: [any, any[]] = await Promise.all([
       this.rest.get('/fapi/v1/exchangeInfo'),
       this.rest.get<any[]>('/fapi/v1/fundingInfo').catch(() => []),
     ]);
@@ -57,6 +59,11 @@ export class SymbolService {
     const limit = requestWeightLimit(exchangeInfo);
     if (limit !== null) for (const listener of this.weightListeners) listener(limit);
     if (list.length === 0) throw new Error('Binance exchangeInfo contained no tradable USDT perpetuals');
+    for (const s of Array.isArray(exchangeInfo?.symbols) ? exchangeInfo.symbols : []) {
+      if (typeof s?.symbol !== 'string' || !String(s.contractType ?? '').endsWith('PERPETUAL')) continue;
+      if (s.status === 'TRADING') this.delisted.delete(toSymbolId(s.symbol));
+      else if (Number(s.deliveryDate) > 0) this.delisted.set(toSymbolId(s.symbol), Number(s.deliveryDate));
+    }
     this.byId = new Map(list.map((s) => [s.id, s]));
     for (const listener of this.listeners) listener(list);
   }
@@ -80,6 +87,11 @@ export class SymbolService {
 
   has(id: string): boolean {
     return this.byId.has(id);
+  }
+
+  /** When exchangeInfo says the coin was, or will be, delisted; null while it trades or was never named. */
+  delistedAt(id: string): number | null {
+    return this.delisted.get(id) ?? null;
   }
 
   /** Reports Binance's request-weight limit per minute each time the symbol list is loaded. */

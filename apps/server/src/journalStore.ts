@@ -150,6 +150,18 @@ export class JournalStore {
       this.opts.log(this.backupError);
     }
     this.apply(event);
+    this.changed();
+  }
+
+  /** What a trade is waiting for, for the panel only: nothing is saved. */
+  setWaiting(tradeId: string, waiting: string | null): void {
+    const view = this.records.get(tradeId)?.view;
+    if (!view || view.waiting === waiting) return;
+    view.waiting = waiting;
+    this.changed();
+  }
+
+  private changed(): void {
     this.revision++;
     for (const listener of this.listeners) listener(this.revision);
   }
@@ -220,7 +232,7 @@ export class JournalStore {
   private apply(event: JournalEvent): void {
     if (event.type === 'open') {
       if (this.records.has(event.trade.id)) return;
-      const view: TradeView = { ...event.trade, fast: event.fast, context: null, closeAskedAt: null, exit: null, result: null, horizons: {}, void: null };
+      const view: TradeView = { ...event.trade, fast: event.fast, context: null, closeAskedAt: null, waiting: null, exit: null, result: null, horizons: {}, void: null };
       this.records.set(event.trade.id, { view, entryRange: null, closeAsk: null });
       return;
     }

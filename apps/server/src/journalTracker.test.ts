@@ -34,6 +34,11 @@ function setup() {
     btc: 50_000,
     age: 0,
     listed: true,
+    /** exchangeInfo's delivery date once the coin is not trading any more. */
+    delistedAt: null as number | null,
+    /** Minutes missing from every answer. */
+    hidden: new Set<number>(),
+    btcEndOfData: Infinity,
     down: false,
     /** Minutes from the entry's minute → o, h, l, c. */
     shape: new Map<number, [number, number, number, number]>(),
@@ -66,13 +71,16 @@ function setup() {
         capture: async (_id, at) => contextWithout(FAST, 'test', at),
       },
       price: (id) => (id === BTC ? m.btc : m.price),
-      symbols: { has: (id) => id === COIN || id === 'BUSDT_PERP' ? m.listed : id === BTC },
+      symbols: { delistedAt: (id) => (id === BTC ? null : m.delistedAt), has: (id) => id === COIN || id === 'BUSDT_PERP' ? m.listed : id === BTC },
       klines: async (id, query) => {
         m.klineCalls.push({ id, query });
         if (m.down) throw new Error('Binance is not reachable');
-        const upTo = Math.min(m.now - m.lag, id === BTC ? Infinity : m.endOfData - 1);
+        const upTo = Math.min(m.now - m.lag, (id === BTC ? m.btcEndOfData : m.endOfData) - 1);
+        const there = (t: number) => id === BTC || !m.hidden.has(Math.round((t - M0) / MIN));
         const out: Candle[] = [];
-        if (query.startTime !== undefined) for (let t = Math.ceil(query.startTime / MIN) * MIN; t <= upTo && out.length < query.limit; t += MIN) out.push(candle(id, t));
+        if (query.startTime !== undefined) for (let t = Math.ceil(query.startTime / MIN) * MIN; t <= upTo && out.length < query.limit; t += MIN) {
+          if (there(t)) out.push(candle(id, t));
+        }
         else for (let t = Math.floor(Math.min(query.endTime!, upTo) / MIN) * MIN; out.length < query.limit; t -= MIN) out.unshift(candle(id, t));
         return out;
       },
@@ -268,18 +276,182 @@ describe('exits', () => {
     expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', t: M0 + 4 * MIN - 1 });
   });
 
-  it('a delisted coin exits at its last price; a short answer for a listed one does not', async () => {
+  it('a delisted coin exits at the last candle before exchangeInfo says it was delisted, also when flat candles go on', async () => {
+    for (const goesOn of [true, false]) {
+      const { m, open } = setup();
+      const app = open();
+      await logged(app);
+      m.shape.set(9, [100, 100, 99, 99.2]);
+      m.shape.set(10, [90, 90, 90, 90]);
+      if (!goesOn) m.endOfData = M0 + 10 * MIN;
+      m.now = T0 + 24 * HOUR + 6 * MIN;
+      m.delistedAt = M0 + 10 * MIN;
+      await app.tracker.check();
+      expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'delisted', price: 99.2, t: M0 + 10 * MIN - 1 }, horizons: { '1h': { price: 99.2 }, '24h': { price: 99.2 } } });
+    }
+  });
+});
+
+describe('missing candles never end anything', () => {
+  const DAY_LATER = T0 + 25 * HOUR + 1000;
+
+  it('a listed coin whose candles stop stays pending, for days, and ends right once they are there', async () => {
     const { m, open } = setup();
     const app = open();
     await logged(app);
-    m.shape.set(9, [100, 100, 99, 99.2]);
     m.endOfData = M0 + 10 * MIN;
+    m.shape.set(30, [100, 100, 97, 99]);
+    for (const at of [DAY_LATER, DAY_LATER + 5 * 24 * HOUR]) {
+      m.now = at;
+      await app.tracker.check();
+      expect(app.store.trades()[0]).toMatchObject({ exit: null, result: null, horizons: {}, waiting: expect.stringContaining('candles') });
+    }
+    m.endOfData = Infinity;
+    m.now += HOUR;
+    await app.tracker.check();
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'stop', t: M0 + 31 * MIN - 1 }, horizons: { '1h': { price: 100 } }, waiting: null });
+  });
+
+  it('only empty answers: pending, listed or already gone from the list without a date', async () => {
+    for (const listed of [true, false]) {
+      const { m, open } = setup();
+      const app = open();
+      await logged(app);
+      m.endOfData = 0;
+      m.listed = listed;
+      m.now = DAY_LATER;
+      await app.tracker.check();
+      expect(app.store.trades()[0]).toMatchObject({ exit: null, result: null, horizons: {} });
+    }
+  });
+
+  it('delisted with one empty answer: pending until its candles are there', async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    m.delistedAt = M0 + 40 * MIN;
+    m.endOfData = 0;
     m.now = T0 + 24 * HOUR + 6 * MIN;
     await app.tracker.check();
     expect(app.store.trades()[0]!.exit).toBeNull();
-    m.listed = false;
+    m.endOfData = Infinity;
+    m.now += HOUR;
     await app.tracker.check();
-    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'delisted', price: 99.2 }, horizons: { '1h': { price: 99.2 }, '24h': { price: 99.2 } } });
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'delisted', t: M0 + 40 * MIN - 1 });
+  });
+
+  it('a hole around the 24 h mark, with later candles there: waits for the hole', async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    for (let i = 1425; i < 1445; i++) m.hidden.add(i);
+    m.shape.set(1430, [100, 100, 97, 99]);
+    m.now = DAY_LATER;
+    await app.tracker.check();
+    expect(app.store.trades()[0]!.exit).toBeNull();
+    m.hidden.clear();
+    m.now += HOUR;
+    await app.tracker.check();
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', t: M0 + 1431 * MIN - 1 });
+  });
+
+  it('a hole in the middle is waited for, so the app left open ends as the app restarted', async () => {
+    for (const restart of [false, true]) {
+      const { m, open } = setup();
+      let app = open();
+      await logged(app);
+      m.shape.set(5, [100, 100, 97, 99]);
+      m.hidden.add(5);
+      await minutes(m, app, 7);
+      expect(app.store.trades()[0]!.exit).toBeNull();
+      m.hidden.clear();
+      if (restart) {
+        app = open();
+        app.tracker.start();
+        for (let i = 0; i < 20; i++) await flush();
+        app.tracker.stop();
+      }
+      await minutes(m, app, 1);
+      expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', t: M0 + 6 * MIN - 1 });
+    }
+  });
+
+  it('a close by hand waits for every candle before it, however long, and an earlier stop stands', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 3);
+    m.endOfData = M0 + 4 * MIN;
+    m.shape.set(5, [100, 100, 97, 99]);
+    m.price = 103;
+    m.now = M0 + 8 * MIN + 10 * SEC;
+    expect(await app.tracker.close(trade.id)).toMatchObject({ status: 200, trade: { exit: null } });
+    await minutes(m, app, 30);
+    expect(app.store.trades()[0]).toMatchObject({ exit: null, waiting: expect.any(String) });
+    m.endOfData = Infinity;
+    await minutes(m, app, 12);
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'stop', price: 98 }, result: { r: expect.closeTo(-1.07) } });
+  });
+
+  it("BTC's candles missing: the result waits for the one of the exit minute", async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    await minutes(m, app, 40);
+    m.btcEndOfData = M0 + 41 * MIN;
+    m.btcShape.set(62, 52_000);
+    m.shape.set(62, [100, 100, 97, 98]);
+    await minutes(m, app, 32);
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'stop' }, result: null, waiting: expect.stringContaining('BTC') });
+    m.btcEndOfData = Infinity;
+    await minutes(m, app, 12);
+    expect(app.store.trades()[0]!.result!.btcPct).toBeCloseTo(4);
+  });
+
+  it('the 1h return waits for its own candle', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 2);
+    await app.tracker.close(trade.id);
+    await minutes(m, app, 28);
+    m.endOfData = M0 + 31 * MIN;
+    m.shape.set(59, [100, 104, 100, 104]);
+    await minutes(m, app, 45);
+    expect(app.store.trades()[0]!.horizons).toEqual({});
+    m.endOfData = Infinity;
+    await minutes(m, app, 12);
+    expect(app.store.trades()[0]!.horizons).toEqual({ '1h': { price: 104, fundingPct: 0, netPct: expect.closeTo(3.86) } });
+  });
+
+  it('is retried each minute at first and every 10 minutes after, and a click asks at once', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 2);
+    m.down = true;
+    m.klineCalls.length = 0;
+    await minutes(m, app, 10);
+    expect(m.klineCalls).toHaveLength(10);
+    // Before the 1h return comes due and asks for its own candle.
+    await minutes(m, app, 40);
+    expect(m.klineCalls).toHaveLength(14);
+    m.down = false;
+    await app.tracker.close(trade.id);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'manual' });
+  });
+
+  it('a trade whose end is only not worked out yet does not hold the place of the coin', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 2);
+    m.down = true;
+    m.now += MIN;
+    await app.tracker.close(trade.id);
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0002' })).toMatchObject({ status: 200 });
+    m.now = T0 + 26 * HOUR;
+    expect(await app.tracker.log({ ...INPUT, id: 'trade-0003' })).toMatchObject({ status: 200 });
   });
 });
 

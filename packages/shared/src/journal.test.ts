@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkStop, finishByHand, finishByTime, fundingPaid, hasHour, startWalk, tradeResult, validateTradeInput, walkBars, walkRange, type TradeSide } from './journal';
+import { checkStop, finishByHand, fundingPaid, hasHour, startWalk, tradeResult, validateTradeInput, walkBars, walkRange, type TradeSide } from './journal';
 import type { Candle } from './types';
 
 const MIN = 60_000;
@@ -94,11 +94,22 @@ describe('walking a trade', () => {
     expect(whole.exit).toMatchObject({ kind: 'time', t: ENTRY_AT + 1440 * MIN, price: bars[1438]!.c });
     expect(pieces.exit).toEqual(whole.exit);
   });
-  it('a coin whose candles stopped exits at its last price as delisted', () => {
+  it('stops at a hole: later candles wait for the missing one, also at the end', () => {
     const w = startWalk(trade());
-    walkBars(w, [bar(1, 100, 100, 99, 99.4)]);
-    finishByTime(w);
-    expect(w.exit).toMatchObject({ kind: 'delisted', price: 99.4, t: T0 + 2 * MIN - 1 });
+    walkBars(w, [bar(1, 100, 100, 99, 99.4), bar(3, 100, 100, 90, 95)]);
+    expect(w).toMatchObject({ exit: null, nextMs: T0 + 2 * MIN });
+    walkBars(w, [bar(1500, 100, 100, 100, 100)]);
+    expect(w.exit).toBeNull();
+    walkBars(w, [bar(2, 100, 101, 97, 99), bar(3, 100, 100, 90, 95)]);
+    expect(w.exit).toMatchObject({ kind: 'stop', price: 98, t: T0 + 3 * MIN - 1 });
+  });
+  it('a delisted coin exits at the last candle before its delisting, once all are there', () => {
+    const w = startWalk(trade());
+    const until = { delistedAt: T0 + 3 * MIN };
+    walkBars(w, [bar(1, 100, 100, 99, 99.4)], until);
+    expect(w.exit).toBeNull();
+    walkBars(w, [bar(2, 99.4, 99.6, 99, 99.5), bar(3, 90, 90, 90, 90)], until);
+    expect(w.exit).toMatchObject({ kind: 'delisted', price: 99.5, t: T0 + 3 * MIN - 1 });
   });
   it('an exit is final', () => {
     const w = startWalk(trade());

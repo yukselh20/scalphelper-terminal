@@ -123,6 +123,8 @@ export interface TradeView extends Trade {
   context: TradeContext | null;
   /** A manual close that is still being checked against the candles before it. */
   closeAskedAt: number | null;
+  /** What it is waiting for: due data that Binance has not given yet. Not saved. */
+  waiting: string | null;
   exit: TradeExit | null;
   /** null until the exit's funding and BTC price are read. */
   result: TradeResult | null;
@@ -215,14 +217,15 @@ export interface Walk {
   bestPct: number;
   worstPct: number;
   partial: boolean;
-  last: { price: number; closeMs: number } | null;
+  /** The last close walked; the entry before the first. */
+  last: number;
   exit: TradeExit | null;
 }
 
 export const minuteOf = (ms: number) => Math.floor(ms / MIN) * MIN;
 
 export function startWalk(trade: Walk['trade']): Walk {
-  return { trade, endMs: trade.t + JOURNAL.holdMs, nextMs: minuteOf(trade.t) + MIN, bestPct: 0, worstPct: 0, partial: false, last: null, exit: null };
+  return { trade, endMs: trade.t + JOURNAL.holdMs, nextMs: minuteOf(trade.t) + MIN, bestPct: 0, worstPct: 0, partial: false, last: trade.entry, exit: null };
 }
 
 const movePct = (walk: Walk, price: number) => dirOf(walk.trade.side) * (price / walk.trade.entry - 1) * 100;
@@ -259,31 +262,27 @@ export function walkRange(walk: Walk, range: PriceRange, t: number): void {
 }
 
 /**
- * Closed 1m candles in time order. Candles already looked at are skipped, and the first one that
- * ends after the 24 h closes the trade.
+ * Closed 1m candles in time order. Candles already looked at are skipped; at a missing one the walk
+ * stops and waits for it, so nothing is decided over a hole. Once every candle inside the 24 h was
+ * walked the trade ends at the last close; for a coin delisted before that, at the last one before
+ * its delisting. `beforeMs`: only candles that open before it, for a trade that ended by hand.
  */
-export function walkBars(walk: Walk, bars: Candle[]): void {
+export function walkBars(walk: Walk, bars: Candle[], opts: { delistedAt?: number | null; beforeMs?: number } = {}): void {
+  const gone = opts.delistedAt != null && opts.delistedAt < walk.endMs;
+  const endMs = gone ? opts.delistedAt! : walk.endMs;
+  const beforeMs = opts.beforeMs ?? Infinity;
+  const over = () => walk.nextMs + MIN > endMs;
   for (const bar of bars) {
-    if (walk.exit) return;
+    if (walk.exit || walk.nextMs >= beforeMs || over()) break;
     const openMs = bar.t * 1000;
     if (openMs < walk.nextMs) continue;
-    if (openMs + MIN > walk.endMs) return finishByTime(walk);
+    if (openMs > walk.nextMs) return;
     walk.nextMs = openMs + MIN;
     // The last millisecond of the candle, so a settlement at the next full hour is not counted.
     if (step(walk, bar.h, bar.l, openMs + MIN - 1, bar.o)) return;
-    walk.last = { price: bar.c, closeMs: openMs + MIN };
+    walk.last = bar.c;
   }
-}
-
-/** A coin without candles for this long before the end of the 24 h was delisted. */
-const DELISTED_GAP_MS = 5 * MIN;
-
-/** The 24 h are over and every candle inside them was walked: out at the last price. */
-export function finishByTime(walk: Walk): void {
-  if (walk.exit) return;
-  const last = walk.last ?? { price: walk.trade.entry, closeMs: walk.nextMs };
-  const gone = last.closeMs < minuteOf(walk.endMs) - DELISTED_GAP_MS;
-  end(walk, gone ? 'delisted' : 'time', gone ? last.closeMs - 1 : walk.endMs, last.price);
+  if (!walk.exit && walk.nextMs < beforeMs && over()) end(walk, gone ? 'delisted' : 'time', gone ? walk.nextMs - 1 : walk.endMs, walk.last);
 }
 
 /** Closed by hand at a live price, after everything before it was walked. */
@@ -312,5 +311,9 @@ export function tradeResult(trade: Pick<Trade, 'side' | 'entry' | 'btcEntry' | '
   return { fundingPct, netPct: net, r: net / trade.stopPct, btcPct: dirOf(trade.side) * (btcExit / trade.btcEntry - 1) * 100 };
 }
 
-/** Holds the coin's one place within real or paper. */
+/** It has ended or may have, and data for its result is still missing: in no number, but counted. */
+export const isPending = (trade: Pick<TradeView, 'exit' | 'result' | 'closeAskedAt' | 'waiting' | 'void'>) =>
+  trade.void === null && trade.result === null && (trade.exit !== null || trade.closeAskedAt !== null || trade.waiting !== null);
+
+/** Neither ended nor void as far as is known. */
 export const isOpen = (trade: Pick<TradeView, 'exit' | 'void'>) => trade.exit === null && trade.void === null;

@@ -420,8 +420,14 @@ export class JournalTracker {
     if (walk.nextMs < Math.min(due, askMinute)) candleOf(walk.nextMs);
     if (!ask) return;
     if (askMinute >= due) throw new Error('the minute of the close is not over yet');
-    // An exit counts from the end of its minute, as in the candles.
-    walkPart(walk, await this.part(track, record, candleOf(askMinute), Math.max(view.t, askMinute), ask.t), askMinute + MIN - 1);
+    const candle = candleOf(askMinute);
+    const part = await this.part(track, record, candle, Math.max(view.t, askMinute), ask.t);
+    // Touched before the click: the trade had ended, and ends exactly as it would have without it.
+    if (part.touch && askMinute > entryMinute) {
+      walk.partial ||= part.partial;
+      walkBars(walk, [candle]);
+    }
+    walkPart(walk, part, askMinute + MIN - 1);
     finishByHand(walk, ask.t, ask.price);
   }
 

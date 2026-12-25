@@ -433,6 +433,34 @@ describe('the minutes only partly inside the trade', () => {
     expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop', price: 98 });
   });
 
+  it.each([
+    ['gap past the stop, long', { side: 'long', stop: 98, target: 104 }, [95, 95.2, 94, 95], 95, { kind: 'stop', price: 95 }],
+    ['gap past the stop, short', { side: 'short', stop: 102, target: 96 }, [105, 106, 104.8, 105], 105, { kind: 'stop', price: 105 }],
+    ['stop inside the minute', { side: 'long', stop: 98, target: 104 }, [100, 100, 97, 97.5], 97.5, { kind: 'stop', price: 98 }],
+    ['target', { side: 'long', stop: 98, target: 104 }, [100, 105, 100, 103], 103, { kind: 'target', price: 104 }],
+    // Which came first is not used: without the click the candle decides, stop first.
+    ['target, then stop', { side: 'long', stop: 98, target: 104 }, [100, 105, 97, 99], 99, { kind: 'stop', price: 98 }],
+  ] as const)('clicking Close after a touch gives the very same exit and result as not clicking: %s', async (_name, input, bar, price, want) => {
+    const run = async (click: boolean) => {
+      const { m, open } = setup();
+      const app = open();
+      const trade = await logged(app, input);
+      await minutes(m, app, 4);
+      m.shape.set(5, [...bar]);
+      m.btcShape.set(5, 50_500);
+      await minutes(m, app, 1);
+      m.now += 40 * SEC;
+      m.price = price;
+      if (click) await app.tracker.close(trade.id);
+      await minutes(m, app, 2);
+      return app.store.trades()[0]!;
+    };
+    const [clicked, left] = [await run(true), await run(false)];
+    expect(clicked.exit).toMatchObject({ ...want, t: M0 + 6 * MIN - 1 });
+    expect(clicked.exit).toEqual(left.exit);
+    expect(clicked.result).toEqual(left.result);
+  });
+
   it('a touch after the close by hand changes nothing', async () => {
     const { m, open } = setup();
     const app = open();

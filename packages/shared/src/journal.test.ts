@@ -168,6 +168,7 @@ describe('results', () => {
     expect(long.btcPct).toBeCloseTo(1);
     const short = tradeResult({ side: 'short', entry: 100, btcEntry: 50_000, stopPct: 2 }, 98, 50_500, -0.01);
     expect(short.netPct).toBeCloseTo(1.87);
+    expect(tradeResult({ side: 'long', entry: 100, btcEntry: 50_000, stopPct: 4 }, 102, 50_000, 0).r).toBeCloseTo(0.465);
     expect(short.btcPct).toBeCloseTo(-1);
   });
 });

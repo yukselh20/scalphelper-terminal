@@ -30,6 +30,19 @@ describe('journalStats', () => {
     expect(journalStats(many(100, (i) => -1 - (i % 3) / 10, 20), 'paper').verdict).toBe('losing');
     expect(journalStats(many(100, (i) => (i % 20 < 10 ? 1 : -1), 20), 'paper').verdict).toBe('notProven');
   });
+  it('the verdict is by the interval over days, not by the mean', () => {
+    for (const sign of [1, -1]) {
+      const s = journalStats(many(100, (i) => sign * (i % 20 < 10 ? 1.2 : -1), 20), 'paper');
+      expect(Math.sign(s.all.meanNet!)).toBe(sign);
+      expect(s.all.ci95![0]).toBeLessThan(0);
+      expect(s.all.ci95![1]).toBeGreaterThan(0);
+      expect(s.verdict).toBe('notProven');
+    }
+  });
+  it('a trade belongs to the day it was entered', () => {
+    const trades = many(30, () => 1, 14).map((t, i) => ({ ...t, exit: { ...t.exit!, t: t.exit!.t + (i % 2) * 86_400_000 } }));
+    expect(journalStats(trades, 'paper').all).toMatchObject({ days: 14, stage: 'tooFew' });
+  });
   it('net and net minus BTC, win rate, R and the horizons that are in', () => {
     const s = journalStats([doneTrade(0, 1, 0, { horizons: { '1h': { price: 1, fundingPct: 0, netPct: 3 } } }), doneTrade(1, -2, 0)], 'paper').all;
     expect(s.meanNet).toBeCloseTo(-0.5);

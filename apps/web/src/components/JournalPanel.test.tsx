@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { doneTrade } from '../../../../packages/shared/src/testTrades';
+import { canVoid } from '../lib/journalText';
 import { createJournalStore } from '../stores/journalStore';
 import { useWatchlistStore } from '../stores/watchlistStore';
 import { JournalPanel, type JournalActions } from './JournalPanel';
@@ -112,6 +113,13 @@ describe('Stats', () => {
     expect(paper.getByText('1 void, mean −1.50 R')).toBeTruthy();
     expect(paper.queryByRole('table')).toBeNull();
     expect(section('Real trades').getByText(/0 of 30 trades/)).toBeTruthy();
+  });
+
+  it('a void is offered only while it can be given', () => {
+    const t = openTrade();
+    const can = (patch: Partial<TradeView>, after = 0) => canVoid({ ...t, ...patch }, t.t + after, 300_000);
+    expect([can({}), can({}, 300_000), can({}, 300_001)]).toEqual([true, true, false]);
+    expect([can({ voidAskedAt: 5 }), can({ closeAskedAt: 5 }), can({ void: { t: 1, reason: 'x' } }), can({ exit: doneTrade(1, 1, 0).exit })]).toEqual([false, false, false, false]);
   });
 
   it('says how many trades have a minute that could not be checked', async () => {

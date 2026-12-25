@@ -481,6 +481,66 @@ describe('the minutes only partly inside the trade', () => {
 });
 
 describe('missing candles never end anything', () => {
+  it('a delisting still to come changes nothing: the running candle waits, and so does an old date', async () => {
+    for (const at of [T0 + 10 * HOUR, T0 - HOUR]) {
+      const { m, open } = setup();
+      const app = open();
+      await logged(app);
+      m.delistedAt = at;
+      await minutes(m, app, 5);
+      m.now += 20 * SEC;
+      await app.tracker.check();
+      expect(app.store.trades()[0]).toMatchObject({ exit: null, waiting: null });
+      // The candle that was running a moment ago goes on to the stop.
+      m.shape.set(5, [100, 100, 97, 98]);
+      await minutes(m, app, 2);
+      expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'stop' });
+    }
+  });
+
+  it('delisted in the minute after the entry: it ends at the close of the entry minute', async () => {
+    const { m, open } = setup();
+    m.shape.set(0, [100, 100.1, 99.4, 99.5]);
+    const app = open();
+    await logged(app);
+    m.delistedAt = M0 + MIN;
+    m.endOfData = M0 + MIN;
+    await minutes(m, app, 2);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'delisted', price: 99.5, t: M0 + MIN - 1 });
+  });
+
+  it('the 1h return takes the close of its very own candle, and only once a later one is there', async () => {
+    for (const lack of ['next', 'own'] as const) {
+      const { m, open } = setup();
+      const app = open();
+      await logged(app);
+      // 11:20:37 is in minute 60, so the last candle that ended by then is minute 59.
+      m.shape.set(59, [100, 101, 100, 101]);
+      if (lack === 'next') m.endOfData = M0 + 60 * MIN;
+      else m.hidden.add(59);
+      await minutes(m, app, 75);
+      expect(app.store.trades()[0]!.horizons['1h']).toBeUndefined();
+      m.endOfData = Infinity;
+      m.hidden.clear();
+      await minutes(m, app, 12);
+      expect(app.store.trades()[0]!.horizons['1h']).toMatchObject({ price: 101 });
+    }
+  });
+
+  it('once it moves on, a new gap is asked for each minute again', async () => {
+    const { m, open } = setup();
+    const app = open();
+    await logged(app);
+    m.hidden.add(2);
+    m.hidden.add(20);
+    await minutes(m, app, 30);
+    m.hidden.delete(2);
+    while (m.klineCalls.at(-1)!.query.startTime !== M0 + 20 * MIN) await minutes(m, app, 1);
+    const before = m.klineCalls.length;
+    await minutes(m, app, 5);
+    expect(m.klineCalls.length - before).toBe(5);
+  });
+
   const DAY_LATER = T0 + 25 * HOUR + 1000;
 
   it('a listed coin whose candles stop stays pending, for days, and ends right once they are there', async () => {
@@ -664,6 +724,18 @@ describe('funding', () => {
     expect(app.store.trades()[0]!.result).toMatchObject({ fundingPct: side === 'long' ? 0.5 : -0.5, netPct: expect.closeTo(net) });
   });
 
+  it.each([['long', 98, 0.03, -0.17], ['short', 102, -0.03, -0.11]] as const)('the 4h return pays or gets it by the side: %s', async (side, stop, fundingPct, net) => {
+    const { m, open } = setup();
+    everyHours(m, 4);
+    const app = open();
+    await logged(app, { side, stop });
+    m.rates = [{ t: H(12) + 5, rate: 0.03 }];
+    await minutes(m, app, 242);
+    const { horizons } = app.store.trades()[0]!;
+    expect(horizons['1h']).toMatchObject({ fundingPct: 0 });
+    expect(horizons['4h']).toEqual({ price: 100, fundingPct, netPct: expect.closeTo(net) });
+  });
+
   it("only the coin's own settlement hours are waited for: 4 h", async () => {
     const { m, open } = setup();
     everyHours(m, 4);
@@ -740,6 +812,36 @@ describe('closing by hand', () => {
     expect(result!.btcPct).toBeCloseTo(-1);
     expect(m.fundingCalls).toBe(0);
     expect(await app.tracker.close(trade.id)).toMatchObject({ status: 409 });
+  });
+
+  it('in the minute of the entry: a stop price from before the entry is none of the trade', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    m.tape.set(0, [[M0 + 20 * SEC, 97]]);
+    await seconds(m, app, 10);
+    await app.tracker.close(trade.id);
+    await minutes(m, app, 1);
+    expect(app.store.trades()[0]!.exit).toMatchObject({ kind: 'manual', price: 100, worstPct: 0 });
+  });
+
+  it('too old for the trades of its minute: a touched stop is assumed and the trade flagged', async () => {
+    const { m, open } = setup();
+    let app = open();
+    const trade = await logged(app);
+    await minutes(m, app, 3);
+    m.down = true;
+    m.now += 20 * SEC;
+    await app.tracker.close(trade.id);
+    m.shape.set(3, [100, 100, 97, 100]);
+    m.down = false;
+    m.trades = null;
+    m.now = T0 + 60 * HOUR;
+    app = open();
+    app.tracker.start();
+    for (let i = 0; i < 20; i++) await flush();
+    app.tracker.stop();
+    expect(app.store.trades()[0]).toMatchObject({ exit: { kind: 'stop', price: 98, partial: true }, result: { fundingPct: 0 } });
   });
 
   it('in the minute of the entry', async () => {
@@ -903,10 +1005,23 @@ describe('void', () => {
       // The app was restarted since: nothing in memory knows of it.
       if (again) app = await restart(open);
       const answer = await app.tracker.voidTrade(trade.id, 'x');
-      expect(answer.status === 409 || (answer.status === 200 && answer.trade.void === null)).toBe(true);
+      // A minute that is over answers at once; the click's own minute has to end first.
+      if (minute === 1) expect(answer).toMatchObject({ status: 409, error: expect.stringContaining(again ? 'already closed (stop)' : 'ended before the click (stop)') });
+      else expect(answer).toMatchObject({ status: 200, trade: { void: null, exit: null } });
       await minutes(m, app, 2);
       expect(app.store.trades()[0]).toMatchObject({ void: null, exit: { kind, t: M0 + (minute + 1) * MIN - 1 } });
     }
+  });
+
+  it('a price before the entry, in the same minute, is none of the trade', async () => {
+    const { m, open } = setup();
+    const app = open();
+    const trade = await logged(app);
+    m.tape.set(0, [[M0 + 20 * SEC, 97]]);
+    m.now = M0 + 45 * SEC;
+    await app.tracker.voidTrade(trade.id, 'x');
+    await minutes(m, app, 1);
+    expect(app.store.trades()[0]).toMatchObject({ void: { reason: 'x' }, exit: null });
   });
 
   it('a touch after the click does not take it back, even in the same minute', async () => {

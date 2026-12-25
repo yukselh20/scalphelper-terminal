@@ -1,10 +1,10 @@
-import type { FastContext, Trade } from '@scalphelper/shared';
+import type { FastContext, Trade, TradeContext } from '@scalphelper/shared';
 import * as realFs from 'node:fs';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { JournalStore, type JournalFs } from './journalStore';
+import { JournalStore, type JournalEvent, type JournalFs } from './journalStore';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -62,6 +62,39 @@ describe('JournalStore', () => {
     store.append({ type: 'exit', tradeId: 'trade-1', exit });
     store.append({ type: 'exit', tradeId: 'trade-1', exit: { ...exit, kind: 'target', price: 120 } });
     expect(store.get('trade-1')!.view).toMatchObject({ entry: 100, exit: { kind: 'stop', price: 98 } });
+  });
+
+  it('every kind of event: the first one counts, also after a restart', () => {
+    const { make } = setup();
+    const store = make();
+    const tradeId = 'trade-1';
+    store.append(open(tradeId));
+    const context = (sealedAt: number) => ({ ...FAST, sealedAt }) as unknown as TradeContext;
+    const twice: [JournalEvent, JournalEvent][] = [
+      [{ type: 'context', tradeId, context: context(1) }, { type: 'context', tradeId, context: context(2) }],
+      [{ type: 'touch', tradeId, touch: { kind: 'stop', t: 1 } }, { type: 'touch', tradeId, touch: { kind: 'target', t: 2 } }],
+      [{ type: 'entryMinute', tradeId, minute: MINUTE }, { type: 'entryMinute', tradeId, minute: { ...MINUTE, hi: 1 } }],
+      [{ type: 'horizon', tradeId, horizon: '1h', result: { price: 1, fundingPct: 0, netPct: 1 } }, { type: 'horizon', tradeId, horizon: '1h', result: { price: 2, fundingPct: 0, netPct: 2 } }],
+      [{ type: 'closeAsk', tradeId, ask: { t: 1, price: 101, btc: 1 } }, { type: 'closeAsk', tradeId, ask: { t: 2, price: 120, btc: 2 } }],
+      [{ type: 'result', tradeId, result: { netPct: 1, r: 1, fundingPct: 0, btcPct: 0 } }, { type: 'result', tradeId, result: { netPct: 9, r: 9, fundingPct: 0, btcPct: 0 } }],
+    ];
+    for (const [first, second] of twice) {
+      store.append(first);
+      store.append(second);
+    }
+    store.append(open('trade-2'));
+    store.append({ type: 'voidAsk', tradeId: 'trade-2', ask: { t: 1, reason: 'a' } });
+    store.append({ type: 'voidAsk', tradeId: 'trade-2', ask: { t: 2, reason: 'b' } });
+    store.append({ type: 'void', tradeId: 'trade-2' });
+    for (const s of [store, make()]) {
+      expect(s.get(tradeId)).toMatchObject({
+        touch: { kind: 'stop' },
+        entryMinute: MINUTE,
+        closeAsk: { t: 1, price: 101 },
+        view: { context: { sealedAt: 1 }, closeAskedAt: 1, horizons: { '1h': { price: 1 } }, result: { netPct: 1 } },
+      });
+      expect(s.get('trade-2')!.view).toMatchObject({ voidAskedAt: 1, void: { t: 1, reason: 'a' } });
+    }
   });
 
   it('a line damaged in one copy is taken from the other, and the copies are repaired', () => {

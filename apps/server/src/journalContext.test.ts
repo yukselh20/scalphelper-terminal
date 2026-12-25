@@ -136,6 +136,25 @@ describe('JournalContext', () => {
     expect(got.checklist!.rows.find((r) => r.label === 'Trend 4h')!.lean).toBe('long');
   });
 
+  it('late candles, ratios and funding change nothing in the saved context', async () => {
+    const read = async (late: boolean) => {
+      const { context, state } = setup();
+      const minutesAgo = (n: number) => ({ t: AT - n * 60_000, rate: 0.01 });
+      state.samples = [minutesAgo(3), minutesAgo(2), minutesAgo(1)];
+      const moment = context.moment(COIN);
+      if (late) {
+        // Two, so that without the cut the first of them would be a closed candle at a price of 1.
+        state.extra = [1, 2].map((i) => ({ t: AT / 1000 + i * 60, o: 1, h: 1, l: 1, c: 1, v: 99 }));
+        state.r5 = [...state.r5, { t: AT + 60_000, long: 0.9, short: 0.1 }];
+        state.samples = [...state.samples, minutesAgo(0), minutesAgo(-1)];
+      }
+      return context.capture(COIN, AT, moment);
+    };
+    const [clean, late] = [await read(false), await read(true)];
+    expect(clean.checklist!.rows.find((r) => r.label === 'Funding trend')!.text).toContain('collecting (2 min)');
+    expect(late).toEqual(clean);
+  });
+
   it('funding samples are the ones in memory at the entry, whatever clock stamped them', () => {
     const { context, state } = setup();
     state.samples = [{ t: AT + 7_200_000, rate: 0.01 }];

@@ -15,7 +15,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "build": "tsc -p tsconfig.json && npm run build -w @scalphelper/web",
     "check:binance": "tsx scripts/check-binance.ts",
-    "check:coingecko": "tsx scripts/check-coingecko.ts"
+    "check:coingecko": "tsx scripts/check-coingecko.ts",
+    "backtest": "npm run start -w @scalphelper/backtest --"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

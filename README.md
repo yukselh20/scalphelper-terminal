@@ -107,6 +107,16 @@ Both REST calls and WebSocket connections go through the proxy.
 - Every Binance request goes through a budget that reads Binance's used-weight header. Background work (the sweep, pre-loading) gives way first; the active coin waits only at 95 % of the limit.
 - Binance keeps about 30 days of open interest history, with 5 minutes as the finest step. On a 1m chart the past OI line moves in 5-minute steps; on D/1W/M charts it covers the last 30 days only.
 
+## Backtest
+
+An offline CLI replays the Long and Short setup alerts over Binance's bulk history and reports what followed each signal:
+
+```
+npm run backtest -- all --side long
+```
+
+See `apps/backtest/README.md` for the stages, options and outputs.
+
 ## Tests
 
 ```
@@ -121,6 +131,7 @@ Tests read recorded Binance responses from `fixtures/`. To refresh them: `npm ru
 ```
 apps/server      Backend: Binance connections, OI polling, REST + WebSocket API
 apps/web         Browser app: dock frame, lists, coin tabs, reference and chart panes
+apps/backtest    Offline setup backtest over Binance bulk history (CLI)
 packages/shared  Types, indicators and pure logic used by both
 fixtures         Recorded Binance responses for tests
 scripts          Reachability check and fixture recorder

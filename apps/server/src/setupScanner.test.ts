@@ -268,6 +268,33 @@ describe('SetupScanner', () => {
     expect(state.fired).toHaveLength(1);
   });
 
+  it('a TradFi top gainer is neither ranked nor short-listed by the crypto setup', async () => {
+    const { scanner, state, market, check } = setup();
+    market(ids(2));
+    state.symbols.push({ ...sym('XAUUSDT_PERP'), kind: 'tradfi' });
+    state.rows.push(row('XAUUSDT_PERP', 90));
+    await check();
+    const shortlist = scanner.status().find((s) => s.ruleId === SETUP_LONG_ID)!.shortlist!;
+    expect(shortlist.map((s) => s.symbol)).toEqual(['C0USDT_PERP', 'C1USDT_PERP']);
+    expect(shortlist[0]!.conditions[0]!.text).toMatch(/^#1 of 2 crypto/);
+    expect(state.fired.flatMap((f) => f.items.map((i) => i.symbol))).not.toContain('XAUUSDT_PERP');
+  });
+
+  it('asks for the 1h series again once its next point counts as available: newest + 1 h + 5 min', async () => {
+    vi.setSystemTime(Date.UTC(2026, 10, 17, 12, 30));
+    const { state, market, check } = setup();
+    const hourly = () => state.ratioCalls.filter((c) => c.period === '1h').length;
+    market(ids(1));
+    await check(); // newest hourly point 12:00
+    expect(hourly()).toBe(1);
+    vi.setSystemTime(Date.UTC(2026, 10, 17, 13, 4, 55));
+    await check();
+    expect(hourly()).toBe(1);
+    vi.setSystemTime(Date.UTC(2026, 10, 17, 13, 5));
+    await check();
+    expect(hourly()).toBe(2);
+  });
+
   it('no time-based re-fire: all true for 10 hours gives one entry', async () => {
     const { state, market, check } = setup();
     market(ids(1));

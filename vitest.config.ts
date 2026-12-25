@@ -5,6 +5,7 @@ export default defineConfig({
     projects: [
       { test: { name: 'shared', include: ['packages/shared/src/**/*.test.ts'], environment: 'node' } },
       { test: { name: 'server', include: ['apps/server/src/**/*.test.ts'], environment: 'node' } },
+      { test: { name: 'backtest', include: ['apps/backtest/src/**/*.test.ts'], environment: 'node' } },
       {
         test: {
           name: 'web',

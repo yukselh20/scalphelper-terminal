@@ -18,3 +18,5 @@ export { trendWindow, volumeRising } from './checklist/rows/fundingTrend';
 export { crowdedSideOf } from './checklist/rows/crowdedSide';
 export * from './alerts';
 export * from './alertSetup';
+export * from './setupFiring';
+export { symbolKind } from './symbolKind';

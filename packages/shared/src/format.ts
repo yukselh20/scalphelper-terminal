@@ -6,9 +6,14 @@ export function decimalsFromTickSize(tick: string): number {
   return tick.slice(dot + 1).replace(/0+$/, '').length;
 }
 
+/** One formatter per decimals count: building an Intl formatter on every call is slow. */
+const PRICE_FORMATS = new Map<number, Intl.NumberFormat>();
+
 export function formatPrice(value: number | null | undefined, decimals: number): string {
   if (value == null || !Number.isFinite(value)) return DASH;
-  return value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  let format = PRICE_FORMATS.get(decimals);
+  if (!format) PRICE_FORMATS.set(decimals, (format = new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })));
+  return format.format(value);
 }
 
 const UNITS: [number, string][] = [

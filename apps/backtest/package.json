@@ -1,0 +1,14 @@
+{
+  "name": "@scalphelper/backtest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@scalphelper/shared": "*",
+    "fflate": "^0.8.2",
+    "undici": "^7.30.2"
+  }
+}

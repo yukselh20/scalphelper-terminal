@@ -1,122 +1,138 @@
-# ScalpHelper
+<h1 align="center">ScalpHelper</h1>
 
-[![CI](https://github.com/yukselh20/scalphelper-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/yukselh20/scalphelper-terminal/actions/workflows/ci.yml)
+<p align="center">A local market-monitoring terminal for Binance USDT perpetuals, with alerts, a trade journal and a backtester.</p>
 
-ScalpHelper is a market-monitoring terminal for Binance USDT perpetual futures that runs on your own computer: live charts, a watchlist of every coin, order book and positioning data, alerts and a trade journal in one window. It also has an offline backtester, which I used to find out whether the alerts have a trading edge (they have none that I could prove).
+<p align="center">
+  <a href="https://github.com/yukselh20/scalphelper-terminal/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/yukselh20/scalphelper-terminal/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <img alt="TypeScript 7" src="https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-20232A?logo=react">
+  <img alt="Node 22.13 or newer" src="https://img.shields.io/badge/Node-22.13%2B-5FA04E?logo=nodedotjs&logoColor=white">
+</p>
 
-It only monitors. It has no exchange login and places no orders.
+<img width="100%" alt="The terminal: four timeframes of one coin, a BTC reference chart, the watchlist, the market overview and the alerts" src="docs/screenshots/terminal.png">
 
-![The terminal: four timeframes of one coin, a BTC reference chart, the watchlist, the market overview and the alerts](docs/screenshots/terminal.png)
+It only monitors: there is no exchange login, and it places no orders.
 
-## What is technically interesting
+## ✨ Features
 
-### Live Binance streams
+| Feature | What it does |
+|---|---|
+| **Charts** | Up to 16 per tab, nine timeframes, eight indicators |
+| **Divergences** | Marks RSI and Stoch RSI divergences on the chart |
+| **Watchlist** | Live price, volume, funding and open interest for every coin |
+| **Market overview** | Order book balance, long/short ratios, funding and market cap |
+| **Checklist** | Checks your own entry conditions live for the open coin |
+| **Alerts** | Seven rule types, from price crosses to whole-market setups |
+| **Trade journal** | Measures your real and paper trades after costs |
+| **Backtester** | Replays the alert setups over years of Binance history |
 
-One backend holds the connections to Binance and the browser talks only to that backend. Prices, volume and funding for the whole market come from two all-market streams, and candle streams are added for the charts in use. Open interest has no all-market stream, so the backend polls it per coin: about every 30 seconds for all of them and every 5 seconds for the coin on screen. Sockets reconnect by themselves, and candles that may have missed updates are fetched again.
+| Alerts | Trade journal |
+|:---:|:---:|
+| <img alt="Alert short list: five conditions for each coin, met or not met, with the values" src="docs/screenshots/alerts-1.png"> | <img alt="Trade journal with open and closed paper trades" src="docs/screenshots/journal.png"> |
+| Every condition shows its value | Paper trades with stops and results in R |
 
-### Order book sync
+## ⚙️ Engineering highlights
 
-The order book is built locally from a REST snapshot plus the diff stream, following Binance's sequence rules. Updates are buffered until the snapshot arrives, and each one must link to the one before it. If one is missing, the book is thrown away and synced again, so a book with a hole in it is never shown. See [`depthBook.ts`](apps/server/src/depthBook.ts).
+| Problem | Solution | Code |
+|---|---|---|
+| **Live streams** drop or go silent | Reconnect automatically, then refetch candles that may have gaps | [socket](apps/server/src/reconnectingSocket.ts) |
+| **Order book** breaks if one update is lost | Check every update's sequence; on a gap, discard and resync | [book](apps/server/src/depthBook.ts) |
+| **Request limit** of 2,400 weight a minute | Six priority lanes; background work gives way first | [budget](apps/server/src/budget.ts) |
+| **Coin switching** has to load several charts | Preload the next coin: 86 ms median, 105 ms p95, measured on one PC | [cache](apps/server/src/candleCache.ts) |
+| **Restarts** could repeat an alert | Save what each setup fired for, so an event fires once | [store](apps/server/src/alertStore.ts) |
+| **Backtests** can peek at the future | Each check sees only data known at that moment | [history](apps/backtest/src/history.ts), [parity test](apps/backtest/src/parity.test.ts) |
+| **Journals** can be edited to look better | The log is append-only; the app can't change or delete a trade | [journal](apps/server/src/journalStore.ts) |
 
-### Request budget
+More detail on each row: [How it works](docs/how-it-works.md).
 
-Binance limits each IP address to 2,400 request weight a minute, and open-interest history to 1,000 requests per 5 minutes. Futures requests go through one budget with six priority lanes. The coin on screen may use up to 95 % of the weight limit, while the background open-interest sweep stops at 80 %, so background work gives way first. See [`budget.ts`](apps/server/src/budget.ts).
-
-### Fast coin switching
-
-Up and Down step through the watchlist. The backend loads the next coin before you get there and keeps its candles current from the live stream, so stepping to it needs no candle request to Binance. Holding the key moves only the highlight and loads one coin on release. The list order freezes for 10 seconds while you step, because a list that keeps re-sorting makes "next" unpredictable.
-
-### Alerts engine
-
-Rules cover price crosses, open interest, funding, positioning and two built-in setups that scan the whole market. A setup first filters every coin on data the streams already deliver, and spends requests only on the short list that is left. Each of the five conditions is shown with its value, so you can see why a coin did or did not fire. A setup fires once per event, also across a restart.
-
-![Alert short list: five conditions for each coin, met or not met, with the values](docs/screenshots/alerts-1.png)
-
-### Backtester without look-ahead
-
-The backtester replays the alerts over Binance's bulk history using the same condition code as the live app. At each check it sees only what was known at that moment: closed bars, a forming bar built from closed 15-minute bars, and positioning data only once it would have been published. A [parity test](apps/backtest/src/parity.test.ts) runs the live scanner and the replay on the same synthetic market and compares their signals. Delisted coins are included, and returns are net of fees, slippage and funding.
-
-### Trade journal
-
-The journal records your own trades, real or paper, to measure whether they make money. The backend sets the entry time and price, and a saved trade can't be edited or deleted. Exits are worked out from 1-minute candles, and a candle that touches both stop and target counts as the stop. The stats page gives no verdict before 100 trades.
-
-![Trade journal with open and closed paper trades](docs/screenshots/journal.png)
-
-## Architecture
+## 🧩 Architecture
 
 ```mermaid
-flowchart LR
-  BWS[Binance WebSocket] --> S
+flowchart TB
+  BWS[Binance streams] --> S
   BREST[Binance REST] --> B[Request budget] --> S
   CG[CoinGecko] --> S
-  S["Backend (Fastify)<br/>streams, order book, cache,<br/>alerts, journal"] <-->|REST + WebSocket| W["Browser app (React)"]
+  S["Backend<br/>order book, cache, alerts, journal"] <--> W["Browser app"]
   S <--> D[(Local files)]
-  H[Binance bulk history] --> T[Backtest CLI] --> R[Reports]
-  P["Shared package<br/>indicators, alert conditions, journal rules"] -.-> S
-  P -.-> W
+  H[Binance bulk history] --> T[Backtester] --> R[Reports]
+  P["Shared package<br/>indicators and alert conditions"] -.-> S
   P -.-> T
 ```
 
 | Part | Built with |
 |---|---|
-| `apps/server` | Node.js, Fastify, ws, undici |
-| `apps/web` | React, Zustand, Dockview, TradingView Lightweight Charts, Vite |
-| `apps/backtest` | Node.js command-line tool |
-| `packages/shared` | Plain TypeScript, used by the other three |
+| Backend | Node.js, Fastify, ws, undici |
+| Browser app | React, Zustand, Dockview, Lightweight Charts, Vite |
+| Backtester | Node.js command-line tool |
+| Shared package | Plain TypeScript, used by all three |
 | Tests | Vitest, Testing Library |
 
-Everything is TypeScript in one npm workspace. There is no database: the workspace, alerts and journal are files in a local folder.
+## 🔬 Research result: no proven edge
 
-## Research result: no proven edge
-
-I tested four ideas on Binance futures data. The signals run from January 2022 to October 2026, and the setup backtest covers 918 perpetuals. None of the four had a proven edge.
+I tested four ideas on signals from January 2022 to October 2026.
 
 | Idea | Result |
 |---|---|
-| Long setup: top gainers with volume, a short-heavy crowd and a divergence | Out-of-sample 4h mean +0.01 %, 95 % interval −1.11 to +1.10 % |
-| Short setup: the mirror image on top losers | Out-of-sample 4h mean −0.06 %, 95 % interval −0.92 to +0.80 % |
-| Daily trend following on the 30 most traded coins | Alpha t-value 1.09 where 2 was required, and a loss in the second half |
-| Shorting top gainers with a long-heavy crowd | In-sample check only: 24h day mean +0.25 % against a bar of +0.30 %, so dropped |
+| Long setup: buy top gainers | Out-of-sample 4h mean +0.01 %, 95 % interval −1.11 to +1.10 % |
+| Short setup: sell top losers | Out-of-sample 4h mean −0.06 %, 95 % interval −0.92 to +0.80 % |
+| Daily trend following, 30 most traded coins | Alpha t-value 1.09 where 2 was required |
+| Short top gainers with a long-heavy crowd | In-sample 24h mean +0.25 % against a bar of +0.30 %, dropped |
 
-"No proven edge" is not proof that there is none. The out-of-sample intervals are about ±1 point at 4 hours, and a small edge could hide inside them.
+So an alert means "look at this coin", not "trade it".
 
-How I tried to avoid fooling myself:
+<details>
+<summary><b>How I avoided fooling myself</b></summary>
 
-- The setup data was split in time. For each side, one of 72 threshold combinations was picked on data up to June 2025 and then judged once on the months after. The Short pick lost money there. The Long pick stayed positive on average, but its interval includes zero and it got worse through 2026.
-- Both setups were compared with a simple baseline (top movers with volume), and the intervals resample whole days, because signals on the same day are not independent.
-- The trend test's rules and pass conditions were [written down and committed](docs/trials.md) before the result, and it was run once. A long/short version looked better, but it had been declared information only, so it does not count.
-- Those months have now been seen. A new idea has to be judged on data from after October 2026.
+- **Split in time.** One of 72 threshold combinations per side was picked on data up to June 2025, then judged once on later months.
+- **The picks failed.** Short's lost money out-of-sample; Long's interval includes zero, and it got worse through 2026.
+- **Baseline.** Both setups were compared with simply taking the top movers with volume.
+- **Honest intervals.** They resample whole days, because signals on the same day are not independent.
+- **Rules first.** The trend test's rules and pass conditions were [committed before the result](docs/trials.md), and it ran once.
+- **Used data stays used.** A new idea has to be judged on data from after October 2026.
+- **Limits.** "No proven edge" is not proof of none: a small edge could hide inside intervals this wide.
 
-The live alert thresholds were left unchanged, and an alert means "look at this coin", not "trade it". Full numbers and known limits: [setup backtest](docs/milestone-5-results.md) and [trial log](docs/trials.md).
+Full numbers: [setup backtest](docs/milestone-5-results.md) and [trial log](docs/trials.md).
 
-## Run it
+</details>
 
-You need Node.js 22.13 or newer in the 22 line, or 24 and up, and a network where Binance is reachable. No API key is needed. A CoinGecko key is optional: market cap and supply data also load without one, and if you have a key, put `COINGECKO_API_KEY=...` in a `.env` file in the project folder.
+## ⚖️ How it compares to TradingView
 
-```
-npm install
-npm start
-```
+TradingView is far bigger, and this is not a replacement for it. ScalpHelper is one focused screen for Binance perpetuals.
 
-Then open http://127.0.0.1:8787. The [user guide](docs/guide.md) covers the panels, alerts, journal, settings and what to do if Binance is blocked. The backtester has [its own README](apps/backtest/README.md).
+| | ScalpHelper | TradingView |
+|---|---|---|
+| Price | Free and open source | Free plan plus paid plans |
+| Charts per tab | Up to 16 | 1 on the free plan |
+| Indicators per chart | Up to 20 | 2 on the free plan |
+| Indicators available | 8 | 400+ built in, 150K+ from the community |
+| Markets | Binance USDT perpetuals | Many markets worldwide |
+| Drawing tools, scripting, mobile app | No | Yes |
 
-## Test it
+<sub>TradingView figures from [its pricing page](https://www.tradingview.com/pricing/), December 2026.</sub>
 
-```
-npm test
+## 🚀 Run and test
+
+```bash
+npm install         # Node 22.13+ (22 line) or 24+
+npm start           # then open http://127.0.0.1:8787
+
+npm test            # never contacts Binance
 npm run typecheck
 ```
 
-The suite has 1,974 tests. They run on recorded and synthetic data and never contact Binance.
+Usage, settings and the optional CoinGecko key (`COINGECKO_API_KEY`): [user guide](docs/guide.md).
 
-## Built with Claude Code
+## 🤖 Built with Claude Code
 
-I set the goals and the rules, reviewed the designs and tested the app. The AI wrote most of the code, and nearly every commit carries a co-author line that says so.
+I set the goals and rules, reviewed the designs and tested the app. The AI wrote most of the code.
 
-## Disclaimer
+## 🙏 Credits
 
-This is a monitoring and research tool, not financial advice. Trading futures can lose you money quickly, and nothing here has been shown to make any.
+Layout and feature set inspired by Visivero, a commercial crypto terminal; ScalpHelper is an independent project, not affiliated with it, and uses none of its code or assets.
 
-## License
+Charts by [TradingView Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0, see [notices](THIRD-PARTY-NOTICES.md)).
 
-[MIT](LICENSE). The charts use TradingView Lightweight Charts (Apache-2.0); see [third-party notices](THIRD-PARTY-NOTICES.md).
+## 📄 Disclaimer and license
+
+Not financial advice: futures trading can lose you money quickly, and nothing here has been shown to make any. Released under the [MIT License](LICENSE).

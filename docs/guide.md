@@ -95,6 +95,7 @@ Both REST calls and WebSocket connections go through the proxy.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HTTPS_PROXY` | none | Proxy for all Binance traffic |
+| `COINGECKO_API_KEY` | none | Optional CoinGecko Demo key for market cap and supply data, which also load without one. Can be set in a `.env` file in the project folder |
 | `PORT` | `8787` | Backend port, and the address of the app under `npm start` (also set `BACKEND_URL` for the web dev server if you change it) |
 | `ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Browser origins allowed to use the backend, REST and WebSocket (comma-separated). Requests from other web pages get 403. Under `npm start` the backend's own address (`http://127.0.0.1:<PORT>`, `http://localhost:<PORT>`) is allowed as well |
 | `OI_WINDOW_MIN` | `15` | Window of the "OI chg %" column |

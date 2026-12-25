@@ -78,7 +78,9 @@ export type ServerMsg =
   /** Once on connect: entries fired while no window was connected and not yet acknowledged. */
   | { type: 'alertMissed'; count: number; entries: AlertEntry[] }
   /** The rule list changed; windows re-read it. */
-  | { type: 'alertRules'; rev: number };
+  | { type: 'alertRules'; rev: number }
+  /** The trade journal changed; windows re-read it. */
+  | { type: 'journal'; rev: number };
 
 export interface ChartPair {
   symbol: string;

@@ -1,5 +1,7 @@
 # ScalpHelper
 
+[![CI](https://github.com/yukselh20/scalphelper-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/yukselh20/scalphelper-terminal/actions/workflows/ci.yml)
+
 ScalpHelper is a market-monitoring terminal for Binance USDT perpetual futures that runs on your own computer: live charts, a watchlist of every coin, order book and positioning data, alerts and a trade journal in one window. It also has an offline backtester, which I used to find out whether the alerts have a trading edge (they have none that I could prove).
 
 It only monitors. It has no exchange login and places no orders.
@@ -89,7 +91,7 @@ The live alert thresholds were left unchanged, and an alert means "look at this 
 
 ## Run it
 
-You need Node.js 22.13 or newer in the 22 line, or 24 and up, and a network where Binance is reachable. No API key is needed.
+You need Node.js 22.13 or newer in the 22 line, or 24 and up, and a network where Binance is reachable. No API key is needed. A CoinGecko key is optional: market cap and supply data also load without one, and if you have a key, put `COINGECKO_API_KEY=...` in a `.env` file in the project folder.
 
 ```
 npm install
